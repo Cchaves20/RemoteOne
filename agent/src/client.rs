@@ -1411,7 +1411,20 @@ pub async fn run(
                             // Negociação de vídeo. A resposta e os candidatos
                             // locais voltam pelo canal de sinalização, não aqui.
                             Some(Action::WebrtcOffer { session_id, sdp }) => {
-                                if let Err(e) = video.offer(&session_id, &sdp).await {
+                                // Sem H.264 não há imagem a mandar: a resposta
+                                // sai sem a faixa de vídeo, e o app fica no
+                                // JPEG em vez de esperar 8 s e renegociar em
+                                // laço (visto no MateBook, Windows ARM64).
+                                let com_imagem = tokio::task::spawn_blocking(crate::h264::disponivel)
+                                    .await
+                                    .unwrap_or(true)
+                                    && sem_h264.is_none_or(|desde| desde.elapsed() >= NOVA_TENTATIVA_H264);
+                                let negociado = if com_imagem {
+                                    video.offer(&session_id, &sdp).await
+                                } else {
+                                    video.offer_sem_imagem(&session_id, &sdp).await
+                                };
+                                if let Err(e) = negociado {
                                     eprintln!("Falha ao negociar vídeo ({session_id}): {e}");
                                 } else {
                                     // Um app que entra no meio da transmissão

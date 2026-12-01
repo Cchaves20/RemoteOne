@@ -799,6 +799,12 @@ class Strings {
       'Un programme', 'Un programa');
   String get videoFailedShort => _t('vídeo direto falhou', 'direct video failed',
       '直连视频失败', 'échec de la vidéo directe', 'falló el vídeo directo');
+  String get videoNoEncoder => _t(
+      'sem vídeo direto neste computador',
+      'no direct video on this computer',
+      '此电脑不支持直连视频',
+      'pas de vidéo directe sur cet ordinateur',
+      'sin vídeo directo en este ordenador');
   String get audioNeedsVideoEnabled => _t(
       'Ligue "Vídeo por WebRTC" nas configurações: o som viaja pela conexão direta.',
       'Turn on "WebRTC video" in settings: sound travels over the direct connection.',
