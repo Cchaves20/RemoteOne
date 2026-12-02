@@ -35,6 +35,15 @@ class CampoDeCodigo extends StatefulWidget {
 class _CampoDeCodigoState extends State<CampoDeCodigo> {
   final _foco = FocusNode();
 
+  /// O último texto que já avisou `onCompleto`.
+  ///
+  /// O aviso sai uma vez por código completo, e não a cada notificação: o
+  /// controlador também avisa quando só muda a seleção (o teclado do iPhone
+  /// faz isso), e o foco avisa ao sair. Na folha de pareamento, o segundo
+  /// aviso chegava com a folha já fechando e fechava a tela **de baixo** — a
+  /// lista de computadores —, e o app ficava com a tela preta.
+  String? _avisado;
+
   @override
   void initState() {
     super.initState();
@@ -53,7 +62,13 @@ class _CampoDeCodigoState extends State<CampoDeCodigo> {
     if (!mounted) return;
     setState(() {});
     final texto = widget.controller.text;
-    if (texto.length == widget.tamanho) widget.onCompleto?.call(texto);
+    if (texto.length != widget.tamanho) {
+      _avisado = null;
+      return;
+    }
+    if (texto == _avisado) return;
+    _avisado = texto;
+    widget.onCompleto?.call(texto);
   }
 
   @override
