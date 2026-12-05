@@ -378,6 +378,7 @@ impl Video {
                     .map(|e| e.ssrc)
                     .collect();
                 let mut buf = vec![0u8; 1500];
+                let mut medidas = Medidas::default();
                 while let Ok((pacotes, _)) = sender.read(&mut buf).await {
                     let mut pediu = false;
                     let mut pior: Option<f32> = None;
@@ -392,7 +393,24 @@ impl Video {
                             if let Some(f) = perda_da_imagem(&rr.reports, &da_imagem) {
                                 pior = Some(pior.map_or(f, |atual: f32| atual.max(f)));
                             }
+                            let agora = ntp_meio_agora();
+                            for bloco in rr
+                                .reports
+                                .iter()
+                                .filter(|b| da_imagem.is_empty() || da_imagem.contains(&b.ssrc))
+                            {
+                                if let Some(t) =
+                                    ida_e_volta(agora, bloco.last_sender_report, bloco.delay)
+                                {
+                                    medidas.anotar(t);
+                                }
+                            }
                         }
+                    }
+                    if let Some(resumo) = medidas.resumo_se_for_hora() {
+                        crate::diario(&format!(
+                            "WebRTC ({sessao}): ida e volta medida pelo computador: {resumo}"
+                        ));
                     }
                     if pediu {
                         println!("WebRTC ({sessao}): o app pediu um quadro-chave");
@@ -713,6 +731,82 @@ fn perda_da_imagem(
         .reduce(f32::max)
 }
 
+/// A ida e volta da rede pelo relatório RTCP do celular (RFC 3550, 6.4.1).
+///
+/// O bloco do relatório traz o instante do nosso último relatório que ele
+/// recebeu (LSR) e quanto tempo ele segurou antes de responder (DLSR), os dois
+/// em 1/65536 s, no meio de um carimbo NTP. Do agora, tirando os dois, sobra o
+/// tempo na rede, ida e volta.
+///
+/// Existe para dizer de que lado está a demora: o número do app é a ida e volta
+/// inteira, e com ele sozinho não se separa rede de celular ocupado. A pilha
+/// WebRTC do agente tem o campo de ida e volta, mas ele fica sempre em zero.
+pub(crate) fn ida_e_volta(agora: u32, lsr: u32, dlsr: u32) -> Option<Duration> {
+    if lsr == 0 {
+        return None; // o celular ainda não recebeu relatório nosso
+    }
+    let unidades = agora.wrapping_sub(lsr).wrapping_sub(dlsr);
+    // Relógio que voltou dá um número enorme; acima de 10 s é isso, e não rede.
+    if unidades > 10 * 65_536 {
+        return None;
+    }
+    Some(Duration::from_micros(
+        u64::from(unidades) * 1_000_000 / 65_536,
+    ))
+}
+
+/// Os 32 bits do meio do carimbo NTP de agora, no formato do LSR.
+fn ntp_meio_agora() -> u32 {
+    let desde_1970 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    // O NTP conta desde 1900.
+    let segundos = desde_1970.as_secs() + 2_208_988_800;
+    let fracao = (u64::from(desde_1970.subsec_nanos()) << 32) / 1_000_000_000;
+    (((segundos << 32) | fracao) >> 16) as u32
+}
+
+/// As idas e voltas de uma sessão, resumidas no diário a cada 30 s.
+struct Medidas {
+    valores: Vec<Duration>,
+    desde: std::time::Instant,
+}
+
+impl Default for Medidas {
+    fn default() -> Self {
+        Self {
+            valores: Vec::new(),
+            desde: std::time::Instant::now(),
+        }
+    }
+}
+
+impl Medidas {
+    const INTERVALO: Duration = Duration::from_secs(30);
+
+    fn anotar(&mut self, t: Duration) {
+        self.valores.push(t);
+    }
+
+    /// "mín 3 ms, mediana 5 ms, máx 12 ms (6 medidas)", uma vez por intervalo.
+    fn resumo_se_for_hora(&mut self) -> Option<String> {
+        if self.desde.elapsed() < Self::INTERVALO || self.valores.is_empty() {
+            return None;
+        }
+        self.desde = std::time::Instant::now();
+        let mut v = std::mem::take(&mut self.valores);
+        v.sort();
+        let ms = |d: &Duration| d.as_millis();
+        Some(format!(
+            "mín {} ms, mediana {} ms, máx {} ms ({} medidas)",
+            ms(&v[0]),
+            ms(&v[v.len() / 2]),
+            ms(&v[v.len() - 1]),
+            v.len()
+        ))
+    }
+}
+
 /// O tipo de um candidato ICE (`host`, `srflx`, `relay`), lido do texto dele.
 pub(crate) fn tipo_do_candidato(candidato: &str) -> &str {
     let mut partes = candidato.split_whitespace();
@@ -831,6 +925,24 @@ mod tests {
         }
         assert_eq!(agent.len(), 1);
         agent.close_all().await;
+    }
+
+    #[test]
+    fn ida_e_volta_pelo_relatorio_do_celular() {
+        // 100 ms na rede e 50 ms segurados pelo celular, em 1/65536 s.
+        let lsr = 1_000_000;
+        let dlsr = 3_277;
+        let agora = lsr + dlsr + 6_554;
+        let t = ida_e_volta(agora, lsr, dlsr).unwrap();
+        assert!((99..=101).contains(&t.as_millis()), "{t:?}");
+        // O contador dá a volta: continua certo.
+        let lsr = u32::MAX - 1_000;
+        let t = ida_e_volta(lsr.wrapping_add(dlsr + 6_554), lsr, dlsr).unwrap();
+        assert!((99..=101).contains(&t.as_millis()), "{t:?}");
+        // Sem relatório nosso recebido ainda, não há medida.
+        assert_eq!(ida_e_volta(agora, 0, 0), None);
+        // Relógio que voltou não vira 18 horas de rede.
+        assert_eq!(ida_e_volta(lsr - 10, lsr, 0), None);
     }
 
     /// Sem H.264 no computador: a resposta não pode prometer imagem. O app lê
