@@ -148,6 +148,16 @@ class _DevicesScreenState extends State<DevicesScreen>
   Future<void> _showPairDialog() async {
     final t = widget.state.t;
     final controller = TextEditingController();
+    // Fecha a folha uma vez só. Um segundo `pop` (o campo completando e o
+    // botão tocado juntos) sairia da folha já fechada e tiraria a lista de
+    // computadores da tela, deixando o app preto.
+    var fechada = false;
+    void fechar(BuildContext folha, String codigo) {
+      if (fechada) return;
+      fechada = true;
+      Navigator.pop(folha, codigo);
+    }
+
     final code = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -166,13 +176,13 @@ class _DevicesScreenState extends State<DevicesScreen>
             CampoDeCodigo(
               controller: controller,
               rotulo: t.codeShownOnComputer,
-              onCompleto: (c) => Navigator.pop(folha, c),
+              onCompleto: (c) => fechar(folha, c),
             ),
             const SizedBox(height: 18),
             BotaoDeskside(
               rotulo: t.pair,
               largo: true,
-              onPressed: () => Navigator.pop(folha, controller.text.trim()),
+              onPressed: () => fechar(folha, controller.text.trim()),
             ),
           ],
         ),

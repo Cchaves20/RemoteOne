@@ -132,6 +132,24 @@ impl Openh264 {
     }
 }
 
+/// Se este computador tem como codificar H.264, sem abrir codificador nenhum.
+///
+/// É a pergunta que o agente faz antes de responder a uma oferta de vídeo:
+/// sem nenhum, a resposta sai sem a faixa de imagem, e o celular fica no JPEG
+/// em vez de esperar quadros que nunca vêm. O codec da Cisco ainda baixando
+/// conta como sim - ele chega em segundos.
+pub fn disponivel() -> bool {
+    use crate::codec_cisco::Situacao;
+    #[cfg(windows)]
+    if crate::h264_placa::existe_algum() {
+        return true;
+    }
+    matches!(
+        crate::codec_cisco::situacao(),
+        Situacao::Pronto | Situacao::Baixando
+    )
+}
+
 impl Encoder {
     /// Cria o codificador para uma resolução e taxa de bits alvo.
     ///
@@ -144,24 +162,38 @@ impl Encoder {
             ));
         }
         #[cfg(windows)]
-        if let Some(placa) = crate::h264_placa::abrir(width, height, fps, bitrate_bps) {
-            return Ok(Self {
-                motor: Motor::Placa(placa),
-                width,
-                height,
-                fps,
-                bitrate_bps,
-                frames: 0,
-            });
-        }
+        let motor = match crate::h264_placa::abrir(width, height, fps, bitrate_bps) {
+            Some(placa) => Motor::Placa(placa),
+            None => Self::sem_placa(width, height, fps, bitrate_bps)?,
+        };
+        #[cfg(not(windows))]
+        let motor = Self::sem_placa(width, height, fps, bitrate_bps)?;
         Ok(Self {
-            motor: Motor::Processador(Box::new(Openh264::new(width, height, fps, bitrate_bps)?)),
+            motor,
             width,
             height,
             fps,
             bitrate_bps,
             frames: 0,
         })
+    }
+
+    /// O processador: o codec da Cisco e, no Windows, o do próprio sistema
+    /// quando ele falta - é o caso do Windows ARM64, para o qual a Cisco não
+    /// publica o codec.
+    ///
+    /// A Cisco vem antes porque é o que já roda em todo computador sem
+    /// codificador na placa; o do Windows entra onde não havia nada.
+    fn sem_placa(width: u32, height: u32, fps: u32, bitrate_bps: u32) -> Result<Motor, String> {
+        match Openh264::new(width, height, fps, bitrate_bps) {
+            Ok(cpu) => Ok(Motor::Processador(Box::new(cpu))),
+            #[cfg(windows)]
+            Err(e) => crate::h264_placa::abrir_do_windows(width, height, fps, bitrate_bps)
+                .map(Motor::Placa)
+                .ok_or(e),
+            #[cfg(not(windows))]
+            Err(e) => Err(e),
+        }
     }
 
     pub fn width(&self) -> u32 {
@@ -227,10 +259,13 @@ impl Encoder {
                 // sessão segue sem perceber. O primeiro quadro dele é chave,
                 // então o celular retoma sem pedir nada.
                 Err(e) => {
-                    crate::h264_placa::desistir(&e);
-                    let mut cpu = Openh264::new(width, height, self.fps, self.bitrate_bps)?;
-                    let quadro = cpu.encode(rgb, width, height, elapsed)?;
-                    self.motor = Motor::Processador(Box::new(cpu));
+                    crate::h264_placa::desistir(p.tipo, &e);
+                    let mut outro = Self::sem_placa(width, height, self.fps, self.bitrate_bps)?;
+                    let quadro = match &mut outro {
+                        Motor::Processador(cpu) => cpu.encode(rgb, width, height, elapsed)?,
+                        Motor::Placa(windows) => windows.encode(rgb, width, height, elapsed)?,
+                    };
+                    self.motor = outro;
                     quadro
                 }
             },

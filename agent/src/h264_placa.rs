@@ -19,6 +19,16 @@
 //!
 //! O diário diz qual está em uso e, se a placa saiu, por quê.
 //!
+//! ## O codificador do próprio Windows
+//!
+//! Sem placa e sem o codec da Cisco, sobra o "Microsoft H.264 Encoder", que
+//! vem com o Windows (inclusive no ARM64, para o qual a Cisco não publica
+//! nada) e cuja licença de patente a Microsoft já paga. Ele roda no
+//! processador e é **síncrono**: entra um quadro, sai um quadro. Usa o mesmo
+//! caminho daqui, procurado com outro filtro (`Tipo::Windows`), e tem a sua
+//! própria desistência. Ver `h264::Encoder::new` para a ordem: placa, Cisco,
+//! Windows.
+//!
 //! ## Como o transform funciona
 //!
 //! Os da placa são **assíncronos**: em vez de "entra um quadro, sai um
@@ -42,8 +52,20 @@ use crate::h264::EncodedFrame;
 
 /// A placa falhou nesta execução: não tenta de novo até o agente reiniciar.
 static DESISTIU: AtomicBool = AtomicBool::new(false);
+/// O codificador do Windows falhou nesta execução: idem.
+static DESISTIU_WINDOWS: AtomicBool = AtomicBool::new(false);
 /// O diário diz uma vez só qual codificador está em uso.
 static AVISOU: AtomicBool = AtomicBool::new(false);
+static AVISOU_WINDOWS: AtomicBool = AtomicBool::new(false);
+
+/// De onde vem o codificador.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tipo {
+    /// O circuito da placa de vídeo (NVIDIA, Intel, AMD, Qualcomm).
+    Placa,
+    /// O do próprio Windows, no processador.
+    Windows,
+}
 
 /// Quanto esperar a placa devolver um quadro. Bem acima dos poucos
 /// milissegundos esperados, e bem abaixo do que se perceberia como trava.
@@ -58,35 +80,80 @@ pub fn abrir(largura: u32, altura: u32, fps: u32, taxa: u32) -> Option<Placa> {
     if crate::config::resolve(&cfg, "DESKSIDE_VIDEO_ENCODER")
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("cpu"))
     {
-        avisar_uma_vez("Vídeo: codificando no processador (DESKSIDE_VIDEO_ENCODER=cpu)");
+        avisar_uma_vez(
+            &AVISOU,
+            "Vídeo: codificando no processador (DESKSIDE_VIDEO_ENCODER=cpu)",
+        );
         return None;
     }
-    match Placa::new(largura, altura, fps, taxa) {
+    match Placa::new(largura, altura, fps, taxa, Tipo::Placa) {
         Ok(placa) => {
-            avisar_uma_vez(&format!(
-                "Vídeo: codificando na placa de vídeo ({})",
-                placa.nome
-            ));
+            avisar_uma_vez(
+                &AVISOU,
+                &format!("Vídeo: codificando na placa de vídeo ({})", placa.nome),
+            );
             Some(placa)
         }
         Err(e) => {
-            desistir(&format!("não abriu: {e}"));
+            desistir(Tipo::Placa, &format!("não abriu: {e}"));
             None
         }
     }
 }
 
-/// A placa falhou: o openh264 assume, e ela não é tentada de novo.
-pub fn desistir(motivo: &str) {
-    if !DESISTIU.swap(true, Ordering::Relaxed) {
-        crate::diario(&format!(
-            "Vídeo: placa de vídeo fora ({motivo}); codificando no processador"
-        ));
+/// Abre o codificador H.264 do próprio Windows, ou `None`.
+///
+/// O último recurso: só depois da placa e do codec da Cisco.
+pub fn abrir_do_windows(largura: u32, altura: u32, fps: u32, taxa: u32) -> Option<Placa> {
+    if DESISTIU_WINDOWS.load(Ordering::Relaxed) {
+        return None;
+    }
+    match Placa::new(largura, altura, fps, taxa, Tipo::Windows) {
+        Ok(codificador) => {
+            avisar_uma_vez(
+                &AVISOU_WINDOWS,
+                &format!(
+                    "Vídeo: codificando pelo codificador do Windows ({})",
+                    codificador.nome
+                ),
+            );
+            Some(codificador)
+        }
+        Err(e) => {
+            desistir(Tipo::Windows, &format!("não abriu: {e}"));
+            None
+        }
     }
 }
 
-fn avisar_uma_vez(texto: &str) {
-    if !AVISOU.swap(true, Ordering::Relaxed) {
+/// Se há algum codificador do Media Foundation que ainda não desistiu, sem
+/// abri-lo. Serve para o agente dizer ao celular, antes de negociar, se vai
+/// haver imagem pelo vídeo direto.
+pub fn existe_algum() -> bool {
+    if media_foundation().is_err() {
+        return false;
+    }
+    com();
+    let tem = |tipo: Tipo, desistiu: &AtomicBool| {
+        !desistiu.load(Ordering::Relaxed) && candidatos(tipo).is_ok_and(|c| !c.is_empty())
+    };
+    tem(Tipo::Placa, &DESISTIU) || tem(Tipo::Windows, &DESISTIU_WINDOWS)
+}
+
+/// Um codificador falhou: o próximo da fila assume, e ele não é tentado de
+/// novo até o agente reiniciar.
+pub fn desistir(tipo: Tipo, motivo: &str) {
+    let (bandeira, texto) = match tipo {
+        Tipo::Placa => (&DESISTIU, "placa de vídeo fora"),
+        Tipo::Windows => (&DESISTIU_WINDOWS, "codificador do Windows fora"),
+    };
+    if !bandeira.swap(true, Ordering::Relaxed) {
+        crate::diario(&format!("Vídeo: {texto} ({motivo})"));
+    }
+}
+
+fn avisar_uma_vez(bandeira: &AtomicBool, texto: &str) {
+    if !bandeira.swap(true, Ordering::Relaxed) {
         crate::diario(texto);
     }
 }
@@ -156,6 +223,7 @@ pub struct Placa {
     /// SPS e PPS vistos, para quadros-chave que vierem sem eles.
     parametros: Vec<u8>,
     pub nome: String,
+    pub tipo: Tipo,
 }
 
 // Os objetos COM foram criados no modo multithread (MTA), em que valem em
@@ -164,13 +232,17 @@ pub struct Placa {
 unsafe impl Send for Placa {}
 
 impl Placa {
-    fn new(largura: u32, altura: u32, fps: u32, taxa: u32) -> Result<Self, String> {
+    fn new(largura: u32, altura: u32, fps: u32, taxa: u32, tipo: Tipo) -> Result<Self, String> {
         com();
         media_foundation()?;
-        let mut ultimo_erro = "nenhum codificador H.264 de placa de vídeo".to_string();
-        for ativador in candidatos()? {
+        let mut ultimo_erro = match tipo {
+            Tipo::Placa => "nenhum codificador H.264 de placa de vídeo",
+            Tipo::Windows => "o Windows não tem o codificador H.264",
+        }
+        .to_string();
+        for ativador in candidatos(tipo)? {
             let nome = nome_de(&ativador);
-            match Self::configurar(&ativador, &nome, largura, altura, fps, taxa) {
+            match Self::configurar(&ativador, &nome, tipo, largura, altura, fps, taxa) {
                 Ok(placa) => return Ok(placa),
                 Err(e) => {
                     ultimo_erro = format!("{nome}: {e}");
@@ -186,6 +258,7 @@ impl Placa {
     fn configurar(
         ativador: &IMFActivate,
         nome: &str,
+        tipo: Tipo,
         largura: u32,
         altura: u32,
         fps: u32,
@@ -311,6 +384,7 @@ impl Placa {
                 pede_chave: true,
                 parametros: Vec::new(),
                 nome: nome.to_string(),
+                tipo,
             })
         }
     }
@@ -530,9 +604,14 @@ fn proximo_evento(eventos: &IMFMediaEventGenerator, prazo: Instant) -> Result<Op
     }
 }
 
-/// Os codificadores H.264 de placa de vídeo deste computador, do preferido
-/// pelo Windows ao último.
-fn candidatos() -> Result<Vec<IMFActivate>, String> {
+/// Os codificadores H.264 deste computador do tipo pedido, do preferido pelo
+/// Windows ao último. Os de placa são os registrados como hardware; os do
+/// Windows, os síncronos (no processador), entre eles o da Microsoft.
+fn candidatos(tipo: Tipo) -> Result<Vec<IMFActivate>, String> {
+    let filtro = match tipo {
+        Tipo::Placa => MFT_ENUM_FLAG_HARDWARE,
+        Tipo::Windows => MFT_ENUM_FLAG_SYNCMFT,
+    };
     let entrada = MFT_REGISTER_TYPE_INFO {
         guidMajorType: MFMediaType_Video,
         guidSubtype: MFVideoFormat_NV12,
@@ -546,7 +625,7 @@ fn candidatos() -> Result<Vec<IMFActivate>, String> {
     unsafe {
         MFTEnumEx(
             MFT_CATEGORY_VIDEO_ENCODER,
-            MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
+            filtro | MFT_ENUM_FLAG_SORTANDFILTER,
             Some(&entrada),
             Some(&saida),
             &mut lista,
