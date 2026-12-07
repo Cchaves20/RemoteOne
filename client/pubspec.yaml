@@ -57,7 +57,7 @@ dependencies:
   # próprio sistema (`UIPasteboard` no iOS, `ClipboardManager` no Android) e
   # aplica o plugin de Kotlin por conta própria — não depende do Kotlin
   # embutido do AGP 9, que foi o que derrubou o file_picker.
-  pasteboard: ^0.5.0
+  pasteboard: ^0.6.2
   # Os atalhos ao segurar o ícone (ver `services/atalhos_do_icone.dart`).
   quick_actions: ^1.1.0
   # A implementação Android, fixada. Da 1.0.31 em diante ela depende do Kotlin
