@@ -616,24 +616,26 @@ mod imp {
                 let (abrir, sair) = (id_abrir.clone(), id_sair.clone());
                 let (desinstalar, atualizar) = (id_desinstalar.clone(), id_atualizar.clone());
                 let do_menu = estado.clone();
-                MenuEvent::set_event_handler(Some(move |evento: MenuEvent| {
-                    if evento.id == abrir {
-                        mostrar_janela();
-                    } else if evento.id == desinstalar {
-                        // Numa thread: a pergunta espera a pessoa, e a thread
-                        // do menu é a da interface inteira.
-                        let estado = do_menu.clone();
-                        std::thread::spawn(move || {
-                            if caixa_de_desinstalar() {
-                                desinstalar_em_segundo_plano(estado);
-                            }
-                        });
-                    } else if evento.id == atualizar {
-                        procurar_atualizacao_pela_bandeja(do_menu.clone());
-                    } else if evento.id == sair {
-                        std::process::exit(0);
-                    }
-                }));
+                MenuEvent::set_event_handler(Some(std::sync::Arc::new(
+                    move |evento: MenuEvent| {
+                        if evento.id == abrir {
+                            mostrar_janela();
+                        } else if evento.id == desinstalar {
+                            // Numa thread: a pergunta espera a pessoa, e a thread
+                            // do menu é a da interface inteira.
+                            let estado = do_menu.clone();
+                            std::thread::spawn(move || {
+                                if caixa_de_desinstalar() {
+                                    desinstalar_em_segundo_plano(estado);
+                                }
+                            });
+                        } else if evento.id == atualizar {
+                            procurar_atualizacao_pela_bandeja(do_menu.clone());
+                        } else if evento.id == sair {
+                            std::process::exit(0);
+                        }
+                    },
+                )));
 
                 // Primeira abertura no Mac: sem as permissões, ou rodando de
                 // dentro do arquivo baixado, a pessoa precisa ver o que fazer —
@@ -728,7 +730,10 @@ mod imp {
     }
 
     impl eframe::App for App {
-        fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Desde o eframe 0.36, o que não desenha mora em `logic`, que roda
+        // também com a janela escondida (quando alguém pede repintura), e o
+        // desenho mora em `ui`.
+        fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
             // Fechar no X esconde. Sair de verdade é só pelo menu da bandeja:
             // um X que encerrasse o agente faria o computador sumir do app, e
             // fechar uma janela é o gesto mais inocente que existe.
@@ -754,21 +759,23 @@ mod imp {
                 }
             }
 
+            // Escondida, a janela não recebe nada do sistema. Este pedido é o
+            // que mantém o estado da tela vivo e faz a janela reagir a uma
+            // conexão que cai enquanto ela está aberta.
+            ctx.request_repaint_after(std::time::Duration::from_millis(700));
+        }
+
+        fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
             let estado = self.estado.lock().map(|e| e.clone()).unwrap_or_default();
             let codigo = crate::notify::codigo_pendente();
 
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 // Rola: com o código de pareamento, um aviso e a seção do
                 // codec juntos, o conteúdo passa da altura fixa da janela.
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     self.desenhar(ui, &estado, codigo);
                 });
             });
-
-            // Escondida, a janela não recebe nada do sistema. Este pedido é o
-            // que mantém o estado da tela vivo e faz a janela reagir a uma
-            // conexão que cai enquanto ela está aberta.
-            ctx.request_repaint_after(std::time::Duration::from_millis(700));
         }
     }
 

@@ -3,8 +3,6 @@
 //! Lógica pura, sem dependência de sistema operacional — roda igual em
 //! Windows, Linux e macOS e é coberta por testes unitários na CI.
 
-use rand::Rng;
-
 /// Alfabeto sem caracteres ambíguos (0/O, 1/I/L) para facilitar a digitação
 /// do código no celular.
 const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -13,9 +11,8 @@ pub const PAIRING_CODE_LEN: usize = 9;
 
 /// Gera o código alfanumérico aleatório exibido pelo computador.
 pub fn generate_pairing_code() -> String {
-    let mut rng = rand::thread_rng();
     (0..PAIRING_CODE_LEN)
-        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .map(|_| ALPHABET[rand::random_range(0..ALPHABET.len())] as char)
         .collect()
 }
 

@@ -330,7 +330,7 @@ pub async fn run(
 
     // Envia o hello e aguarda o welcome.
     let hello = serde_json::to_string(&identity.hello())?;
-    ws.send(Message::Text(hello)).await?;
+    ws.send(Message::text(hello)).await?;
 
     let mut ticker = interval(heartbeat);
     ticker.tick().await; // consome o primeiro tick imediato
@@ -556,7 +556,7 @@ pub async fn run(
                     let aviso = serde_json::to_string(
                         &ClientMessage::ClipboardChanged { text: texto },
                     )?;
-                    ws.send(Message::Text(aviso)).await?;
+                    ws.send(Message::text(aviso)).await?;
                 }
             }
             _ = controle_ticker.tick() => {
@@ -568,12 +568,12 @@ pub async fn run(
                 // pedindo permissão, um "desligar" recusado.
                 if let Some(mensagem) = crate::aviso::tomar() {
                     let msg = serde_json::to_string(&ClientMessage::AvisoDaTela { mensagem })?;
-                    ws.send(Message::Text(msg)).await?;
+                    ws.send(Message::text(msg)).await?;
                 }
                 if pedido {
                     crate::diario("controle encerrado pelo Desconectar da barra");
                     let msg = serde_json::to_string(&ClientMessage::EncerrarControle)?;
-                    ws.send(Message::Text(msg)).await?;
+                    ws.send(Message::text(msg)).await?;
                     // Sem esperar o servidor: a tela e o canal direto com o
                     // celular caem daqui, na hora. O servidor fecha o lado
                     // dele e encerra o login do aparelho.
@@ -593,7 +593,7 @@ pub async fn run(
                     // segundo até o processo morrer.
                     avisou_que_sai = true;
                     let msg = serde_json::to_string(&ClientMessage::Unpair)?;
-                    let _ = ws.send(Message::Text(msg)).await;
+                    let _ = ws.send(Message::text(msg)).await;
                 }
             }
             _ = ticker.tick() => {
@@ -607,7 +607,7 @@ pub async fn run(
                     return Err("servidor parou de responder".into());
                 }
                 let hb = serde_json::to_string(&ClientMessage::Heartbeat)?;
-                ws.send(Message::Text(hb)).await?;
+                ws.send(Message::text(hb)).await?;
                 // De carona no relógio que já existe: não vale um temporizador
                 // próprio para ler um byte do sistema.
                 awake.set(crate::awake::should_hold(
@@ -622,7 +622,7 @@ pub async fn run(
             // Sinalização vinda do webrtc-rs (resposta SDP, candidatos locais):
             // este laço é quem tem o WebSocket, então é quem despacha.
             Some(resposta) = resposta_rx.recv() => {
-                ws.send(Message::Text(resposta)).await?;
+                ws.send(Message::text(resposta)).await?;
             }
             Some(signal) = signal_rx.recv() => {
                 let message = match signal {
@@ -635,7 +635,7 @@ pub async fn run(
                         session_id, candidate, sdp_mid, sdp_mline_index,
                     },
                 };
-                ws.send(Message::Text(serde_json::to_string(&message)?)).await?;
+                ws.send(Message::text(serde_json::to_string(&message)?)).await?;
             }
             // Pedaços de arquivo saindo (leitura em curso numa thread própria).
             Some(message) = file_rx.recv() => {
@@ -644,7 +644,7 @@ pub async fn run(
                 if let ClientMessage::FileDone { transfer_id, .. } = &message {
                     reads.remove(transfer_id);
                 }
-                ws.send(Message::Text(serde_json::to_string(&message)?)).await?;
+                ws.send(Message::text(serde_json::to_string(&message)?)).await?;
             }
             // Uma pergunta da tela pelo canal direto: as mesmas respostas do
             // caminho pelo servidor (ver `ForegroundInfo`, `ListApps` e
@@ -894,7 +894,7 @@ pub async fn run(
                             let bytes = frame.jpeg.as_ref().map_or(0, |jpeg| jpeg.len());
                             // `jpeg` vazio = tela idêntica à anterior: nada a enviar.
                             if let Some(jpeg) = frame.jpeg {
-                                ws.send(Message::Binary(jpeg)).await?;
+                                ws.send(Message::binary(jpeg)).await?;
                             }
                             stats.record(encode_started.elapsed(), bytes, size);
                             let capture_ms =
@@ -973,7 +973,7 @@ pub async fn run(
                                         selected: tela,
                                     },
                                 )?;
-                                ws.send(Message::Text(reply)).await?;
+                                ws.send(Message::text(reply)).await?;
                             }
                             Some(Action::SetMonitor { monitor: novo }) => {
                                 if novo != tela {
@@ -992,7 +992,7 @@ pub async fn run(
                                 let reply = serde_json::to_string(
                                     &ClientMessage::SystemStats { request_id, stats },
                                 )?;
-                                ws.send(Message::Text(reply)).await?;
+                                ws.send(Message::text(reply)).await?;
                             }
                             Some(Action::ClipboardGet { request_id }) => {
                                 let texto = clipboard.read().unwrap_or_default();
@@ -1019,7 +1019,7 @@ pub async fn run(
                                         image_height: imagem.as_ref().map(|i| i.height),
                                     },
                                 )?;
-                                ws.send(Message::Text(reply)).await?;
+                                ws.send(Message::text(reply)).await?;
                             }
                             Some(Action::ClipboardSet { text }) => {
                                 if let Err(e) = clipboard.write(&text) {
@@ -1049,7 +1049,7 @@ pub async fn run(
                                     request_id,
                                     error: resultado.err(),
                                 };
-                                ws.send(Message::Text(serde_json::to_string(&reply)?)).await?;
+                                ws.send(Message::text(serde_json::to_string(&reply)?)).await?;
                             }
                             Some(Action::ClipboardSync { enabled }) => {
                                 clipboard_sync = enabled;
@@ -1130,7 +1130,7 @@ pub async fn run(
                                     },
                                 };
                                 let texto = serde_json::to_string(&resposta)?;
-                                ws.send(Message::Text(texto)).await?;
+                                ws.send(Message::text(texto)).await?;
                             }
                             Some(Action::KeepAwakeInfo { request_id }) => {
                                 let estado = ClientMessage::KeepAwakeState {
@@ -1140,7 +1140,7 @@ pub async fn run(
                                     source: crate::awake::power_source(),
                                 };
                                 let texto = serde_json::to_string(&estado)?;
-                                ws.send(Message::Text(texto)).await?;
+                                ws.send(Message::text(texto)).await?;
                             }
                             Some(Action::LaunchMany { request_id, itens }) => {
                                 // Fora do laço: abrir quatro programas, com o
@@ -1225,7 +1225,7 @@ pub async fn run(
                                     },
                                 };
                                 let texto = serde_json::to_string(&estado)?;
-                                ws.send(Message::Text(texto)).await?;
+                                ws.send(Message::text(texto)).await?;
                             }
                             Some(Action::SetIceServers { servers }) => {
                                 video.set_ice_servers(servers);
@@ -1262,7 +1262,7 @@ pub async fn run(
                                 let reply = serde_json::to_string(
                                     &ClientMessage::ForegroundApp { request_id, app },
                                 )?;
-                                ws.send(Message::Text(reply)).await?;
+                                ws.send(Message::text(reply)).await?;
                             }
                             // Listar uma pasta toca o disco: sai do event loop.
                             Some(Action::ListFiles {
@@ -1293,7 +1293,7 @@ pub async fn run(
                                         }
                                     }
                                 };
-                                ws.send(Message::Text(serde_json::to_string(&reply)?)).await?;
+                                ws.send(Message::text(serde_json::to_string(&reply)?)).await?;
                             }
                             // Leitura em thread própria, publicando pedaços no
                             // canal limitado: é ele que segura o disco quando a
@@ -1327,7 +1327,7 @@ pub async fn run(
                                         let reply = serde_json::to_string(&file_failed(
                                             transfer_id, e,
                                         ))?;
-                                        ws.send(Message::Text(reply)).await?;
+                                        ws.send(Message::text(reply)).await?;
                                     }
                                 }
                             }
@@ -1359,7 +1359,7 @@ pub async fn run(
                                         let reply = serde_json::to_string(&file_failed(
                                             transfer_id, e,
                                         ))?;
-                                        ws.send(Message::Text(reply)).await?;
+                                        ws.send(Message::text(reply)).await?;
                                     }
                                 }
                             }
@@ -1380,7 +1380,7 @@ pub async fn run(
                                             file_failed(transfer_id, e)
                                         }
                                     };
-                                    ws.send(Message::Text(serde_json::to_string(&mensagem)?))
+                                    ws.send(Message::text(serde_json::to_string(&mensagem)?))
                                         .await?;
                                 }
                             }
@@ -1406,7 +1406,7 @@ pub async fn run(
                                 let reply = serde_json::to_string(
                                     &ClientMessage::AppList { request_id, apps },
                                 )?;
-                                ws.send(Message::Text(reply)).await?;
+                                ws.send(Message::text(reply)).await?;
                             }
                             // Negociação de vídeo. A resposta e os candidatos
                             // locais voltam pelo canal de sinalização, não aqui.
