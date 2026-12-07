@@ -109,10 +109,12 @@ pub fn resumo_da_maquina(identificador: &str) -> Option<String> {
     if limpo.is_empty() || limpo.len() > 128 {
         return None;
     }
-    Some(format!(
-        "{:x}",
+    Some(
         Sha256::digest(format!("deskside:maquina:{limpo}").as_bytes())
-    ))
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+    )
 }
 
 /// O resumo desta máquina, ou `None` se não der para ler.

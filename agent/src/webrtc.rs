@@ -63,7 +63,9 @@ pub const INPUT_CHANNEL: &str = "input";
 /// Uma sessão: a conexão com um app e as faixas por onde a tela e o som saem.
 struct Peer {
     connection: Arc<RTCPeerConnection>,
-    track: Arc<TrackLocalStaticSample>,
+    /// `None` quando o computador não tem como codificar H.264: a sessão
+    /// existe pela entrada e pelo som, e a tela segue em JPEG.
+    track: Option<Arc<TrackLocalStaticSample>>,
 }
 
 /// As faixas de som das sessões abertas, para quem manda o som.
@@ -302,6 +304,30 @@ impl Video {
     /// e uma nova entra no lugar, o que é mais simples e mais previsível do que
     /// tentar reaproveitar uma conexão em estado desconhecido.
     pub async fn offer(&mut self, session_id: &str, sdp: &str) -> Result<(), String> {
+        self.negociar(session_id, sdp, true).await
+    }
+
+    /// Atende a oferta **sem** faixa de vídeo, para o computador que não tem
+    /// como codificar H.264 (o Windows ARM64 sem codificador na placa, por
+    /// exemplo).
+    ///
+    /// A conexão continua valendo pelo canal de entrada e pelo som; a resposta
+    /// sai com o vídeo `inactive`, e é por isso que o app sabe que não vem
+    /// imagem e fica no JPEG, em vez de esperar quadros que não existem e
+    /// renegociar em laço.
+    pub async fn offer_sem_imagem(&mut self, session_id: &str, sdp: &str) -> Result<(), String> {
+        crate::diario(&format!(
+            "WebRTC ({session_id}): sem H.264 neste computador; conexão só para entrada e som"
+        ));
+        self.negociar(session_id, sdp, false).await
+    }
+
+    async fn negociar(
+        &mut self,
+        session_id: &str,
+        sdp: &str,
+        com_imagem: bool,
+    ) -> Result<(), String> {
         self.close(session_id).await;
 
         let connection = Arc::new(
@@ -311,75 +337,98 @@ impl Video {
                 .map_err(|e| format!("não consegui criar a conexão: {e}"))?,
         );
 
-        let track = Arc::new(TrackLocalStaticSample::new(
-            RTCRtpCodecCapability {
-                mime_type: MIME_TYPE_H264.to_owned(),
-                ..Default::default()
-            },
-            "tela".to_owned(),
-            "deskside".to_owned(),
-        ));
-        let sender = connection
-            .add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>)
-            .await
-            .map_err(|e| format!("não consegui adicionar a faixa de vídeo: {e}"))?;
-
-        // Ouvir o que o telefone responde sobre o vídeo.
-        //
-        // Quando o decodificador dele se perde - o primeiro quadro-chave se
-        // perdeu no caminho, um pacote sumiu, a rede engasgou -, ele pede um
-        // quadro novo por RTCP (PLI/FIR). Sem alguém lendo isso, o pedido
-        // morre aqui e a tela fica **preta para sempre**, mesmo com a conexão
-        // perfeita: o computador segue mandando quadros que se referem a uma
-        // imagem que o telefone nunca teve. Numa rede móvel, perder o
-        // quadro-chave é questão de tempo.
-        // O mesmo fluxo traz os **relatórios de recepção**, que dizem quanto do
-        // que saiu daqui chegou lá. É o sinal da qualidade adaptativa: não
-        // porque seja o melhor medidor de banda que existe, mas porque é o
-        // único que as duas pontas já trocam sem nada novo no protocolo.
-        let keyframe = self.keyframe.clone();
-        let loss = self.loss.clone();
-        let sessao = session_id.to_string();
-        tokio::spawn(async move {
-            // De quem é cada relatório: o celular manda um bloco por faixa, e
-            // só o da imagem conta (ver `perda_da_imagem`).
-            let da_imagem: Vec<u32> = sender
-                .get_parameters()
+        let track = if com_imagem {
+            let track = Arc::new(TrackLocalStaticSample::new(
+                RTCRtpCodecCapability {
+                    mime_type: MIME_TYPE_H264.to_owned(),
+                    ..Default::default()
+                },
+                "tela".to_owned(),
+                "deskside".to_owned(),
+            ));
+            let sender = connection
+                .add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>)
                 .await
-                .encodings
-                .iter()
-                .map(|e| e.ssrc)
-                .collect();
-            let mut buf = vec![0u8; 1500];
-            while let Ok((pacotes, _)) = sender.read(&mut buf).await {
-                let mut pediu = false;
-                let mut pior: Option<f32> = None;
-                for pacote in &pacotes {
-                    let algum = pacote.as_any();
-                    if algum.downcast_ref::<PictureLossIndication>().is_some()
-                        || algum.downcast_ref::<FullIntraRequest>().is_some()
-                    {
-                        pediu = true;
+                .map_err(|e| format!("não consegui adicionar a faixa de vídeo: {e}"))?;
+
+            // Ouvir o que o telefone responde sobre o vídeo.
+            //
+            // Quando o decodificador dele se perde - o primeiro quadro-chave se
+            // perdeu no caminho, um pacote sumiu, a rede engasgou -, ele pede um
+            // quadro novo por RTCP (PLI/FIR). Sem alguém lendo isso, o pedido
+            // morre aqui e a tela fica **preta para sempre**, mesmo com a conexão
+            // perfeita: o computador segue mandando quadros que se referem a uma
+            // imagem que o telefone nunca teve. Numa rede móvel, perder o
+            // quadro-chave é questão de tempo.
+            // O mesmo fluxo traz os **relatórios de recepção**, que dizem quanto do
+            // que saiu daqui chegou lá. É o sinal da qualidade adaptativa: não
+            // porque seja o melhor medidor de banda que existe, mas porque é o
+            // único que as duas pontas já trocam sem nada novo no protocolo.
+            let keyframe = self.keyframe.clone();
+            let loss = self.loss.clone();
+            let sessao = session_id.to_string();
+            tokio::spawn(async move {
+                // De quem é cada relatório: o celular manda um bloco por faixa, e
+                // só o da imagem conta (ver `perda_da_imagem`).
+                let da_imagem: Vec<u32> = sender
+                    .get_parameters()
+                    .await
+                    .encodings
+                    .iter()
+                    .map(|e| e.ssrc)
+                    .collect();
+                let mut buf = vec![0u8; 1500];
+                let mut medidas = Medidas::default();
+                while let Ok((pacotes, _)) = sender.read(&mut buf).await {
+                    let mut pediu = false;
+                    let mut pior: Option<f32> = None;
+                    for pacote in &pacotes {
+                        let algum = pacote.as_any();
+                        if algum.downcast_ref::<PictureLossIndication>().is_some()
+                            || algum.downcast_ref::<FullIntraRequest>().is_some()
+                        {
+                            pediu = true;
+                        }
+                        if let Some(rr) = algum.downcast_ref::<ReceiverReport>() {
+                            if let Some(f) = perda_da_imagem(&rr.reports, &da_imagem) {
+                                pior = Some(pior.map_or(f, |atual: f32| atual.max(f)));
+                            }
+                            let agora = ntp_meio_agora();
+                            for bloco in rr
+                                .reports
+                                .iter()
+                                .filter(|b| da_imagem.is_empty() || da_imagem.contains(&b.ssrc))
+                            {
+                                if let Some(t) =
+                                    ida_e_volta(agora, bloco.last_sender_report, bloco.delay)
+                                {
+                                    medidas.anotar(t);
+                                }
+                            }
+                        }
                     }
-                    if let Some(rr) = algum.downcast_ref::<ReceiverReport>() {
-                        if let Some(f) = perda_da_imagem(&rr.reports, &da_imagem) {
-                            pior = Some(pior.map_or(f, |atual: f32| atual.max(f)));
+                    if let Some(resumo) = medidas.resumo_se_for_hora() {
+                        crate::diario(&format!(
+                            "WebRTC ({sessao}): ida e volta medida pelo computador: {resumo}"
+                        ));
+                    }
+                    if pediu {
+                        println!("WebRTC ({sessao}): o app pediu um quadro-chave");
+                        if keyframe.send(()).is_err() {
+                            break; // laço principal encerrou
+                        }
+                    }
+                    if let Some(f) = pior {
+                        if loss.send(f).is_err() {
+                            break;
                         }
                     }
                 }
-                if pediu {
-                    println!("WebRTC ({sessao}): o app pediu um quadro-chave");
-                    if keyframe.send(()).is_err() {
-                        break; // laço principal encerrou
-                    }
-                }
-                if let Some(f) = pior {
-                    if loss.send(f).is_err() {
-                        break;
-                    }
-                }
-            }
-        });
+            });
+            Some(track)
+        } else {
+            None
+        };
 
         // Faixa de som, quando o app a pediu. O Opus é obrigatório em WebRTC,
         // então o celular toca isto sem precisar de nada a mais; `stereo=1` é
@@ -605,9 +654,10 @@ impl Video {
     /// Sessão em negociação não conta: gastar CPU codificando para uma conexão
     /// que ainda não fechou (ou que falhou) seria desperdício.
     pub fn wants_video(&self) -> bool {
-        self.peers
-            .values()
-            .any(|p| p.connection.connection_state() == RTCPeerConnectionState::Connected)
+        self.peers.values().any(|p| {
+            p.track.is_some()
+                && p.connection.connection_state() == RTCPeerConnectionState::Connected
+        })
     }
 
     /// Quantas sessões existem, conectadas ou não.
@@ -630,10 +680,13 @@ impl Video {
             ..Default::default()
         };
         for (session_id, peer) in &self.peers {
+            let Some(track) = &peer.track else {
+                continue;
+            };
             if peer.connection.connection_state() != RTCPeerConnectionState::Connected {
                 continue;
             }
-            if let Err(e) = peer.track.write_sample(&sample).await {
+            if let Err(e) = track.write_sample(&sample).await {
                 eprintln!("falha ao enviar quadro ({session_id}): {e}");
             }
         }
@@ -676,6 +729,82 @@ fn perda_da_imagem(
         .filter(|b| da_imagem.is_empty() || da_imagem.contains(&b.ssrc))
         .map(|b| b.fraction_lost as f32 / 256.0)
         .reduce(f32::max)
+}
+
+/// A ida e volta da rede pelo relatório RTCP do celular (RFC 3550, 6.4.1).
+///
+/// O bloco do relatório traz o instante do nosso último relatório que ele
+/// recebeu (LSR) e quanto tempo ele segurou antes de responder (DLSR), os dois
+/// em 1/65536 s, no meio de um carimbo NTP. Do agora, tirando os dois, sobra o
+/// tempo na rede, ida e volta.
+///
+/// Existe para dizer de que lado está a demora: o número do app é a ida e volta
+/// inteira, e com ele sozinho não se separa rede de celular ocupado. A pilha
+/// WebRTC do agente tem o campo de ida e volta, mas ele fica sempre em zero.
+pub(crate) fn ida_e_volta(agora: u32, lsr: u32, dlsr: u32) -> Option<Duration> {
+    if lsr == 0 {
+        return None; // o celular ainda não recebeu relatório nosso
+    }
+    let unidades = agora.wrapping_sub(lsr).wrapping_sub(dlsr);
+    // Relógio que voltou dá um número enorme; acima de 10 s é isso, e não rede.
+    if unidades > 10 * 65_536 {
+        return None;
+    }
+    Some(Duration::from_micros(
+        u64::from(unidades) * 1_000_000 / 65_536,
+    ))
+}
+
+/// Os 32 bits do meio do carimbo NTP de agora, no formato do LSR.
+fn ntp_meio_agora() -> u32 {
+    let desde_1970 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    // O NTP conta desde 1900.
+    let segundos = desde_1970.as_secs() + 2_208_988_800;
+    let fracao = (u64::from(desde_1970.subsec_nanos()) << 32) / 1_000_000_000;
+    (((segundos << 32) | fracao) >> 16) as u32
+}
+
+/// As idas e voltas de uma sessão, resumidas no diário a cada 30 s.
+struct Medidas {
+    valores: Vec<Duration>,
+    desde: std::time::Instant,
+}
+
+impl Default for Medidas {
+    fn default() -> Self {
+        Self {
+            valores: Vec::new(),
+            desde: std::time::Instant::now(),
+        }
+    }
+}
+
+impl Medidas {
+    const INTERVALO: Duration = Duration::from_secs(30);
+
+    fn anotar(&mut self, t: Duration) {
+        self.valores.push(t);
+    }
+
+    /// "mín 3 ms, mediana 5 ms, máx 12 ms (6 medidas)", uma vez por intervalo.
+    fn resumo_se_for_hora(&mut self) -> Option<String> {
+        if self.desde.elapsed() < Self::INTERVALO || self.valores.is_empty() {
+            return None;
+        }
+        self.desde = std::time::Instant::now();
+        let mut v = std::mem::take(&mut self.valores);
+        v.sort();
+        let ms = |d: &Duration| d.as_millis();
+        Some(format!(
+            "mín {} ms, mediana {} ms, máx {} ms ({} medidas)",
+            ms(&v[0]),
+            ms(&v[v.len() / 2]),
+            ms(&v[v.len() - 1]),
+            v.len()
+        ))
+    }
 }
 
 /// O tipo de um candidato ICE (`host`, `srflx`, `relay`), lido do texto dele.
@@ -795,6 +924,57 @@ mod tests {
             outro => panic!("esperava a resposta primeiro, veio {outro:?}"),
         }
         assert_eq!(agent.len(), 1);
+        agent.close_all().await;
+    }
+
+    #[test]
+    fn ida_e_volta_pelo_relatorio_do_celular() {
+        // 100 ms na rede e 50 ms segurados pelo celular, em 1/65536 s.
+        let lsr = 1_000_000;
+        let dlsr = 3_277;
+        let agora = lsr + dlsr + 6_554;
+        let t = ida_e_volta(agora, lsr, dlsr).unwrap();
+        assert!((99..=101).contains(&t.as_millis()), "{t:?}");
+        // O contador dá a volta: continua certo.
+        let lsr = u32::MAX - 1_000;
+        let t = ida_e_volta(lsr.wrapping_add(dlsr + 6_554), lsr, dlsr).unwrap();
+        assert!((99..=101).contains(&t.as_millis()), "{t:?}");
+        // Sem relatório nosso recebido ainda, não há medida.
+        assert_eq!(ida_e_volta(agora, 0, 0), None);
+        // Relógio que voltou não vira 18 horas de rede.
+        assert_eq!(ida_e_volta(lsr - 10, lsr, 0), None);
+    }
+
+    /// Sem H.264 no computador: a resposta não pode prometer imagem. O app lê
+    /// a direção do vídeo na resposta para saber que fica no JPEG; com
+    /// `sendonly`, ele esperaria quadros que nunca vêm e renegociaria em laço.
+    #[tokio::test]
+    async fn sem_h264_a_resposta_nao_manda_imagem() {
+        let (mut agent, mut signals) = video();
+        let app = app_peer().await;
+        let offer = app.create_offer(None).await.unwrap();
+        app.set_local_description(offer.clone()).await.unwrap();
+
+        agent.offer_sem_imagem("s1", &offer.sdp).await.unwrap();
+
+        let Some(Signal::Answer { sdp, .. }) = signals.recv().await else {
+            panic!("esperava a resposta");
+        };
+        let inicio = sdp
+            .find("m=video")
+            .expect("a resposta sem a seção de vídeo");
+        let resto = &sdp[inicio + 1..];
+        let video = &sdp[inicio..inicio + 1 + resto.find("\nm=").unwrap_or(resto.len())];
+        assert!(
+            !video.contains("a=sendonly") && !video.contains("a=sendrecv"),
+            "a resposta promete imagem: {video}"
+        );
+        // O app aceita a resposta: a conexão vale pela entrada e pelo som.
+        app.set_remote_description(RTCSessionDescription::answer(sdp).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(agent.len(), 1);
+        assert!(!agent.wants_video(), "sem faixa não há o que codificar");
         agent.close_all().await;
     }
 

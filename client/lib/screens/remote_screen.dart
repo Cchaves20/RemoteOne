@@ -3566,6 +3566,9 @@ class _RemoteScreenState extends State<RemoteScreen>
       // O motivo já apareceu uma vez, num aviso que passou. Aqui ele volta
       // quando a pessoa quiser, que é quando ela está tentando entender.
       aoTocar = _mostrarMotivoDaFalha;
+    } else if (video.state == VideoState.semImagem) {
+      // Não é falha: o computador não tem H.264, e a tela vem em JPEG.
+      texto = t.videoNoEncoder;
     } else if (video.state == VideoState.negotiating) {
       texto = t.videoConnecting;
     } else {

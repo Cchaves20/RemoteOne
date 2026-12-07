@@ -19,4 +19,11 @@ ignore = [
     # tempo, que exige medir muitas trocas de chave. Sai quando a `webrtc`
     # atualizar.
     "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.1 (conta errada na multiplicação escalar do backend
+    # AVX-512). Vem do DTLS da `webrtc` 0.17, via x25519-dalek; a correção é a
+    # 5.1, que exige a `webrtc` subir. O backend com defeito (IFMA, em
+    # src/backend/vector/ifma) só é compilado com `cfg(nightly)`, e o agente
+    # compila no Rust estável: o código do alerta não está no executável. Sai
+    # quando a `webrtc` atualizar.
+    "RUSTSEC-2026-0620",
 ]

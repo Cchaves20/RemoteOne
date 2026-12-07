@@ -32,6 +32,30 @@ enum VideoState {
 
   /// Não deu — segue no JPEG. `error` conta o porquê.
   failed,
+
+  /// O computador respondeu sem faixa de imagem: ele não tem como codificar
+  /// H.264 (Windows ARM64 sem codificador na placa, por exemplo). A conexão
+  /// fica de pé pela entrada e pelo som, a tela segue no JPEG, e não há o que
+  /// tentar de novo — não é falha.
+  semImagem,
+}
+
+/// Se a resposta do computador veio sem imagem: a seção de vídeo não manda
+/// nada (`inactive`, `recvonly` ou porta 0), ou nem existe.
+///
+/// É assim que o agente diz que não tem H.264. Sem ler isso, o app esperava
+/// 8 s por um quadro que nunca vinha, dava "vídeo direto falhou" e
+/// renegociava em laço.
+bool respostaSemImagem(String sdp) {
+  final linhas = sdp.split(RegExp(r'\r?\n'));
+  final inicio = linhas.indexWhere((l) => l.startsWith('m=video'));
+  if (inicio < 0) return true;
+  if (linhas[inicio].startsWith('m=video 0 ')) return true;
+  for (final linha in linhas.skip(inicio + 1)) {
+    if (linha.startsWith('m=')) break;
+    if (linha == 'a=sendonly' || linha == 'a=sendrecv') return false;
+  }
+  return true;
 }
 
 /// Uma tentativa de receber a tela por WebRTC.
@@ -393,9 +417,11 @@ class VideoSession extends ChangeNotifier {
         switch (peerState) {
           case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
             // Daqui em diante a mídia pode fluir de verdade. É o momento certo
-            // para cobrar um quadro desenhado.
+            // para cobrar um quadro desenhado — se o computador prometeu um.
             _timeout?.cancel();
-            _timeout = Timer(_firstFrameTimeout, _semImagem);
+            if (state != VideoState.semImagem) {
+              _timeout = Timer(_firstFrameTimeout, _semImagem);
+            }
           case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
             _fail('a conexão de vídeo falhou — $iceSummary');
           case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
@@ -520,6 +546,12 @@ class VideoSession extends ChangeNotifier {
     try {
       await peer.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
       _remoteReady = true;
+      if (respostaSemImagem(sdp)) {
+        _timeout?.cancel();
+        error = null;
+        debugPrint('Deskside: o computador não tem vídeo direto; tela em JPEG');
+        _set(VideoState.semImagem);
+      }
       // Agora os candidatos que chegaram adiantados podem entrar.
       final queued = List<RTCIceCandidate>.from(_pendingCandidates);
       _pendingCandidates.clear();
@@ -579,7 +611,11 @@ class VideoSession extends ChangeNotifier {
   /// faz aqui é continuar mostrando o JPEG e dizer o motivo; se a imagem
   /// aparecer depois, `onFirstFrameRendered` promove a sessão a "ao vivo".
   void _semImagem() {
-    if (_disposed || state == VideoState.live) return;
+    if (_disposed ||
+        state == VideoState.live ||
+        state == VideoState.semImagem) {
+      return;
+    }
     error = 'a conexão fechou mas nenhum quadro foi desenhado em '
         '${_firstFrameTimeout.inSeconds}s — $iceSummary';
     debugPrint('Deskside: sem imagem pelo WebRTC — $error');
