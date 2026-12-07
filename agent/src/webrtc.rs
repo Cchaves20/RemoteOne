@@ -2019,6 +2019,15 @@ mod tests {
         }
     }
 
+    /// O IP desta máquina na rede (o da rota padrão). Conectar UDP não manda
+    /// nada: só escolhe a interface.
+    async fn ip_da_rede() -> Option<std::net::IpAddr> {
+        let s = tokio::net::UdpSocket::bind("0.0.0.0:0").await.ok()?;
+        s.connect("192.0.2.1:9").await.ok()?;
+        let ip = s.local_addr().ok()?.ip();
+        (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+    }
+
     struct Senha;
 
     impl turn::auth::AuthHandler for Senha {
@@ -2048,6 +2057,11 @@ mod tests {
         let porta = ouvinte.local_addr().unwrap().port();
         let lidos = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let lidos_no_servidor = Arc::clone(&lidos);
+        // O repasse sai pelo IP da rede, e não pelo 127.0.0.1: o app escuta
+        // no IP da rede, e o Windows não entrega UDP entre o loopback e ele
+        // (o Linux e o Mac entregam). Um servidor TURN de verdade tem IP
+        // público, e lá isso não existe. Sem rede, fica o loopback.
+        let ip_do_repasse = ip_da_rede().await.unwrap_or(IpAddr::from([127, 0, 0, 1]));
         let servidor = tokio::spawn(async move {
             let (fluxo, _) = ouvinte.accept().await.unwrap();
             turn::server::Server::new(turn::server::config::ServerConfig {
@@ -2055,8 +2069,8 @@ mod tests {
                     conn: Arc::new(ServidorTcp::sobre(fluxo, lidos_no_servidor)),
                     relay_addr_generator: Box::new(
                         turn::relay::relay_static::RelayAddressGeneratorStatic {
-                            relay_address: IpAddr::from([127, 0, 0, 1]),
-                            address: "127.0.0.1".to_owned(),
+                            relay_address: ip_do_repasse,
+                            address: ip_do_repasse.to_string(),
                             net: Arc::new(webrtc_util::vnet::net::Net::new(None)),
                         },
                     ),
