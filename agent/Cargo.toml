@@ -42,7 +42,12 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 openh264 = { version = "0.9.7", default-features = false, features = ["libloading"] }
 # Os binários da Cisco vêm em `.bz2`. Rust puro (libbz2-rs-sys), sem C.
 bzip2 = "0.6"
-webrtc = "0.17.2"
+webrtc = "0.21.1"
+# O núcleo da `webrtc` (Sans-I/O): os tipos de SDP, codecs, RTCP e mídia vêm
+# daqui. Mesma versão e mesmo provedor de criptografia da `webrtc`.
+rtc = { version = "0.21.1", default-features = false, features = ["crypto-ring"] }
+# Os eventos da conexão chegam por um trait assíncrono da `webrtc`.
+async-trait = "0.1"
 # `network` e `component` entram com o painel completo de monitoramento: taxa
 # de rede e temperatura. A temperatura vem vazia na maioria dos Windows (a
 # leitura exige driver do fabricante), e por isso o campo é opcional dos dois
@@ -173,16 +178,19 @@ openh264 = { version = "0.9.7", default-features = false, features = ["libloadin
 image = { version = "0.25", features = ["png"] }
 # O Opus do Mac é Rust puro, e por isso é testado em qualquer sistema.
 unsafe-libopus = "0.2"
+# Um servidor TURN de verdade atrás de TCP, para o teste de ponta a ponta do
+# repasse por TCP (ver `webrtc.rs`). O núcleo novo (`rtc`) só tem o cliente.
+turn = "0.17"
+webrtc-util = { version = "0.17", default-features = false, features = ["conn", "vnet"] }
 
-# O ICE do webrtc-rs com o repasse (TURN) por TCP, que a versão publicada não
-# tem: no código dela, o caso TCP é um `TODO` e a URL é ignorada com um aviso.
-# Sem ele, numa rede que bloqueia UDP (Wi-Fi de faculdade, de empresa) o
-# computador não oferece caminho nenhum para fora e o vídeo direto não fecha.
-# A mudança está isolada em `vendor/webrtc-ice/src/agent/turn_tcp.rs` e num
-# ramo de `agent_gather.rs`; ver o LEIAME da pasta. Sai quando o webrtc-rs
-# publicar o suporte.
+# O webrtc-rs com o repasse (TURN) por TCP, que a versão publicada não tem: o
+# código dela pula a URL com "Skipping unsupported non-UDP TURN url". Sem ele,
+# numa rede que bloqueia UDP (Wi-Fi de faculdade, de empresa) o computador não
+# oferece caminho nenhum para fora e o vídeo direto não fecha. A mudança está
+# isolada em `transport/turn_tcp.rs` e em poucas linhas do repassador e do
+# condutor; ver o LEIAME da pasta. Sai quando o webrtc-rs publicar o suporte.
 [patch.crates-io]
-webrtc-ice = { path = "vendor/webrtc-ice" }
+webrtc = { path = "vendor/webrtc" }
 
 # O Linux (ver `docs/agente-linux.md`). Dois caminhos, escolhidos ao rodar:
 #

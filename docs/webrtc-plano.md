@@ -365,9 +365,9 @@ candidatos até conectar, codifica quadros H.264 reais e confere que eles
 atravessaram como RTP do outro lado. É o caminho inteiro — codificador → faixa →
 RTP/DTLS → receptor — que é justamente o que não dá para verificar por partes.
 
-Há também um `examples/smoke_webrtc.rs`: uma checagem rápida de que o webrtc-rs
-sobe e a mídia atravessa numa plataforma nova. Vale rodar no Windows antes de
-subir o agente lá, já que nada disso pôde ser testado em Windows aqui.
+Havia também um `examples/smoke_webrtc.rs`, uma checagem rápida de que o
+webrtc-rs subia numa plataforma nova. Saiu na troca para a 0.21: o teste acima
+faz o mesmo caminho com o código do próprio agente.
 
 ### Fase 3 — App recebe — **feita**
 

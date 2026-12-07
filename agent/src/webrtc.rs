@@ -14,29 +14,42 @@
 //!   laço principal do cliente. Então o que precisa voltar ao backend sai por um
 //!   canal (`Signal`), e o laço encaminha. É isso que permite ao `webrtc-rs`
 //!   chamar de volta de dentro das tarefas dele sem precisar do WebSocket.
+//!
+//! Desde a 0.21 o `webrtc-rs` não tem mais *callbacks* por conexão: os eventos
+//! chegam a um [`PeerConnectionEventHandler`] (aqui, [`Eventos`]), e o estado
+//! da conexão não se consulta, se acompanha — por isso cada sessão guarda se
+//! está conectada.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use rtc::interceptor::{Interceptor, Packet, Slot, StreamInfo, TaggedPacket};
+use rtc::media::Sample;
+use rtc::media_stream::MediaStreamTrack;
+use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MIME_TYPE_OPUS};
+use rtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest;
+use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+use rtc::rtcp::receiver_report::ReceiverReport;
+use rtc::rtcp::reception_report::ReceptionReport;
+use rtc::rtp_transceiver::rtp_sender::{
+    RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters,
+    RtpCodecKind,
+};
+use rtc::rtp_transceiver::{PayloadType, RTCRtpTransceiverDirection};
+use rtc::sansio::Protocol;
 use tokio::sync::mpsc::UnboundedSender;
-use webrtc::api::interceptor_registry::register_default_interceptors;
-use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264, MIME_TYPE_OPUS};
-use webrtc::api::{APIBuilder, API};
-use webrtc::data_channel::data_channel_state::RTCDataChannelState;
-use webrtc::data_channel::RTCDataChannel;
-use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
-use webrtc::ice_transport::ice_server::RTCIceServer;
-use webrtc::peer_connection::configuration::RTCConfiguration;
-use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
-use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
-use webrtc::peer_connection::RTCPeerConnection;
-use webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest;
-use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
-use webrtc::rtcp::receiver_report::ReceiverReport;
-use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
-use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
-use webrtc::track::track_local::TrackLocal;
+use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelState};
+use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
+use webrtc::media_stream::track_local::TrackLocal;
+use webrtc::peer_connection::{
+    register_default_interceptors, MediaEngine, PeerConnection, PeerConnectionBuilder,
+    PeerConnectionEventHandler, RTCConfiguration, RTCConfigurationBuilder, RTCIceCandidateInit,
+    RTCIceGatheringState, RTCIceServer, RTCPeerConnectionIceEvent, RTCPeerConnectionState,
+    RTCSessionDescription, Registry,
+};
+use webrtc::rtp_transceiver::RtpSender;
 
 use crate::datachannel::{InputEnvelope, Pergunta, PERGUNTAS_CHANNEL};
 use crate::h264::EncodedFrame;
@@ -60,12 +73,44 @@ pub enum Signal {
 /// Nome do canal de dados de entrada. Tem que casar com o que o app cria.
 pub const INPUT_CHANNEL: &str = "input";
 
+/// Onde as conexões escutam. O curinga vira um endereço por interface de
+/// rede (cada um, um candidato `host`); as duas famílias, como a versão
+/// anterior da biblioteca fazia sozinha.
+const ENDERECOS_UDP: [&str; 2] = ["0.0.0.0:0", "[::]:0"];
+
+/// A posição do [`OuvidoDeRtcp`] entre os interceptadores: o último, para
+/// ver o RTCP depois de todos os outros (como no exemplo `rtcp-processing`
+/// da biblioteca).
+const POSICAO_DO_OUVIDO: usize = 14_000;
+
+/// Uma faixa que sai daqui, com o que é preciso para escrever nela.
+///
+/// O SSRC é nosso; o tipo de carga (*payload type*) é o que a negociação
+/// escolheu, e só se sabe depois dela.
+#[derive(Clone)]
+struct Faixa {
+    track: Arc<TrackLocalStaticSample>,
+    ssrc: u32,
+    payload_type: PayloadType,
+}
+
+impl Faixa {
+    async fn escrever(&self, sample: &Sample) -> Result<(), webrtc::error::Error> {
+        self.track
+            .sample_writer(self.ssrc, self.payload_type)
+            .write_sample(sample)
+            .await
+    }
+}
+
 /// Uma sessão: a conexão com um app e as faixas por onde a tela e o som saem.
 struct Peer {
-    connection: Arc<RTCPeerConnection>,
+    connection: Arc<dyn PeerConnection>,
+    /// Se a conexão está de pé agora (ver [`Eventos::on_connection_state_change`]).
+    conectada: Arc<AtomicBool>,
     /// `None` quando o computador não tem como codificar H.264: a sessão
     /// existe pela entrada e pelo som, e a tela segue em JPEG.
-    track: Option<Arc<TrackLocalStaticSample>>,
+    imagem: Option<Faixa>,
 }
 
 /// As faixas de som das sessões abertas, para quem manda o som.
@@ -76,26 +121,21 @@ struct Peer {
 /// picotado. Esta lista é o que a tarefa precisa saber das sessões, sem tocar
 /// no resto delas.
 #[derive(Clone, Default)]
-pub struct SaidaDeSom(Arc<std::sync::Mutex<Vec<FaixaDeSom>>>);
+pub struct SaidaDeSom(Arc<Mutex<Vec<FaixaDeSom>>>);
 
 struct FaixaDeSom {
     sessao: String,
-    conexao: Arc<RTCPeerConnection>,
-    faixa: Arc<TrackLocalStaticSample>,
+    conectada: Arc<AtomicBool>,
+    faixa: Faixa,
 }
 
 impl SaidaDeSom {
-    fn por(
-        &self,
-        sessao: &str,
-        conexao: Arc<RTCPeerConnection>,
-        faixa: Arc<TrackLocalStaticSample>,
-    ) {
+    fn por(&self, sessao: &str, conectada: Arc<AtomicBool>, faixa: Faixa) {
         if let Ok(mut l) = self.0.lock() {
             l.retain(|f| f.sessao != sessao);
             l.push(FaixaDeSom {
                 sessao: sessao.to_string(),
-                conexao,
+                conectada,
                 faixa,
             });
         }
@@ -108,13 +148,13 @@ impl SaidaDeSom {
     }
 
     /// As faixas de sessões conectadas agora.
-    fn conectadas(&self) -> Vec<(String, Arc<TrackLocalStaticSample>)> {
+    fn conectadas(&self) -> Vec<(String, Faixa)> {
         self.0
             .lock()
             .map(|l| {
                 l.iter()
-                    .filter(|f| f.conexao.connection_state() == RTCPeerConnectionState::Connected)
-                    .map(|f| (f.sessao.clone(), Arc::clone(&f.faixa)))
+                    .filter(|f| f.conectada.load(Ordering::Acquire))
+                    .map(|f| (f.sessao.clone(), f.faixa.clone()))
                     .collect()
             })
             .unwrap_or_default()
@@ -127,14 +167,14 @@ impl SaidaDeSom {
 
     /// Escreve um quadro de som em todas as faixas conectadas.
     pub async fn escrever(&self, data: &[u8], duration: Duration) {
-        let sample = webrtc::media::Sample {
+        let sample = Sample {
             data: data.to_vec().into(),
             duration,
-            ..Default::default()
+            ..Sample::new(Instant::now())
         };
         // A lista é copiada antes: o cadeado não atravessa o `await`.
         for (sessao, faixa) in self.conectadas() {
-            if let Err(e) = faixa.write_sample(&sample).await {
+            if let Err(e) = faixa.escrever(&sample).await {
                 eprintln!("falha ao enviar som ({sessao}): {e}");
             }
         }
@@ -144,56 +184,407 @@ impl SaidaDeSom {
 /// Liga o canal das perguntas: avisa que este agente o entende e passa cada
 /// pergunta ao laço principal.
 ///
-/// O aviso sai na hora se o canal já chegou aberto, e na abertura se não: o
-/// webrtc-rs entrega o canal ora antes, ora depois de ele abrir, e um aviso a
+/// O aviso sai na hora se o canal já chegou aberto, e na abertura se não: a
+/// biblioteca entrega o canal ora antes, ora depois de ele abrir, e um aviso a
 /// mais não atrapalha o app (ele só marca que pode perguntar).
 async fn abrir_perguntas(
-    channel: Arc<RTCDataChannel>,
+    canal: Arc<dyn DataChannel>,
     perguntas: UnboundedSender<PerguntaRecebida>,
 ) {
-    let aberto = Arc::clone(&channel);
-    channel.on_open(Box::new(move || {
-        let canal = Arc::clone(&aberto);
-        Box::pin(async move {
-            let _ = canal.send_text(crate::datachannel::pronto()).await;
-        })
-    }));
-    if channel.ready_state() == RTCDataChannelState::Open {
-        let _ = channel.send_text(crate::datachannel::pronto()).await;
+    if matches!(canal.ready_state().await, Ok(RTCDataChannelState::Open)) {
+        let _ = canal.send_text(&crate::datachannel::pronto()).await;
     }
-    let canal = Arc::clone(&channel);
-    channel.on_message(Box::new(move |message| {
-        let perguntas = perguntas.clone();
-        let canal = Arc::clone(&canal);
-        Box::pin(async move {
-            match serde_json::from_slice::<Pergunta>(&message.data) {
-                Ok(pergunta) => {
-                    let _ = perguntas.send(PerguntaRecebida { pergunta, canal });
-                }
-                Err(e) => {
-                    // Um tipo que este agente não conhece: o app desiste
-                    // daquela pergunta por aqui e a faz pelo servidor.
-                    let id = serde_json::from_slice::<serde_json::Value>(&message.data)
-                        .ok()
-                        .and_then(|v| v.get("id").and_then(|i| i.as_u64()));
-                    let _ = canal
-                        .send_text(crate::datachannel::erro(id, &format!("{e}")))
-                        .await;
+    while let Some(evento) = canal.poll().await {
+        match evento {
+            DataChannelEvent::OnOpen => {
+                let _ = canal.send_text(&crate::datachannel::pronto()).await;
+            }
+            DataChannelEvent::OnMessage(message) => {
+                match serde_json::from_slice::<Pergunta>(&message.data) {
+                    Ok(pergunta) => {
+                        let _ = perguntas.send(PerguntaRecebida {
+                            pergunta,
+                            canal: Arc::clone(&canal),
+                        });
+                    }
+                    Err(e) => {
+                        // Um tipo que este agente não conhece: o app desiste
+                        // daquela pergunta por aqui e a faz pelo servidor.
+                        let id = serde_json::from_slice::<serde_json::Value>(&message.data)
+                            .ok()
+                            .and_then(|v| v.get("id").and_then(|i| i.as_u64()));
+                        let _ = canal
+                            .send_text(&crate::datachannel::erro(id, &format!("{e}")))
+                            .await;
+                    }
                 }
             }
-        })
-    }));
+            DataChannelEvent::OnClose => break,
+            _ => {}
+        }
+    }
+}
+
+/// Lê o canal de entrada (teclado, mouse) e passa cada comando ao laço
+/// principal.
+async fn ler_entrada(canal: Arc<dyn DataChannel>, input: UnboundedSender<InputEnvelope>) {
+    while let Some(evento) = canal.poll().await {
+        match evento {
+            DataChannelEvent::OnMessage(message) => {
+                match serde_json::from_slice::<InputEnvelope>(&message.data) {
+                    Ok(envelope) => {
+                        if input.send(envelope).is_err() {
+                            break; // laço principal encerrou
+                        }
+                    }
+                    Err(e) => eprintln!("Entrada inválida no canal: {e}"),
+                }
+            }
+            DataChannelEvent::OnClose => break,
+            _ => {}
+        }
+    }
 }
 
 /// Uma pergunta da tela, com o canal por onde a resposta volta.
 pub struct PerguntaRecebida {
     pub pergunta: Pergunta,
-    pub canal: Arc<RTCDataChannel>,
+    pub canal: Arc<dyn DataChannel>,
+}
+
+/// O que acontece numa conexão, do lado de dentro da biblioteca.
+///
+/// Roda na tarefa da própria conexão: o que demora (ler um canal de dados)
+/// vai para uma tarefa à parte, senão a conexão inteira para esperando.
+struct Eventos {
+    sessao: String,
+    outbox: UnboundedSender<Signal>,
+    input: UnboundedSender<InputEnvelope>,
+    perguntas: UnboundedSender<PerguntaRecebida>,
+    conectada: Arc<AtomicBool>,
+    /// Quantos candidatos de cada tipo, para o diário: é o lado do
+    /// computador do "celular: 20 host + 1 srflx + 2 relay; computador: 1
+    /// host" que o app mostra, e sem ele não dá para saber se o STUN e o TURN
+    /// responderam.
+    contagem: Mutex<BTreeMap<String, u32>>,
+}
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for Eventos {
+    /// Os candidatos locais aparecem aos poucos: saem pelo canal para o laço
+    /// principal despachar.
+    async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+        let init = match event.candidate.to_json() {
+            Ok(init) => init,
+            Err(e) => {
+                eprintln!("WebRTC ({}): candidato local ilegível: {e}", self.sessao);
+                return;
+            }
+        };
+        if let Ok(mut c) = self.contagem.lock() {
+            *c.entry(tipo_do_candidato(&init.candidate).to_string())
+                .or_default() += 1;
+        }
+        let _ = self.outbox.send(Signal::Ice {
+            session_id: self.sessao.clone(),
+            candidate: init.candidate,
+            sdp_mid: init.sdp_mid,
+            sdp_mline_index: init.sdp_mline_index.map(u32::from),
+        });
+    }
+
+    /// Fim dos candidatos: vira candidato vazio no fio, que é o que a outra
+    /// ponta espera para parar de aguardar.
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        if state != RTCIceGatheringState::Complete {
+            return;
+        }
+        if let Ok(c) = self.contagem.lock() {
+            crate::diario(&format!(
+                "WebRTC ({}): caminhos do computador: {}",
+                self.sessao,
+                resumo_de_candidatos(&c)
+            ));
+        }
+        let _ = self.outbox.send(Signal::Ice {
+            session_id: self.sessao.clone(),
+            candidate: String::new(),
+            sdp_mid: None,
+            sdp_mline_index: None,
+        });
+    }
+
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        self.conectada.store(
+            state == RTCPeerConnectionState::Connected,
+            Ordering::Release,
+        );
+        crate::diario(&format!("WebRTC ({}): {state}", self.sessao));
+    }
+
+    /// O canal de dados é criado pelo **app** (que faz a oferta), então aqui
+    /// só se recebe. Fosse o contrário, precisaria renegociar a sessão.
+    async fn on_data_channel(&self, canal: Arc<dyn DataChannel>) {
+        let label = canal.label().await.unwrap_or_default();
+        if label == PERGUNTAS_CHANNEL {
+            tokio::spawn(abrir_perguntas(canal, self.perguntas.clone()));
+        } else if label == INPUT_CHANNEL {
+            println!("Canal de entrada aberto (sessão {})", self.sessao);
+            tokio::spawn(ler_entrada(canal, self.input.clone()));
+        } else {
+            println!("Canal de dados desconhecido ignorado: {label}");
+        }
+    }
+}
+
+/// Ouve o que o telefone responde sobre o vídeo, por RTCP.
+///
+/// Quando o decodificador dele se perde - o primeiro quadro-chave se perdeu
+/// no caminho, um pacote sumiu, a rede engasgou -, ele pede um quadro novo
+/// (PLI/FIR). Sem alguém lendo isso, o pedido morre aqui e a tela fica **preta
+/// para sempre**, mesmo com a conexão perfeita: o computador segue mandando
+/// quadros que se referem a uma imagem que o telefone nunca teve.
+///
+/// O mesmo fluxo traz os **relatórios de recepção**, que dizem quanto do que
+/// saiu daqui chegou lá. É o sinal da qualidade adaptativa, e é deles que sai
+/// a ida e volta medida pelo computador.
+///
+/// É um interceptador, e não a leitura da faixa, porque a biblioteca entrega
+/// à faixa o pacote RTCP inteiro pelo **primeiro** SSRC dele: com som ligado,
+/// um relatório que começa pelo bloco do som iria para a faixa do som, junto
+/// com o pedido de quadro-chave que viesse atrás. Aqui passa tudo.
+struct OuvidoDeRtcp {
+    sessao: String,
+    keyframe: UnboundedSender<()>,
+    loss: UnboundedSender<f32>,
+    /// Os SSRCs da faixa de imagem: o celular manda um bloco por faixa, e só
+    /// o da imagem conta (ver `perda_da_imagem`).
+    da_imagem: Vec<u32>,
+    medidas: Medidas,
+    leitura: VecDeque<TaggedPacket>,
+    escrita: VecDeque<TaggedPacket>,
+}
+
+impl OuvidoDeRtcp {
+    fn new(sessao: &str, keyframe: UnboundedSender<()>, loss: UnboundedSender<f32>) -> Self {
+        Self {
+            sessao: sessao.to_string(),
+            keyframe,
+            loss,
+            da_imagem: Vec::new(),
+            medidas: Medidas::default(),
+            leitura: VecDeque::new(),
+            escrita: VecDeque::new(),
+        }
+    }
+
+    fn ouvir(&mut self, pacotes: &[Box<dyn rtc::rtcp::Packet>]) {
+        let mut pediu = false;
+        let mut pior: Option<f32> = None;
+        for pacote in pacotes {
+            let algum = pacote.as_any();
+            if algum.is::<PictureLossIndication>() || algum.is::<FullIntraRequest>() {
+                pediu = true;
+            }
+            if let Some(rr) = algum.downcast_ref::<ReceiverReport>() {
+                if let Some(f) = perda_da_imagem(&rr.reports, &self.da_imagem) {
+                    pior = Some(pior.map_or(f, |atual: f32| atual.max(f)));
+                }
+                let agora = ntp_meio_agora();
+                for bloco in rr
+                    .reports
+                    .iter()
+                    .filter(|b| self.da_imagem.is_empty() || self.da_imagem.contains(&b.ssrc))
+                {
+                    if let Some(t) = ida_e_volta(agora, bloco.last_sender_report, bloco.delay) {
+                        self.medidas.anotar(t);
+                    }
+                }
+            }
+        }
+        if let Some(resumo) = self.medidas.resumo_se_for_hora() {
+            crate::diario(&format!(
+                "WebRTC ({}): ida e volta medida pelo computador: {resumo}",
+                self.sessao
+            ));
+        }
+        // Erro no envio é o laço principal encerrado: nada a fazer.
+        if pediu {
+            println!("WebRTC ({}): o app pediu um quadro-chave", self.sessao);
+            let _ = self.keyframe.send(());
+        }
+        if let Some(f) = pior {
+            let _ = self.loss.send(f);
+        }
+    }
+}
+
+impl Protocol<TaggedPacket, TaggedPacket, ()> for OuvidoDeRtcp {
+    type Rout = TaggedPacket;
+    type Wout = TaggedPacket;
+    type Eout = ();
+    type Error = rtc::shared::error::Error;
+    type Time = Instant;
+
+    fn handle_read(&mut self, msg: TaggedPacket) -> Result<(), Self::Error> {
+        if let Packet::Rtcp(pacotes) = &msg.message.packet {
+            self.ouvir(pacotes);
+        }
+        // Segue adiante sem marca: quem age sobre o RTCP é este ouvido, não a
+        // aplicação.
+        self.leitura.push_back(msg);
+        Ok(())
+    }
+
+    fn poll_read(&mut self) -> Option<Self::Rout> {
+        self.leitura.pop_front()
+    }
+
+    fn handle_write(&mut self, msg: TaggedPacket) -> Result<(), Self::Error> {
+        self.escrita.push_back(msg);
+        Ok(())
+    }
+
+    fn poll_write(&mut self) -> Option<Self::Wout> {
+        self.escrita.pop_front()
+    }
+}
+
+impl Interceptor for OuvidoDeRtcp {
+    fn bind_local_stream(&mut self, info: &StreamInfo) {
+        if info.mime_type.to_lowercase().starts_with("video/")
+            && !self.da_imagem.contains(&info.ssrc)
+        {
+            self.da_imagem.push(info.ssrc);
+        }
+    }
+
+    fn unbind_local_stream(&mut self, info: &StreamInfo) {
+        self.da_imagem.retain(|s| *s != info.ssrc);
+    }
+
+    fn bind_remote_stream(&mut self, _info: &StreamInfo) {}
+
+    fn unbind_remote_stream(&mut self, _info: &StreamInfo) {}
+}
+
+/// O H.264 que o codificador produz: perfil *constrained baseline*, um
+/// quadro por várias unidades NAL (modo de empacotamento 1).
+fn codec_h264() -> RTCRtpCodec {
+    RTCRtpCodec {
+        mime_type: MIME_TYPE_H264.to_owned(),
+        clock_rate: 90_000,
+        channels: 0,
+        sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+            .to_owned(),
+        rtcp_feedback: vec![],
+    }
+}
+
+/// O Opus é obrigatório em WebRTC, então o celular toca isto sem precisar de
+/// nada a mais; `stereo=1` é o que faz música chegar em dois canais em vez de
+/// virar voz mono.
+fn codec_opus() -> RTCRtpCodec {
+    RTCRtpCodec {
+        mime_type: MIME_TYPE_OPUS.to_owned(),
+        clock_rate: 48_000,
+        channels: 2,
+        sdp_fmtp_line: "minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1".to_owned(),
+        rtcp_feedback: vec![],
+    }
+}
+
+/// Uma faixa local com um SSRC só, sorteado aqui.
+fn nova_faixa(
+    kind: RtpCodecKind,
+    codec: RTCRtpCodec,
+    faixa: &str,
+    fluxo: &str,
+) -> Result<(Arc<TrackLocalStaticSample>, u32), String> {
+    let ssrc = rand::random::<u32>();
+    let track = TrackLocalStaticSample::new(
+        Instant::now(),
+        MediaStreamTrack::new(
+            fluxo.to_owned(),
+            faixa.to_owned(),
+            faixa.to_owned(),
+            kind,
+            vec![RTCRtpEncodingParameters {
+                rtp_coding_parameters: RTCRtpCodingParameters {
+                    ssrc: Some(ssrc),
+                    ..Default::default()
+                },
+                codec,
+                ..Default::default()
+            }],
+        ),
+    )
+    .map_err(|e| format!("faixa {faixa}: {e}"))?;
+    Ok((Arc::new(track), ssrc))
+}
+
+/// O tipo de carga negociado para a faixa: o do codec dela, entre os que a
+/// resposta aceitou.
+///
+/// No H.264 a oferta do celular traz vários perfis; vale o que casa com o do
+/// codificador, depois qualquer um no modo de empacotamento 1 — o único que
+/// o empacotador gera —, depois qualquer H.264.
+pub(crate) fn tipo_negociado(codecs: &[RTCRtpCodecParameters], mime: &str) -> Option<PayloadType> {
+    let do_codec: Vec<&RTCRtpCodecParameters> = codecs
+        .iter()
+        .filter(|c| c.rtp_codec.mime_type.eq_ignore_ascii_case(mime))
+        .collect();
+    let fmtp = |c: &&&RTCRtpCodecParameters| c.rtp_codec.sdp_fmtp_line.to_lowercase();
+    do_codec
+        .iter()
+        .find(|c| fmtp(c).contains("packetization-mode=1") && fmtp(c).contains("42e01f"))
+        .or_else(|| {
+            do_codec
+                .iter()
+                .find(|c| fmtp(c).contains("packetization-mode=1"))
+        })
+        .or_else(|| do_codec.first())
+        .map(|c| c.payload_type)
+}
+
+/// Deixa `inactive` na resposta o que não tem o que mandar.
+///
+/// O app oferece o vídeo como `recvonly`; sem faixa nossa para casar, a
+/// biblioteca cria um transceptor `sendonly` **sem emissor** por conta
+/// própria, e a resposta prometeria uma imagem que nunca vem — o app
+/// esperaria quadros e renegociaria em laço, em vez de ficar no JPEG.
+async fn inativar_o_que_nao_manda(connection: &Arc<dyn PeerConnection>) {
+    for transceptor in connection.get_transceivers().await {
+        let sem_emissor = matches!(transceptor.sender().await, Ok(None));
+        let manda = matches!(
+            transceptor.direction().await,
+            Ok(RTCRtpTransceiverDirection::Sendonly | RTCRtpTransceiverDirection::Sendrecv)
+        );
+        if sem_emissor && manda {
+            let _ = transceptor
+                .set_direction(RTCRtpTransceiverDirection::Inactive)
+                .await;
+        }
+    }
+}
+
+async fn faixa_negociada(
+    track: Arc<TrackLocalStaticSample>,
+    ssrc: u32,
+    sender: &Arc<dyn RtpSender>,
+    mime: &str,
+) -> Option<Faixa> {
+    let parametros = sender.get_parameters().await.ok()?;
+    let payload_type = tipo_negociado(&parametros.rtp_parameters.codecs, mime)?;
+    Some(Faixa {
+        track,
+        ssrc,
+        payload_type,
+    })
 }
 
 /// As sessões de WebRTC deste agente.
 pub struct Video {
-    api: API,
     ice_servers: Vec<crate::protocol::IceServer>,
     peers: HashMap<String, Peer>,
     outbox: UnboundedSender<Signal>,
@@ -213,11 +604,14 @@ pub struct Video {
     /// resolução também é o laço principal.
     loss: UnboundedSender<f32>,
     som: SaidaDeSom,
+    /// Só nos testes: o agente usa apenas o caminho de repasse (TURN).
+    #[cfg(test)]
+    so_repasse: bool,
 }
 
 impl Video {
-    /// Monta o motor de mídia. `ice_servers` são URLs de STUN (ex.:
-    /// `stun:stun.l.google.com:19302`); vazio significa só rede local.
+    /// `stun_urls` são URLs de STUN (ex.: `stun:stun.l.google.com:19302`);
+    /// vazio significa só rede local.
     pub fn new(
         outbox: UnboundedSender<Signal>,
         input: UnboundedSender<InputEnvelope>,
@@ -226,18 +620,7 @@ impl Video {
         loss: UnboundedSender<f32>,
         stun_urls: Vec<String>,
     ) -> Result<Self, String> {
-        let mut media = MediaEngine::default();
-        media
-            .register_default_codecs()
-            .map_err(|e| format!("codecs: {e}"))?;
-        let registry = register_default_interceptors(Default::default(), &mut media)
-            .map_err(|e| format!("interceptors: {e}"))?;
-        let api = APIBuilder::new()
-            .with_media_engine(media)
-            .with_interceptor_registry(registry)
-            .build();
         Ok(Self {
-            api,
             ice_servers: vec![crate::protocol::IceServer {
                 urls: stun_urls,
                 ..Default::default()
@@ -249,6 +632,8 @@ impl Video {
             keyframe,
             loss,
             som: SaidaDeSom::default(),
+            #[cfg(test)]
+            so_repasse: false,
         })
     }
 
@@ -283,18 +668,26 @@ impl Video {
     }
 
     fn configuration(&self) -> RTCConfiguration {
-        RTCConfiguration {
-            ice_servers: self
-                .ice_servers
-                .iter()
-                .map(|s| RTCIceServer {
-                    urls: s.urls.clone(),
-                    username: s.username.clone().unwrap_or_default(),
-                    credential: s.credential.clone().unwrap_or_default(),
-                })
-                .collect(),
-            ..Default::default()
-        }
+        let builder = RTCConfigurationBuilder::new();
+        #[cfg(test)]
+        let builder = if self.so_repasse {
+            builder.with_ice_transport_policy(webrtc::peer_connection::RTCIceTransportPolicy::Relay)
+        } else {
+            builder
+        };
+        builder
+            .with_ice_servers(
+                self.ice_servers
+                    .iter()
+                    .filter(|s| !s.urls.is_empty())
+                    .map(|s| RTCIceServer {
+                        urls: s.urls.clone(),
+                        username: s.username.clone().unwrap_or_default(),
+                        credential: s.credential.clone().unwrap_or_default(),
+                    })
+                    .collect(),
+            )
+            .build()
     }
 
     /// Atende a oferta de um app: cria a conexão, adiciona a faixa de vídeo e
@@ -330,140 +723,115 @@ impl Video {
     ) -> Result<(), String> {
         self.close(session_id).await;
 
-        let connection = Arc::new(
-            self.api
-                .new_peer_connection(self.configuration())
+        let mut media = MediaEngine::default();
+        media
+            .register_default_codecs()
+            .map_err(|e| format!("codecs: {e}"))?;
+        let mut registry = register_default_interceptors(Registry::new(), &mut media)
+            .map_err(|e| format!("interceptors: {e}"))?;
+        if com_imagem {
+            registry = registry.with(
+                Slot::from(POSICAO_DO_OUVIDO),
+                OuvidoDeRtcp::new(session_id, self.keyframe.clone(), self.loss.clone()),
+            );
+        }
+
+        let conectada = Arc::new(AtomicBool::new(false));
+        let eventos = Arc::new(Eventos {
+            sessao: session_id.to_string(),
+            outbox: self.outbox.clone(),
+            input: self.input.clone(),
+            perguntas: self.perguntas.clone(),
+            conectada: Arc::clone(&conectada),
+            contagem: Mutex::default(),
+        });
+        let connection: Arc<dyn PeerConnection> = Arc::new(
+            PeerConnectionBuilder::new()
+                .with_configuration(self.configuration())
+                .with_media_engine(media)
+                .with_interceptor_registry(registry)
+                .with_handler(eventos)
+                .with_udp_addrs(ENDERECOS_UDP.to_vec())
+                .build()
                 .await
                 .map_err(|e| format!("não consegui criar a conexão: {e}"))?,
         );
 
-        let track = if com_imagem {
-            let track = Arc::new(TrackLocalStaticSample::new(
-                RTCRtpCodecCapability {
-                    mime_type: MIME_TYPE_H264.to_owned(),
-                    ..Default::default()
-                },
-                "tela".to_owned(),
-                "deskside".to_owned(),
-            ));
+        // Uma conexão que não chegou ao fim da negociação não pode ficar
+        // aberta: ela continuaria com portas e tarefas sem ninguém para fechar.
+        match self
+            .responder(session_id, sdp, com_imagem, &connection)
+            .await
+        {
+            Ok((imagem, som)) => {
+                if let Some(faixa) = som {
+                    self.som.por(session_id, Arc::clone(&conectada), faixa);
+                }
+                self.peers.insert(
+                    session_id.to_string(),
+                    Peer {
+                        connection,
+                        conectada,
+                        imagem,
+                    },
+                );
+                Ok(())
+            }
+            Err(e) => {
+                let _ = connection.close().await;
+                Err(e)
+            }
+        }
+    }
+
+    /// Faixas, oferta, resposta. Devolve as faixas de imagem e de som que
+    /// ficaram valendo.
+    async fn responder(
+        &self,
+        session_id: &str,
+        sdp: &str,
+        com_imagem: bool,
+        connection: &Arc<dyn PeerConnection>,
+    ) -> Result<(Option<Faixa>, Option<Faixa>), String> {
+        let imagem = if com_imagem {
+            let (track, ssrc) = nova_faixa(RtpCodecKind::Video, codec_h264(), "tela", "deskside")?;
             let sender = connection
-                .add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>)
+                .add_track(Arc::clone(&track) as Arc<dyn TrackLocal>)
                 .await
                 .map_err(|e| format!("não consegui adicionar a faixa de vídeo: {e}"))?;
-
-            // Ouvir o que o telefone responde sobre o vídeo.
-            //
-            // Quando o decodificador dele se perde - o primeiro quadro-chave se
-            // perdeu no caminho, um pacote sumiu, a rede engasgou -, ele pede um
-            // quadro novo por RTCP (PLI/FIR). Sem alguém lendo isso, o pedido
-            // morre aqui e a tela fica **preta para sempre**, mesmo com a conexão
-            // perfeita: o computador segue mandando quadros que se referem a uma
-            // imagem que o telefone nunca teve. Numa rede móvel, perder o
-            // quadro-chave é questão de tempo.
-            // O mesmo fluxo traz os **relatórios de recepção**, que dizem quanto do
-            // que saiu daqui chegou lá. É o sinal da qualidade adaptativa: não
-            // porque seja o melhor medidor de banda que existe, mas porque é o
-            // único que as duas pontas já trocam sem nada novo no protocolo.
-            let keyframe = self.keyframe.clone();
-            let loss = self.loss.clone();
-            let sessao = session_id.to_string();
-            tokio::spawn(async move {
-                // De quem é cada relatório: o celular manda um bloco por faixa, e
-                // só o da imagem conta (ver `perda_da_imagem`).
-                let da_imagem: Vec<u32> = sender
-                    .get_parameters()
-                    .await
-                    .encodings
-                    .iter()
-                    .map(|e| e.ssrc)
-                    .collect();
-                let mut buf = vec![0u8; 1500];
-                let mut medidas = Medidas::default();
-                while let Ok((pacotes, _)) = sender.read(&mut buf).await {
-                    let mut pediu = false;
-                    let mut pior: Option<f32> = None;
-                    for pacote in &pacotes {
-                        let algum = pacote.as_any();
-                        if algum.downcast_ref::<PictureLossIndication>().is_some()
-                            || algum.downcast_ref::<FullIntraRequest>().is_some()
-                        {
-                            pediu = true;
-                        }
-                        if let Some(rr) = algum.downcast_ref::<ReceiverReport>() {
-                            if let Some(f) = perda_da_imagem(&rr.reports, &da_imagem) {
-                                pior = Some(pior.map_or(f, |atual: f32| atual.max(f)));
-                            }
-                            let agora = ntp_meio_agora();
-                            for bloco in rr
-                                .reports
-                                .iter()
-                                .filter(|b| da_imagem.is_empty() || da_imagem.contains(&b.ssrc))
-                            {
-                                if let Some(t) =
-                                    ida_e_volta(agora, bloco.last_sender_report, bloco.delay)
-                                {
-                                    medidas.anotar(t);
-                                }
-                            }
-                        }
-                    }
-                    if let Some(resumo) = medidas.resumo_se_for_hora() {
-                        crate::diario(&format!(
-                            "WebRTC ({sessao}): ida e volta medida pelo computador: {resumo}"
-                        ));
-                    }
-                    if pediu {
-                        println!("WebRTC ({sessao}): o app pediu um quadro-chave");
-                        if keyframe.send(()).is_err() {
-                            break; // laço principal encerrou
-                        }
-                    }
-                    if let Some(f) = pior {
-                        if loss.send(f).is_err() {
-                            break;
-                        }
-                    }
-                }
-            });
-            Some(track)
+            Some((track, ssrc, sender))
         } else {
             None
         };
 
-        // Faixa de som, quando o app a pediu. O Opus é obrigatório em WebRTC,
-        // então o celular toca isto sem precisar de nada a mais; `stereo=1` é
-        // o que faz música chegar em dois canais em vez de virar voz mono.
-        let audio = if sdp.contains("m=audio") {
-            let faixa = Arc::new(TrackLocalStaticSample::new(
-                RTCRtpCodecCapability {
-                    mime_type: MIME_TYPE_OPUS.to_owned(),
-                    clock_rate: 48_000,
-                    channels: 2,
-                    sdp_fmtp_line: "minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1".to_owned(),
-                    ..Default::default()
-                },
-                "som".to_owned(),
-                // **Fluxo próprio, e não o `deskside` da tela.** Faixas no
-                // mesmo fluxo o celular sincroniza: segura cada quadro até o
-                // som daquele instante tocar, e o som toca com uma folga para
-                // não picotar. Com som ligado, a imagem e o controle passavam
-                // a chegar com essa folga de atraso, e engasgavam a cada
-                // variação dela. Num controle remoto a imagem vale mais que
-                // lábio sincronizado: separados, cada um chega no seu tempo.
-                "deskside-som".to_owned(),
-            ));
+        // Faixa de som, quando o app a pediu.
+        let som = if sdp.contains("m=audio") {
+            // **Fluxo próprio, e não o `deskside` da tela.** Faixas no mesmo
+            // fluxo o celular sincroniza: segura cada quadro até o som daquele
+            // instante tocar, e o som toca com uma folga para não picotar. Com
+            // som ligado, a imagem e o controle passavam a chegar com essa
+            // folga de atraso, e engasgavam a cada variação dela. Num controle
+            // remoto a imagem vale mais que lábio sincronizado: separados,
+            // cada um chega no seu tempo.
+            //
             // Sem `?`: **o som não pode derrubar a tela**. Ver o computador é
             // a função do app; ouvi-lo é um extra. Um erro aqui abortava a
             // negociação inteira, e o resultado no aparelho era o vídeo
             // sumindo e a tela voltando para o JPEG - um problema muito maior
             // do que ficar sem som.
-            match connection
-                .add_track(Arc::clone(&faixa) as Arc<dyn TrackLocal + Send + Sync>)
-                .await
-            {
-                Ok(_) => {
+            let adicionada =
+                match nova_faixa(RtpCodecKind::Audio, codec_opus(), "som", "deskside-som") {
+                    Ok((faixa, ssrc)) => connection
+                        .add_track(Arc::clone(&faixa) as Arc<dyn TrackLocal>)
+                        .await
+                        .map(|sender| (faixa, ssrc, sender))
+                        .map_err(|e| e.to_string()),
+                    Err(e) => Err(e),
+                };
+            match adicionada {
+                Ok(s) => {
                     println!("WebRTC ({session_id}): sessão com faixa de som");
-                    Some(faixa)
+                    Some(s)
                 }
                 Err(e) => {
                     eprintln!("WebRTC ({session_id}): sessão sem som ({e})");
@@ -480,99 +848,13 @@ impl Video {
             None
         };
 
-        // Os candidatos locais aparecem aos poucos, de dentro do webrtc-rs:
-        // saem pelo canal para o laço principal despachar.
-        let outbox = self.outbox.clone();
-        let session = session_id.to_string();
-        // Quantos de cada tipo, para o diário: é o lado do computador do
-        // "celular: 20 host + 1 srflx + 2 relay; computador: 1 host" que o app
-        // mostra, e sem ele não dá para saber se o STUN e o TURN responderam.
-        let contagem: Arc<std::sync::Mutex<std::collections::BTreeMap<String, u32>>> =
-            Arc::default();
-        connection.on_ice_candidate(Box::new(move |candidate| {
-            let outbox = outbox.clone();
-            let session = session.clone();
-            let contagem = contagem.clone();
-            Box::pin(async move {
-                let init = candidate.and_then(|c| c.to_json().ok());
-                if let Ok(mut c) = contagem.lock() {
-                    match &init {
-                        Some(i) => {
-                            *c.entry(tipo_do_candidato(&i.candidate).to_string())
-                                .or_default() += 1
-                        }
-                        None => crate::diario(&format!(
-                            "WebRTC ({session}): caminhos do computador: {}",
-                            resumo_de_candidatos(&c)
-                        )),
-                    }
-                }
-                // `None` é o fim dos candidatos; vira candidato vazio no fio,
-                // que é o que a outra ponta espera para parar de aguardar.
-                let signal = match init {
-                    Some(init) => Signal::Ice {
-                        session_id: session,
-                        candidate: init.candidate,
-                        sdp_mid: init.sdp_mid,
-                        sdp_mline_index: init.sdp_mline_index.map(u32::from),
-                    },
-                    None => Signal::Ice {
-                        session_id: session,
-                        candidate: String::new(),
-                        sdp_mid: None,
-                        sdp_mline_index: None,
-                    },
-                };
-                let _ = outbox.send(signal);
-            })
-        }));
-
-        // O canal de dados é criado pelo **app** (que faz a oferta), então aqui
-        // só se recebe. Fosse o contrário, precisaria renegociar a sessão.
-        let input = self.input.clone();
-        let perguntas = self.perguntas.clone();
-        let session = session_id.to_string();
-        connection.on_data_channel(Box::new(move |channel| {
-            let input = input.clone();
-            let perguntas = perguntas.clone();
-            let session = session.clone();
-            let label = channel.label().to_string();
-            Box::pin(async move {
-                if label == PERGUNTAS_CHANNEL {
-                    abrir_perguntas(channel, perguntas).await;
-                    return;
-                }
-                if label != INPUT_CHANNEL {
-                    println!("Canal de dados desconhecido ignorado: {label}");
-                    return;
-                }
-                println!("Canal de entrada aberto (sessão {session})");
-                channel.on_message(Box::new(move |message| {
-                    let input = input.clone();
-                    Box::pin(async move {
-                        match serde_json::from_slice::<InputEnvelope>(&message.data) {
-                            Ok(envelope) => {
-                                let _ = input.send(envelope);
-                            }
-                            Err(e) => eprintln!("Entrada inválida no canal: {e}"),
-                        }
-                    })
-                }));
-            })
-        }));
-
-        let session = session_id.to_string();
-        connection.on_peer_connection_state_change(Box::new(move |state| {
-            crate::diario(&format!("WebRTC ({session}): {state}"));
-            Box::pin(async {})
-        }));
-
         let remote = RTCSessionDescription::offer(sdp.to_string())
             .map_err(|e| format!("oferta inválida: {e}"))?;
         connection
             .set_remote_description(remote)
             .await
             .map_err(|e| format!("não consegui aplicar a oferta: {e}"))?;
+        inativar_o_que_nao_manda(connection).await;
         let answer = connection
             .create_answer(None)
             .await
@@ -596,13 +878,28 @@ impl Video {
             .await
             .map_err(|e| format!("não consegui aplicar a resposta: {e}"))?;
 
-        if let Some(faixa) = &audio {
-            self.som
-                .por(session_id, Arc::clone(&connection), Arc::clone(faixa));
-        }
-        self.peers
-            .insert(session_id.to_string(), Peer { connection, track });
-        Ok(())
+        // Só agora, negociado, se sabe o tipo de carga de cada faixa.
+        let imagem = match imagem {
+            Some((track, ssrc, sender)) => {
+                match faixa_negociada(track, ssrc, &sender, MIME_TYPE_H264).await {
+                    Some(f) => Some(f),
+                    None => {
+                        crate::diario(&format!(
+                            "WebRTC ({session_id}): a resposta ficou sem H.264 para a tela"
+                        ));
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
+        let som = match som {
+            Some((track, ssrc, sender)) => {
+                faixa_negociada(track, ssrc, &sender, MIME_TYPE_OPUS).await
+            }
+            None => None,
+        };
+        Ok((imagem, som))
     }
 
     /// Adiciona um candidato ICE do app.
@@ -654,10 +951,9 @@ impl Video {
     /// Sessão em negociação não conta: gastar CPU codificando para uma conexão
     /// que ainda não fechou (ou que falhou) seria desperdício.
     pub fn wants_video(&self) -> bool {
-        self.peers.values().any(|p| {
-            p.track.is_some()
-                && p.connection.connection_state() == RTCPeerConnectionState::Connected
-        })
+        self.peers
+            .values()
+            .any(|p| p.imagem.is_some() && p.conectada.load(Ordering::Acquire))
     }
 
     /// Quantas sessões existem, conectadas ou não.
@@ -674,19 +970,19 @@ impl Video {
     /// Uma faixa que falhe não interrompe as outras: um app com problema não
     /// pode derrubar a transmissão dos demais.
     pub async fn write(&self, frame: &EncodedFrame, duration: Duration) {
-        let sample = webrtc::media::Sample {
+        let sample = Sample {
             data: frame.data.clone().into(),
             duration,
-            ..Default::default()
+            ..Sample::new(Instant::now())
         };
         for (session_id, peer) in &self.peers {
-            let Some(track) = &peer.track else {
+            let Some(faixa) = &peer.imagem else {
                 continue;
             };
-            if peer.connection.connection_state() != RTCPeerConnectionState::Connected {
+            if !peer.conectada.load(Ordering::Acquire) {
                 continue;
             }
-            if let Err(e) = track.write_sample(&sample).await {
+            if let Err(e) = faixa.escrever(&sample).await {
                 eprintln!("falha ao enviar quadro ({session_id}): {e}");
             }
         }
@@ -720,10 +1016,7 @@ impl Video {
 /// fazia a qualidade da imagem cair à toa — só com o som ligado.
 ///
 /// Sem saber qual é a faixa da imagem (lista vazia), conta todos, como antes.
-fn perda_da_imagem(
-    blocos: &[webrtc::rtcp::reception_report::ReceptionReport],
-    da_imagem: &[u32],
-) -> Option<f32> {
+fn perda_da_imagem(blocos: &[ReceptionReport], da_imagem: &[u32]) -> Option<f32> {
     blocos
         .iter()
         .filter(|b| da_imagem.is_empty() || da_imagem.contains(&b.ssrc))
@@ -843,38 +1136,96 @@ pub(crate) fn segundos_ate_vencer(usuario: &str, agora_unix: i64) -> Option<i64>
 mod tests {
     use super::*;
     use tokio::sync::mpsc;
-    use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
+    use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
 
-    /// Monta o "app": uma conexão que só quer receber vídeo, como o Flutter faz.
-    async fn app_peer() -> Arc<RTCPeerConnection> {
-        let mut media = MediaEngine::default();
-        media.register_default_codecs().unwrap();
-        let registry = register_default_interceptors(Default::default(), &mut media).unwrap();
-        let api = APIBuilder::new()
-            .with_media_engine(media)
-            .with_interceptor_registry(registry)
-            .build();
-        let peer = Arc::new(
-            api.new_peer_connection(RTCConfiguration::default())
-                .await
-                .unwrap(),
-        );
-        peer.add_transceiver_from_kind(RTPCodecType::Video, None)
-            .await
-            .unwrap();
-        peer
+    /// O que o "app" vê da conexão: candidatos locais (`None` é o fim deles)
+    /// e o tamanho de cada pacote RTP recebido, por tipo de faixa.
+    struct EventosDoApp {
+        ice: mpsc::UnboundedSender<Option<RTCIceCandidateInit>>,
+        rtp: mpsc::UnboundedSender<(RtpCodecKind, usize)>,
+    }
+
+    #[async_trait::async_trait]
+    impl PeerConnectionEventHandler for EventosDoApp {
+        async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+            if let Ok(init) = event.candidate.to_json() {
+                let _ = self.ice.send(Some(init));
+            }
+        }
+
+        async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+            if state == RTCIceGatheringState::Complete {
+                let _ = self.ice.send(None);
+            }
+        }
+
+        async fn on_track(&self, track: Arc<dyn TrackRemote>) {
+            let rtp = self.rtp.clone();
+            tokio::spawn(async move {
+                let kind = track.kind().await;
+                while let Some(evento) = track.poll().await {
+                    match evento {
+                        TrackRemoteEvent::OnRtpPacket(p) => {
+                            if rtp.send((kind, p.payload.len())).is_err() {
+                                break;
+                            }
+                        }
+                        TrackRemoteEvent::OnEnded => break,
+                        _ => {}
+                    }
+                }
+            });
+        }
+    }
+
+    /// O "app": uma conexão que quer receber vídeo, como o Flutter faz.
+    struct App {
+        pc: Arc<dyn PeerConnection>,
+        ice: mpsc::UnboundedReceiver<Option<RTCIceCandidateInit>>,
+        rtp: mpsc::UnboundedReceiver<(RtpCodecKind, usize)>,
+    }
+
+    async fn app_peer() -> App {
+        app(false).await
     }
 
     /// O mesmo "app", agora pedindo **som** além da tela - que é o que o
     /// Flutter passou a oferecer. Existe separado porque foi exatamente esta
     /// diferença que quebrou o vídeo uma vez: a faixa de som entrou na oferta,
     /// algo falhou do lado do agente e a negociação inteira morreu junto.
-    async fn app_peer_com_som() -> Arc<RTCPeerConnection> {
-        let peer = app_peer().await;
-        peer.add_transceiver_from_kind(RTPCodecType::Audio, None)
+    async fn app_peer_com_som() -> App {
+        app(true).await
+    }
+
+    async fn app(com_som: bool) -> App {
+        let mut media = MediaEngine::default();
+        media.register_default_codecs().unwrap();
+        let registry = register_default_interceptors(Registry::new(), &mut media).unwrap();
+        let (ice_tx, ice) = mpsc::unbounded_channel();
+        let (rtp_tx, rtp) = mpsc::unbounded_channel();
+        let pc: Arc<dyn PeerConnection> = Arc::new(
+            PeerConnectionBuilder::new()
+                .with_configuration(RTCConfigurationBuilder::new().build())
+                .with_media_engine(media)
+                .with_interceptor_registry(registry)
+                .with_handler(Arc::new(EventosDoApp {
+                    ice: ice_tx,
+                    rtp: rtp_tx,
+                }))
+                .with_udp_addrs(vec!["0.0.0.0:0"])
+                .build()
+                .await
+                .unwrap(),
+        );
+        pc.add_transceiver_from_kind(RtpCodecKind::Video, None)
             .await
             .unwrap();
-        peer
+        if com_som {
+            pc.add_transceiver_from_kind(RtpCodecKind::Audio, None)
+                .await
+                .unwrap();
+        }
+        App { pc, ice, rtp }
     }
 
     fn video() -> (Video, mpsc::UnboundedReceiver<Signal>) {
@@ -903,8 +1254,8 @@ mod tests {
     async fn responde_a_oferta_com_uma_resposta_sdp() {
         let (mut agent, mut signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
-        app.set_local_description(offer.clone()).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
+        app.pc.set_local_description(offer.clone()).await.unwrap();
 
         agent.offer("s1", &offer.sdp).await.unwrap();
 
@@ -925,6 +1276,7 @@ mod tests {
         }
         assert_eq!(agent.len(), 1);
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     #[test]
@@ -952,8 +1304,8 @@ mod tests {
     async fn sem_h264_a_resposta_nao_manda_imagem() {
         let (mut agent, mut signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
-        app.set_local_description(offer.clone()).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
+        app.pc.set_local_description(offer.clone()).await.unwrap();
 
         agent.offer_sem_imagem("s1", &offer.sdp).await.unwrap();
 
@@ -970,12 +1322,14 @@ mod tests {
             "a resposta promete imagem: {video}"
         );
         // O app aceita a resposta: a conexão vale pela entrada e pelo som.
-        app.set_remote_description(RTCSessionDescription::answer(sdp).unwrap())
+        app.pc
+            .set_remote_description(RTCSessionDescription::answer(sdp).unwrap())
             .await
             .unwrap();
         assert_eq!(agent.len(), 1);
         assert!(!agent.wants_video(), "sem faixa não há o que codificar");
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     /// Oferta com som: a resposta precisa trazer as duas faixas **e** ser
@@ -985,8 +1339,8 @@ mod tests {
     async fn oferta_com_som_responde_com_tela_e_som() {
         let (mut agent, mut signals) = video();
         let app = app_peer_com_som().await;
-        let offer = app.create_offer(None).await.unwrap();
-        app.set_local_description(offer.clone()).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
+        app.pc.set_local_description(offer.clone()).await.unwrap();
         assert!(offer.sdp.contains("m=audio"), "a oferta devia pedir som");
 
         agent.offer("s1", &offer.sdp).await.unwrap();
@@ -1013,12 +1367,13 @@ mod tests {
         // O app aplica a resposta. É aqui que uma resposta inconsistente
         // (faixa a mais, faixa fora de ordem, codec que não casa) aparece.
         let resposta = RTCSessionDescription::answer(sdp).unwrap();
-        app.set_remote_description(resposta)
+        app.pc
+            .set_remote_description(resposta)
             .await
             .expect("o app precisa aceitar a resposta");
 
         agent.close_all().await;
-        app.close().await.unwrap();
+        app.pc.close().await.unwrap();
     }
 
     /// App sem som (versão antiga): a sessão continua valendo, só que sem
@@ -1027,8 +1382,8 @@ mod tests {
     async fn oferta_sem_som_continua_valendo() {
         let (mut agent, mut signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
-        app.set_local_description(offer.clone()).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
+        app.pc.set_local_description(offer.clone()).await.unwrap();
         assert!(!offer.sdp.contains("m=audio"));
 
         agent.offer("s1", &offer.sdp).await.unwrap();
@@ -1038,11 +1393,11 @@ mod tests {
         };
         assert!(sdp.to_lowercase().contains("m=video"));
         let resposta = RTCSessionDescription::answer(sdp).unwrap();
-        app.set_remote_description(resposta).await.unwrap();
+        app.pc.set_remote_description(resposta).await.unwrap();
         assert!(!agent.wants_audio(), "não há faixa de som para escrever");
 
         agent.close_all().await;
-        app.close().await.unwrap();
+        app.pc.close().await.unwrap();
     }
 
     #[tokio::test]
@@ -1064,7 +1419,7 @@ mod tests {
     async fn a_resposta_sai_antes_dos_candidatos() {
         let (mut agent, mut signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
 
         // Deixa os candidatos serem gerados antes de olhar a fila, para o teste
@@ -1075,20 +1430,21 @@ mod tests {
         while let Ok(signal) = signals.try_recv() {
             recebidos.push(signal);
         }
-        assert!(!recebidos.is_empty(), "nada foi emitido");
+        assert!(recebidos.len() > 1, "só veio {recebidos:?}");
         assert!(
             matches!(recebidos[0], Signal::Answer { .. }),
             "o primeiro sinal precisa ser a resposta, veio {:?}",
             recebidos[0]
         );
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     #[tokio::test]
     async fn emite_candidatos_ice_pelo_canal() {
         let (mut agent, mut signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
 
         // Depois da resposta vêm os candidatos, e o último é o vazio (fim).
@@ -1109,7 +1465,9 @@ mod tests {
             }
         }
         assert!(vistos > 0, "nenhum candidato ICE local foi emitido");
+        assert!(fim, "o fim dos candidatos não foi avisado");
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     #[tokio::test]
@@ -1154,36 +1512,124 @@ mod tests {
         assert_eq!(segundos_ate_vencer("sem-prazo", 0), None);
     }
 
+    /// O tipo de carga é o da oferta do celular, que não é fixo: o do perfil
+    /// do codificador primeiro, depois qualquer H.264 empacotável.
+    #[test]
+    fn escolhe_o_tipo_de_carga_negociado() {
+        let codec = |pt, mime: &str, fmtp: &str| RTCRtpCodecParameters {
+            rtp_codec: RTCRtpCodec {
+                mime_type: mime.to_owned(),
+                sdp_fmtp_line: fmtp.to_owned(),
+                ..Default::default()
+            },
+            payload_type: pt,
+        };
+        let codecs = [
+            codec(96, "video/VP8", ""),
+            codec(97, "video/rtx", "apt=96"),
+            codec(
+                98,
+                "video/H264",
+                "packetization-mode=0;profile-level-id=42e01f",
+            ),
+            codec(
+                100,
+                "video/H264",
+                "packetization-mode=1;profile-level-id=640c1f",
+            ),
+            codec(
+                102,
+                "video/H264",
+                "packetization-mode=1;profile-level-id=42e01f",
+            ),
+        ];
+        assert_eq!(tipo_negociado(&codecs, MIME_TYPE_H264), Some(102));
+        assert_eq!(tipo_negociado(&codecs[..4], MIME_TYPE_H264), Some(100));
+        assert_eq!(tipo_negociado(&codecs[..3], MIME_TYPE_H264), Some(98));
+        assert_eq!(tipo_negociado(&codecs[..2], MIME_TYPE_H264), None);
+        assert_eq!(
+            tipo_negociado(&[codec(111, "audio/opus", "minptime=10")], MIME_TYPE_OPUS),
+            Some(111)
+        );
+    }
+
+    /// O pedido de quadro-chave e a perda chegam ao laço principal mesmo
+    /// quando o relatório começa pelo bloco do som — o caso em que a
+    /// biblioteca entregaria tudo à faixa errada.
+    #[test]
+    fn o_ouvido_acha_o_pedido_e_a_perda_da_imagem() {
+        let (keyframe_tx, mut keyframe_rx) = mpsc::unbounded_channel();
+        let (loss_tx, mut loss_rx) = mpsc::unbounded_channel();
+        let mut ouvido = OuvidoDeRtcp::new("s1", keyframe_tx, loss_tx);
+        ouvido.bind_local_stream(&StreamInfo {
+            ssrc: 111,
+            mime_type: MIME_TYPE_H264.to_owned(),
+            ..Default::default()
+        });
+        ouvido.bind_local_stream(&StreamInfo {
+            ssrc: 222,
+            mime_type: MIME_TYPE_OPUS.to_owned(),
+            ..Default::default()
+        });
+        let bloco = |ssrc, fraction_lost| ReceptionReport {
+            ssrc,
+            fraction_lost,
+            ..Default::default()
+        };
+        let pacotes: Vec<Box<dyn rtc::rtcp::Packet>> = vec![
+            Box::new(ReceiverReport {
+                ssrc: 9,
+                reports: vec![bloco(222, 200), bloco(111, 64)],
+                ..Default::default()
+            }),
+            Box::new(PictureLossIndication {
+                sender_ssrc: 9,
+                media_ssrc: 111,
+            }),
+        ];
+        ouvido.ouvir(&pacotes);
+        assert!(keyframe_rx.try_recv().is_ok(), "o pedido se perdeu");
+        assert_eq!(loss_rx.try_recv().ok(), Some(0.25), "contou a perda do som");
+
+        // Sem pedido nem relatório, nada sai.
+        ouvido.ouvir(&[]);
+        assert!(keyframe_rx.try_recv().is_err());
+        assert!(loss_rx.try_recv().is_err());
+    }
+
     #[tokio::test]
     async fn candidato_vazio_e_aceito_sem_erro() {
         let (mut agent, _signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
         assert!(agent.candidate("s1", "", None, None).await);
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     #[tokio::test]
     async fn close_remove_e_e_idempotente() {
         let (mut agent, _signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
         assert!(agent.close("s1").await);
         assert!(!agent.close("s1").await, "fechar de novo não é erro");
         assert!(agent.is_empty());
+        app.pc.close().await.unwrap();
     }
 
     #[tokio::test]
     async fn renegociar_substitui_a_conexao_sem_duplicar_sessao() {
         let (mut agent, _signals) = video();
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
         assert_eq!(agent.len(), 1);
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     #[tokio::test]
@@ -1192,12 +1638,13 @@ mod tests {
         assert!(!agent.wants_video(), "sem sessão nenhuma");
 
         let app = app_peer().await;
-        let offer = app.create_offer(None).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
         // Sessão só negociada, sem ICE trocado: não conectou, então não vale
         // gastar CPU codificando.
         assert!(!agent.wants_video(), "sessão em negociação não conta");
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     /// Negocia uma sessão entre o "app" e o agente e troca candidatos até a
@@ -1206,27 +1653,18 @@ mod tests {
     async fn conectar(
         agent: &mut Video,
         signals: &mut mpsc::UnboundedReceiver<Signal>,
-        app: &Arc<RTCPeerConnection>,
+        app: &mut App,
     ) {
-        // Os candidatos do app vão para uma fila que o laço abaixo consome.
-        let (app_ice_tx, mut app_ice_rx) = mpsc::unbounded_channel();
-        app.on_ice_candidate(Box::new(move |candidate| {
-            let app_ice_tx = app_ice_tx.clone();
-            Box::pin(async move {
-                let init = candidate.and_then(|c| c.to_json().ok());
-                let _ = app_ice_tx.send(init);
-            })
-        }));
-
         // Oferta do app → resposta do agente.
-        let offer = app.create_offer(None).await.unwrap();
-        app.set_local_description(offer.clone()).await.unwrap();
+        let offer = app.pc.create_offer(None).await.unwrap();
+        app.pc.set_local_description(offer.clone()).await.unwrap();
         agent.offer("s1", &offer.sdp).await.unwrap();
 
         let Some(Signal::Answer { sdp, .. }) = signals.recv().await else {
             panic!("a resposta SDP não veio");
         };
-        app.set_remote_description(RTCSessionDescription::answer(sdp).unwrap())
+        app.pc
+            .set_remote_description(RTCSessionDescription::answer(sdp).unwrap())
             .await
             .unwrap();
 
@@ -1242,11 +1680,11 @@ mod tests {
                                 sdp_mline_index: sdp_mline_index.map(|i| i as u16),
                                 ..Default::default()
                             };
-                            let _ = app.add_ice_candidate(init).await;
+                            let _ = app.pc.add_ice_candidate(init).await;
                         }
                     }
                 }
-                Some(init) = app_ice_rx.recv() => {
+                Some(init) = app.ice.recv() => {
                     match init {
                         Some(init) => {
                             agent.candidate(
@@ -1285,22 +1723,25 @@ mod tests {
         let mut agent =
             Video::new(tx, input_tx, perguntas_tx, keyframe_tx, loss_tx, vec![]).unwrap();
 
-        let app = app_peer().await;
+        let mut app = app_peer().await;
         // Como o app: o canal nasce antes da oferta.
         let canal = app
+            .pc
             .create_data_channel(PERGUNTAS_CHANNEL, None)
             .await
             .unwrap();
         let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<serde_json::Value>();
-        canal.on_message(Box::new(move |m| {
-            let msg_tx = msg_tx.clone();
-            Box::pin(async move {
-                if let Ok(v) = serde_json::from_slice(&m.data) {
-                    let _ = msg_tx.send(v);
+        let leitor = Arc::clone(&canal);
+        tokio::spawn(async move {
+            while let Some(evento) = leitor.poll().await {
+                if let DataChannelEvent::OnMessage(m) = evento {
+                    if let Ok(v) = serde_json::from_slice(&m.data) {
+                        let _ = msg_tx.send(v);
+                    }
                 }
-            })
-        }));
-        conectar(&mut agent, &mut signals, &app).await;
+            }
+        });
+        conectar(&mut agent, &mut signals, &mut app).await;
 
         // Próxima mensagem que não seja o aviso (ele pode vir duas vezes).
         async fn proxima(
@@ -1324,7 +1765,7 @@ mod tests {
         );
 
         canal
-            .send_text(r#"{"id":5,"tipo":"metricas"}"#.to_string())
+            .send_text(r#"{"id":5,"tipo":"metricas"}"#)
             .await
             .unwrap();
         let recebida = tokio::time::timeout(Duration::from_secs(10), perguntas_rx.recv())
@@ -1335,7 +1776,7 @@ mod tests {
         assert_eq!(recebida.pergunta.tipo, Tipo::Metricas);
         recebida
             .canal
-            .send_text(resposta(5, serde_json::json!({ "cpu_percent": 12.5 })))
+            .send_text(&resposta(5, serde_json::json!({ "cpu_percent": 12.5 })))
             .await
             .unwrap();
         assert_eq!(
@@ -1344,7 +1785,7 @@ mod tests {
         );
 
         canal
-            .send_text(r#"{"id":6,"tipo":"pergunta_do_futuro"}"#.to_string())
+            .send_text(r#"{"id":6,"tipo":"pergunta_do_futuro"}"#)
             .await
             .unwrap();
         let erro = proxima(&mut msg_rx, true).await;
@@ -1352,6 +1793,7 @@ mod tests {
         assert!(erro["erro"].is_string(), "{erro}");
 
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     /// O teste que fecha a Fase 2: quadros H.264 de verdade, saídos do
@@ -1363,24 +1805,9 @@ mod tests {
     #[tokio::test]
     async fn video_h264_atravessa_a_conexao() {
         let (mut agent, mut signals) = video();
-        let app = app_peer().await;
+        let mut app = app_peer().await;
 
-        // Conta os bytes de RTP que chegarem do outro lado.
-        let (rtp_tx, mut rtp_rx) = mpsc::unbounded_channel::<usize>();
-        app.on_track(Box::new(move |track, _, _| {
-            let rtp_tx = rtp_tx.clone();
-            Box::pin(async move {
-                tokio::spawn(async move {
-                    while let Ok((packet, _)) = track.read_rtp().await {
-                        if rtp_tx.send(packet.payload.len()).is_err() {
-                            break;
-                        }
-                    }
-                });
-            })
-        }));
-
-        conectar(&mut agent, &mut signals, &app).await;
+        conectar(&mut agent, &mut signals, &mut app).await;
 
         // Agora o que importa: codificar quadros de verdade e mandá-los.
         let (w, h) = (320u32, 240u32);
@@ -1408,8 +1835,9 @@ mod tests {
         let mut recebidos = 0usize;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while recebidos * 2 < enviados && tokio::time::Instant::now() < deadline {
-            match tokio::time::timeout_at(deadline, rtp_rx.recv()).await {
-                Ok(Some(bytes)) => recebidos += bytes,
+            match tokio::time::timeout_at(deadline, app.rtp.recv()).await {
+                Ok(Some((RtpCodecKind::Video, bytes))) => recebidos += bytes,
+                Ok(Some(_)) => {}
                 Ok(None) | Err(_) => break,
             }
         }
@@ -1422,6 +1850,7 @@ mod tests {
         );
 
         agent.close_all().await;
+        app.pc.close().await.unwrap();
     }
 
     /// O som sai por uma tarefa separada do agente (ver `SaidaDeSom`) e chega
@@ -1430,25 +1859,9 @@ mod tests {
     #[tokio::test]
     async fn som_sai_por_tarefa_propria_e_atravessa_a_conexao() {
         let (mut agent, mut signals) = video();
-        let app = app_peer_com_som().await;
+        let mut app = app_peer_com_som().await;
 
-        let (rtp_tx, mut rtp_rx) = mpsc::unbounded_channel::<usize>();
-        app.on_track(Box::new(move |track, _, _| {
-            let rtp_tx = rtp_tx.clone();
-            Box::pin(async move {
-                if track.kind() != RTPCodecType::Audio {
-                    return;
-                }
-                tokio::spawn(async move {
-                    while let Ok((packet, _)) = track.read_rtp().await {
-                        if rtp_tx.send(packet.payload.len()).is_err() {
-                            break;
-                        }
-                    }
-                });
-            })
-        }));
-        conectar(&mut agent, &mut signals, &app).await;
+        conectar(&mut agent, &mut signals, &mut app).await;
         assert!(agent.wants_audio(), "a sessão conectada tem faixa de som");
 
         // Outra tarefa, só com a saída de som: o agente fica parado aqui.
@@ -1464,8 +1877,9 @@ mod tests {
         let mut pacotes = 0;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while pacotes < 25 {
-            match tokio::time::timeout_at(deadline, rtp_rx.recv()).await {
-                Ok(Some(_)) => pacotes += 1,
+            match tokio::time::timeout_at(deadline, app.rtp.recv()).await {
+                Ok(Some((RtpCodecKind::Audio, _))) => pacotes += 1,
+                Ok(Some(_)) => {}
                 Ok(None) | Err(_) => break,
             }
         }
@@ -1475,11 +1889,11 @@ mod tests {
         // Fechada a sessão, a faixa sai da lista do som.
         agent.close_all().await;
         assert!(!agent.saida_de_som().alguem_ouvindo());
+        app.pc.close().await.unwrap();
     }
 
     #[test]
     fn a_perda_do_som_nao_derruba_a_imagem() {
-        use webrtc::rtcp::reception_report::ReceptionReport;
         let bloco = |ssrc, fraction_lost| ReceptionReport {
             ssrc,
             fraction_lost,
@@ -1495,6 +1909,213 @@ mod tests {
         assert_eq!(perda_da_imagem(&[bloco(222, 200)], &[111]), None);
         // Sem saber qual é a da imagem, o pior de todos, como antes.
         assert_eq!(perda_da_imagem(&[bloco(222, 128)], &[]), Some(0.5));
+    }
+
+    /// O lado do servidor do TURN por TCP no teste: as mensagens uma atrás
+    /// da outra, sem cabeçalho, com o ChannelData completado até múltiplo de
+    /// 4 (RFC 5766, §11.5) — o mesmo que o computador fala do lado dele.
+    struct ServidorTcp {
+        leitura: tokio::sync::Mutex<(tokio::net::tcp::OwnedReadHalf, Vec<u8>)>,
+        escrita: tokio::sync::Mutex<tokio::net::tcp::OwnedWriteHalf>,
+        local: std::net::SocketAddr,
+        cliente: std::net::SocketAddr,
+        /// Quanto chegou do computador pelo TCP: a prova de que a imagem
+        /// passou pelo repasse, e não por um caminho direto.
+        lidos: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl ServidorTcp {
+        fn sobre(fluxo: tokio::net::TcpStream, lidos: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+            fluxo.set_nodelay(true).unwrap();
+            let local = fluxo.local_addr().unwrap();
+            let cliente = fluxo.peer_addr().unwrap();
+            let (leitura, escrita) = fluxo.into_split();
+            Self {
+                leitura: tokio::sync::Mutex::new((leitura, Vec::new())),
+                escrita: tokio::sync::Mutex::new(escrita),
+                local,
+                cliente,
+                lidos,
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl webrtc_util::Conn for ServidorTcp {
+        async fn connect(&self, _addr: std::net::SocketAddr) -> webrtc_util::Result<()> {
+            Err(webrtc_util::Error::Other("já conectado".into()))
+        }
+
+        async fn recv(&self, buf: &mut [u8]) -> webrtc_util::Result<usize> {
+            self.recv_from(buf).await.map(|(n, _)| n)
+        }
+
+        async fn recv_from(
+            &self,
+            buf: &mut [u8],
+        ) -> webrtc_util::Result<(usize, std::net::SocketAddr)> {
+            use tokio::io::AsyncReadExt;
+            let mut l = self.leitura.lock().await;
+            loop {
+                if l.1.len() >= 4 {
+                    let comprimento = u16::from_be_bytes([l.1[2], l.1[3]]) as usize;
+                    let (util, total) = match l.1[0] >> 6 {
+                        0b00 => (20 + comprimento, 20 + comprimento),
+                        0b01 => (4 + comprimento, (4 + comprimento + 3) & !3),
+                        _ => return Err(webrtc_util::Error::Other("fluxo perdido".into())),
+                    };
+                    if l.1.len() >= total {
+                        buf[..util].copy_from_slice(&l.1[..util]);
+                        l.1.drain(..total);
+                        return Ok((util, self.cliente));
+                    }
+                }
+                let mut pedaco = [0u8; 4096];
+                let n = l.0.read(&mut pedaco).await?;
+                if n == 0 {
+                    return Err(webrtc_util::Error::Other("o cliente fechou".into()));
+                }
+                self.lidos.fetch_add(n, Ordering::Relaxed);
+                l.1.extend_from_slice(&pedaco[..n]);
+            }
+        }
+
+        async fn send(&self, buf: &[u8]) -> webrtc_util::Result<usize> {
+            use tokio::io::AsyncWriteExt;
+            let zeros = [0u8; 3];
+            let falta = if buf.first().is_some_and(|b| b >> 6 == 0b01) {
+                (4 - buf.len() % 4) % 4
+            } else {
+                0
+            };
+            let mut e = self.escrita.lock().await;
+            e.write_all(buf).await?;
+            e.write_all(&zeros[..falta]).await?;
+            Ok(buf.len())
+        }
+
+        async fn send_to(
+            &self,
+            buf: &[u8],
+            _alvo: std::net::SocketAddr,
+        ) -> webrtc_util::Result<usize> {
+            self.send(buf).await
+        }
+
+        fn local_addr(&self) -> webrtc_util::Result<std::net::SocketAddr> {
+            Ok(self.local)
+        }
+
+        fn remote_addr(&self) -> Option<std::net::SocketAddr> {
+            Some(self.cliente)
+        }
+
+        async fn close(&self) -> webrtc_util::Result<()> {
+            Ok(())
+        }
+
+        fn as_any(&self) -> &(dyn std::any::Any + Send + Sync) {
+            self
+        }
+    }
+
+    struct Senha;
+
+    impl turn::auth::AuthHandler for Senha {
+        fn auth_handle(
+            &self,
+            username: &str,
+            realm: &str,
+            _src_addr: std::net::SocketAddr,
+        ) -> Result<Vec<u8>, turn::Error> {
+            Ok(turn::auth::generate_auth_key(username, realm, "senha"))
+        }
+    }
+
+    /// O repasse por TCP de ponta a ponta: um servidor TURN de verdade atrás
+    /// de TCP, o agente com a URL `?transport=tcp` do backend, e o app só
+    /// sabendo do caminho de repasse do agente. A imagem tem que atravessar
+    /// por ele.
+    ///
+    /// É o caso da rede que bloqueia UDP para fora (Wi-Fi de faculdade, de
+    /// empresa): sem o TURN por TCP, a biblioteca pula a URL com "Skipping
+    /// unsupported non-UDP TURN url" e não há caminho nenhum.
+    #[tokio::test]
+    async fn a_imagem_atravessa_o_repasse_por_tcp() {
+        use std::net::IpAddr;
+
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let porta = ouvinte.local_addr().unwrap().port();
+        let lidos = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let lidos_no_servidor = Arc::clone(&lidos);
+        let servidor = tokio::spawn(async move {
+            let (fluxo, _) = ouvinte.accept().await.unwrap();
+            turn::server::Server::new(turn::server::config::ServerConfig {
+                conn_configs: vec![turn::server::config::ConnConfig {
+                    conn: Arc::new(ServidorTcp::sobre(fluxo, lidos_no_servidor)),
+                    relay_addr_generator: Box::new(
+                        turn::relay::relay_static::RelayAddressGeneratorStatic {
+                            relay_address: IpAddr::from([127, 0, 0, 1]),
+                            address: "127.0.0.1".to_owned(),
+                            net: Arc::new(webrtc_util::vnet::net::Net::new(None)),
+                        },
+                    ),
+                }],
+                realm: "deskside".to_owned(),
+                auth_handler: Arc::new(Senha),
+                channel_bind_timeout: Duration::from_secs(0),
+                alloc_close_notify: None,
+            })
+            .await
+            .unwrap()
+        });
+
+        let (mut agent, mut signals) = video();
+        agent.set_ice_servers(vec![crate::protocol::IceServer {
+            urls: vec![format!("turn:127.0.0.1:{porta}?transport=tcp")],
+            username: Some("usuario".to_owned()),
+            credential: Some("senha".to_owned()),
+        }]);
+        // Só o repasse do lado do agente: senão ele acha o app direto, pela
+        // rede local, e o TURN fica de enfeite.
+        agent.so_repasse = true;
+        let mut app = app_peer().await;
+        conectar(&mut agent, &mut signals, &mut app).await;
+
+        let (w, h) = (320u32, 240u32);
+        let mut encoder = crate::h264::Encoder::new(w, h, 30, 800_000).unwrap();
+        let mut enviados = 0usize;
+        for step in 0..30u32 {
+            let rgb = vec![(step * 8) as u8; (w * h * 3) as usize];
+            let frame = encoder
+                .encode(&rgb, w, h, Duration::from_millis(step as u64 * 33))
+                .unwrap();
+            enviados += frame.data.len();
+            agent.write(&frame, Duration::from_millis(33)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let mut recebidos = 0usize;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while recebidos * 2 < enviados && tokio::time::Instant::now() < deadline {
+            match tokio::time::timeout_at(deadline, app.rtp.recv()).await {
+                Ok(Some((RtpCodecKind::Video, bytes))) => recebidos += bytes,
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => break,
+            }
+        }
+        assert!(
+            recebidos * 2 >= enviados,
+            "pelo repasse atravessaram {recebidos} B de {enviados} B"
+        );
+        let pelo_tcp = lidos.load(Ordering::Relaxed);
+        assert!(
+            pelo_tcp >= enviados,
+            "a imagem não passou pelo TURN: {pelo_tcp} B pelo TCP, {enviados} B codificados"
+        );
+
+        agent.close_all().await;
+        app.pc.close().await.unwrap();
+        servidor.await.unwrap().close().await.unwrap();
     }
 
     #[tokio::test]

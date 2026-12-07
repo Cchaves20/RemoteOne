@@ -1909,7 +1909,7 @@ fn responder_pergunta(
         Tipo::Metricas => {
             let valor = serde_json::to_value(monitor.snapshot()).unwrap_or_default();
             tokio::spawn(async move {
-                let _ = canal.send_text(resposta(id, valor)).await;
+                let _ = canal.send_text(&resposta(id, valor)).await;
             });
         }
         Tipo::PrimeiroPlano => {
@@ -1923,7 +1923,7 @@ fn responder_pergunta(
                 // `app` sempre presente, nulo quando não há janela em foco:
                 // é o formato da resposta do servidor.
                 let valor = serde_json::json!({ "app": app });
-                let _ = canal.send_text(resposta(id, valor)).await;
+                let _ = canal.send_text(&resposta(id, valor)).await;
             });
         }
         Tipo::ProgramasAbertos => {
@@ -1934,7 +1934,7 @@ fn responder_pergunta(
                 .await
                 .unwrap_or_default();
                 let valor = serde_json::to_value(apps).unwrap_or_default();
-                let _ = canal.send_text(resposta(id, valor)).await;
+                let _ = canal.send_text(&resposta(id, valor)).await;
             });
         }
     }

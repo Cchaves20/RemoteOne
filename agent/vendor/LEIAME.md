@@ -1,32 +1,37 @@
 # Bibliotecas corrigidas pelo Deskside
 
-## webrtc-ice 0.17.2
+## webrtc 0.21.1
 
 Cópia da versão publicada, com **um** acréscimo: o repasse (TURN) por TCP.
 
-Na versão publicada, a coleta de caminhos de repasse só conhece UDP. Uma URL
-`turn:...?transport=tcp` é ignorada com o aviso "Unable to handle URL" — o
-caso TCP está lá como `TODO`. Numa rede que bloqueia UDP para fora (Wi-Fi de
-faculdade, de empresa, de hotel), o computador fica só com o endereço da rede
-local, e o vídeo direto não fecha vindo de fora.
+Na versão publicada, o repassador só conhece UDP: uma URL
+`turn:...?transport=tcp` é pulada com o aviso "Skipping unsupported non-UDP
+TURN url". Numa rede que bloqueia UDP para fora (Wi-Fi de faculdade, de
+empresa, de hotel), o computador fica só com o endereço da rede local, e o
+vídeo direto não fecha vindo de fora.
 
-O que mudou, e é tudo:
+O cliente TURN do núcleo (`rtc-turn`) já sabe falar com o servidor por TCP;
+faltava a camada de cima. O que mudou, e é tudo:
 
-- `src/agent/turn_tcp.rs` (novo): um `util::Conn` sobre `TcpStream` que
-  remonta as mensagens STUN e ChannelData do fluxo (RFC 5766, §2.1 e §11.5).
-  Tem testes, inclusive um de ponta a ponta com o servidor TURN do próprio
-  webrtc-rs atrás de TCP.
-- `src/agent/agent_gather.rs`: um ramo `ProtoType::Tcp` em
-  `gather_candidates_relay`, que conecta por TCP e entrega essa conexão ao
-  cliente TURN de sempre.
-- `src/agent/mod.rs`: a declaração do módulo.
-- `Cargo.toml`: sem o exemplo `ping_pong`, que não veio junto.
+- `src/peer_connection/transport/turn_tcp.rs` (novo): o enquadramento do TURN
+  por TCP (RFC 5766, §2.1 e §11.5) — mensagens uma atrás da outra, sem
+  cabeçalho, com o ChannelData completado até múltiplo de 4. Tem testes.
+- `src/peer_connection/transport/turn_relayer.rs`: aceita `transport=tcp`,
+  conecta por TCP (5 s de prazo) e entrega o fluxo aberto ao condutor.
+- `src/peer_connection/transport/tcp_transport.rs`: os fluxos do TURN são
+  lidos e escritos com o enquadramento acima, e não com o do ICE-TCP (RFC
+  4571, dois bytes de tamanho na frente).
+- `src/peer_connection/driver.rs`: depois da coleta, registra os fluxos TCP
+  do repassador no transporte TCP.
+- `src/peer_connection/transport/mod.rs`: a declaração do módulo.
+- `Cargo.toml`: sem os exemplos, os testes de integração e as dependências
+  deles, que não vieram junto.
 
-Ligada no `Cargo.toml` do agente por `[patch.crates-io]`.
+Ligada no `Cargo.toml` do agente por `[patch.crates-io]`. O teste de ponta a
+ponta está no agente (`a_imagem_atravessa_o_repasse_por_tcp`, em
+`src/webrtc.rs`): um servidor TURN de verdade atrás de TCP, o agente só com o
+caminho de repasse, e a imagem tendo que passar por ele.
 
 **Para atualizar o webrtc-rs:** se a versão nova já trouxer TURN por TCP, apague
-esta pasta e o `[patch]`. Se não, copie a versão nova para cá e reaplique os
-três arquivos acima.
-
-`test_udp_mux` falha nesta cópia também sem a mudança — é do ambiente de teste
-(rede do contêiner), não do código.
+esta pasta e o `[patch]`. Se não, copie a versão nova para cá e reaplique as
+mudanças acima.
