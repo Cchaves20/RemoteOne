@@ -212,21 +212,33 @@ Privacidade: https://deskside.com.br/privacidade
 - **A pessoa pode pedir a exclusão?** Sim, no app e em
   `https://deskside.com.br/excluir-conta`.
 
-| Tipo de dado (Play) | Coletado | Obrigatório? | Para quê |
+| Tipo de dado (Play) | Efêmero? | Obrigatório? | Para quê |
 |---|---|---|---|
-| Informações pessoais › Nome | sim | obrigatório | Funcionalidade do app, gerenciamento da conta |
-| Informações pessoais › Endereço de e-mail | sim | obrigatório* | Gerenciamento da conta, comunicações |
-| Informações pessoais › Número de telefone | sim | opcional* | Gerenciamento da conta |
-| Informações pessoais › IDs de usuário | sim | obrigatório | Gerenciamento da conta |
-| Informações pessoais › Outras informações (aniversário: dia e mês) | sim | opcional | Funcionalidade do app |
-| Informações financeiras › Histórico de compras | sim | opcional | Funcionalidade do app (a assinatura) |
+| Informações pessoais › Nome | não | obrigatório | Funcionalidade do app, gerenciamento da conta |
+| Informações pessoais › Endereço de e-mail | não | obrigatório* | Gerenciamento da conta, mensagens do desenvolvedor, segurança |
+| Informações pessoais › IDs de usuário | não | obrigatório | Gerenciamento da conta, segurança |
+| Informações pessoais › Número de telefone | não | opcional* | Gerenciamento da conta |
+| Informações pessoais › Outras informações (aniversário: dia e mês) | não | opcional | Funcionalidade do app |
+| Informações financeiras › Histórico de compras | não | opcional | Funcionalidade do app (a assinatura) |
+| Fotos e vídeos › Fotos | **sim** | opcional | Funcionalidade do app |
+| Arquivos e documentos | **sim** | opcional | Funcionalidade do app |
+| Atividade no app › Outro conteúdo gerado pelo usuário | não | opcional | Funcionalidade do app |
+
+Todos **coletados**, nenhum **compartilhado**.
 
 \* A conta é criada com e-mail; as contas antigas criadas com telefone guardam
 o telefone.
 
-Não coletados: localização, contatos, fotos e vídeos, áudio, arquivos (as
-transferências vão direto entre celular e computador, sem ficar no servidor),
-mensagens, histórico de navegação, atividade no app, diagnósticos.
+Por que fotos e arquivos contam: o que vai do celular ao computador **passa
+pelo servidor** (`backend/app/transfers.py` é relé, não depósito). Nada fica
+guardado, por isso "efêmero", mas para a Play sair do aparelho já é coleta. O
+"outro conteúdo" são as automações, os perfis e os nomes dos computadores, que
+ficam guardados, mais o texto digitado e a área de transferência, que só passam.
+
+Não coletados: localização (o servidor não estima a cidade pelo IP), contatos,
+vídeos, áudio, mensagens, histórico de navegação, interações no app,
+diagnósticos e IDs do aparelho (o app manda só um rótulo como "Celular
+Android" para a lista de aparelhos conectados).
 
 ### Classificação de conteúdo (questionário IARC)
 Categoria **Utilitário, produtividade, comunicação ou outro**. Responder "Não" a
@@ -261,18 +273,31 @@ demonstração da Apple, com as instruções das notas da revisão.
 
 ## Imagens
 
-Geradas a partir de telas reais do app, capturadas pelo próprio Flutter com dados
-de exemplo, e montadas com uma frase em cima:
+Telas reais do app, desenhadas pelo próprio Flutter com dados de exemplo, e
+montadas com uma frase em cima:
 
-| Loja | Tamanho | Quantidade |
+```bash
+cd client && flutter test test_loja/capturas_test.dart   # as telas, em build/capturas/
+cd .. && node scripts/montar-imagens-da-loja.js          # as imagens, em client/build/loja/
+```
+
+| Arquivo | Tamanho | Para |
 |---|---|---|
-| App Store, iPhone 6,9" | 1320 × 2868 | 5 |
-| App Store, iPad 13" | 2752 × 2064 | 1 |
-| Play, celular | 1080 × 1920 | 5 |
-| Play, imagem de destaque | 1024 × 500 | 1 |
-| Play, ícone | 512 × 512 | 1 |
+| `celular-1..5.png` | 1080 × 1920 | Play, capturas do celular |
+| `tablet7-1..5.png` | 1080 × 1920 | Play, tablet de 7" |
+| `tablet10-1..5.png` | 1440 × 2560 | Play, tablet de 10" |
+| `destaque.png` | 1024 × 500 | Play, recurso gráfico |
+
+O ícone de 512 × 512 é o `client/assets/icon/deskside.png` reduzido.
+
+As telas: a lista de computadores, o menu de um computador (desligar,
+reiniciar), as automações, o horário marcado e os arquivos. Para mudar uma frase
+ou a ordem, a lista `telas` do script; para mudar os dados de exemplo, o
+servidor de mentira do teste.
 
 A tela remota (a do computador ao vivo) **não** está entre elas: ela só existe
-com um computador de verdade do outro lado. Tirar o print num iPhone com um
+com um computador de verdade do outro lado. Tirar o print num celular com um
 computador pareado, de preferência com o teclado aberto, e ela entra como a
 segunda imagem.
+
+As imagens da App Store (1320 × 2868 e 2752 × 2064) ainda não saem do script.
