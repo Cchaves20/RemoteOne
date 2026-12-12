@@ -9,8 +9,13 @@
 # - `celulares`: contas descartáveis com computador pareado, criadas antes no
 #   A1 por `contas_a1.py criar` a partir da semente do secret CARGA_SEMENTE.
 #   `degraus` são os computadores e `celulares` os celulares, por máquina.
+#   Sem `celulares`, só os computadores pareados. Com `"reconectar": true`,
+#   eles voltam sozinhos quando a conexão cai (como o agente) e o log mostra os
+#   ligados a cada 5 s: é o teste de reiniciar a API no meio.
 # - `turn`: sessões de vídeo retransmitidas pelo coturn (`turn.py`); `degraus`
 #   são as sessões, por máquina.
+# - `login`: logins com senha por segundo, por máquina (`login.py`), nas contas
+#   `carga-login-*`, que têm o bcrypt de verdade.
 # Para um teste longo, um degrau só com `segundos` grande (até ~5 h).
 # A subida para sozinha quando o p95 passa do teto ou os erros passam de 1%.
 # Ver docs/teste-de-carga.md.
@@ -36,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        maquina: [1, 2, 3, 4]
+        maquina: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-24.04
     # O teste longo (3 h) cabe; uma rodada comum termina em minutos.
     timeout-minutes: 330
@@ -74,16 +79,23 @@ jobs:
               python carga.py --url "$URL" --degraus "$DEGRAUS" --segundos "$SEGUNDOS" \
                 --teto-ms "$TETO" --prefixo "carga-vps-m$M" --processos 3 --saida resultado-vps.json ;;
             celulares)
-              CELULARES=$(python -c "import json;print(json.load(open('vps.json'))['celulares'])")
+              CELULARES=$(python -c "import json;print(json.load(open('vps.json')).get('celulares', ''))")
+              EXTRA=""
+              [ -n "$CELULARES" ] && EXTRA="--celulares-por-degrau $CELULARES"
+              [ "$(python -c "import json;print(json.load(open('vps.json')).get('reconectar', False))")" = "True" ] \
+                && EXTRA="$EXTRA --reconectar --serie"
               # Cada máquina usa a sua faixa de contas: a máquina 2 começa
               # onde a 1 termina.
               POR_MAQUINA=$(python -c "print(max(int(x) for x in '$DEGRAUS'.split(',')))")
               python carga.py --url "$URL" --semente --inicio $(( (M - 1) * POR_MAQUINA )) \
-                --degraus "$DEGRAUS" --celulares-por-degrau "$CELULARES" --segundos "$SEGUNDOS" \
+                --degraus "$DEGRAUS" $EXTRA --segundos "$SEGUNDOS" \
                 --teto-ms "$TETO" --entrada-por-segundo 10 --processos 3 --saida resultado-vps.json ;;
             turn)
               python turn.py --url "$URL" --semente --degraus "$DEGRAUS" --segundos "$SEGUNDOS" \
                 --processos 3 --saida resultado-vps.json ;;
+            login)
+              python login.py --url "$URL" --degraus "$DEGRAUS" --segundos "$SEGUNDOS" \
+                --contas 200 --inicio $(( (M - 1) * 25 )) --saida resultado-vps.json ;;
             *) echo "modo desconhecido: $MODO"; exit 2 ;;
           esac
 

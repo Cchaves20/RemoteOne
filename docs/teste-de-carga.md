@@ -338,6 +338,23 @@ Os `vps.json` de cada teste:
     {"modo": "turn", "maquinas": 4, "degraus": "10,25,50,100", "segundos": 60, ...}
     {"modo": "celulares", "maquinas": 4, "degraus": "500", "celulares": "50", "segundos": 10800, ...}
 
+### Para achar o teto de cada ponto
+
+- **Até 8 máquinas** no workflow (cada uma não passa de ~4.000 conexões).
+- **Login com senha** (`modo: login`, `login.py`): logins por segundo nas
+  contas `carga-login-*`, que têm o bcrypt de verdade (`contas_a1.py
+  criar-login 200`). Local, com a API presa a um núcleo: ~3,5 por segundo; em 8
+  por segundo a fila passa de 11 s. É o pedido mais caro do servidor, mas só o
+  login com senha paga: abrir o app renova o acesso sem bcrypt.
+- **Reconexão em massa** (`"reconectar": true`): os computadores voltam
+  sozinhos como o agente — 1 s depois de cair, dobrando a cada falha até 30 s,
+  **sem sorteio** — e o log mostra os ligados a cada 5 s. Reinicia-se a API no
+  meio (`docker compose restart api`) e mede-se a volta. Local, 300
+  computadores e 6 s fora do ar: todos de volta em ~8 s; os 2 s a mais são a
+  espera do agente (tentativas em +1, +3 e +7 s).
+- **coturn com no máximo 2 núcleos** (`cpus: 2`), para a retransmissão cheia
+  não tirar processador da API.
+
 ## O que mudaria a capacidade, se um dia precisar
 
 - **Parte B (feita, falta publicar):** primeiro plano, programas abertos e

@@ -118,11 +118,13 @@ def url_ws(base: str, caminho: str) -> str:
 class Computador:
     """Um agente falso. Pareado quando recebe `segredo`."""
 
-    def __init__(self, base: str, device_id: str, segredo: str | None, parar: asyncio.Event):
+    def __init__(self, base: str, device_id: str, segredo: str | None, parar: asyncio.Event,
+                 reconectar: bool = False):
         self.base = base
         self.device_id = device_id
         self.segredo = segredo
         self.parar = parar
+        self.reconectar = reconectar
         self.pronto = asyncio.Event()
         # De pé agora: entrou, recebeu o welcome e a conexão não caiu. É a
         # conta que diz se o degrau tem mesmo os computadores que pediu.
@@ -130,7 +132,31 @@ class Computador:
         self._batidas: list[float] = []
 
     async def rodar(self) -> None:
+        if not self.reconectar:
+            await self._uma_vez()
+            return
+        # Como o agente de verdade (`proxima_espera` em agent/src/client.rs):
+        # depois de uma queda, 1 s; a cada falha, o dobro, até 30 s. Sem
+        # sorteio: é o comportamento de hoje que se quer medir.
+        espera = 1.0
+        caiu_em = None
+        while not self.parar.is_set():
+            conectou = await self._uma_vez(caiu_em)
+            if self.parar.is_set():
+                break
+            if conectou:
+                espera = 1.0
+                caiu_em = time.perf_counter()
+            elif caiu_em is None:
+                caiu_em = time.perf_counter()
+            else:
+                espera = min(espera * 2, 30.0)
+            await asyncio.sleep(espera)
+
+    async def _uma_vez(self, caiu_em: float | None = None) -> bool:
+        """Uma conexão, do hello até cair. Devolve se chegou a entrar."""
         inicio = time.perf_counter()
+        entrou = False
         try:
             async with websockets.connect(
                 url_ws(self.base, "/ws/agent"),
@@ -151,7 +177,10 @@ class Computador:
                 if welcome.get("type") != "welcome":
                     raise RuntimeError(f"esperava welcome, veio {welcome.get('type')}")
                 MEDIDAS.tempo("computador_entra", (time.perf_counter() - inicio) * 1000)
+                if caiu_em is not None:
+                    MEDIDAS.tempo("reconexao", (time.perf_counter() - caiu_em) * 1000)
                 self.ligado = True
+                entrou = True
                 self.pronto.set()
                 batedor = asyncio.create_task(self._bater(ws))
                 try:
@@ -164,6 +193,7 @@ class Computador:
                 MEDIDAS.erro("computador_conexao", f"{type(e).__name__}: {e}")
         finally:
             self.pronto.set()
+        return entrou
 
     async def _bater(self, ws) -> None:
         # Espalhado no tempo, como computadores ligados em horas diferentes.
@@ -434,9 +464,10 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
                 feitos_pc.add(i)
                 if contas:
                     comp = Computador(args.url, contas[i]["device_id"], contas[i]["segredo"],
-                                      parar)
+                                      parar, args.reconectar)
                 else:
-                    comp = Computador(args.url, f"{prefixo}-{i:05d}", None, parar)
+                    comp = Computador(args.url, f"{prefixo}-{i:05d}", None, parar,
+                                      args.reconectar)
                 computadores.append(asyncio.create_task(comp.rodar()))
                 todos_pc.append(comp)
                 novos.append(comp)
@@ -462,9 +493,16 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
             await esperar_barreira()
             MEDIDAS.zerar()  # a espera pelos outros processos não conta
             fim = time.monotonic() + args.segundos
+            proxima_serie = 0.0
             while time.monotonic() < fim:
                 if indice == 0:
                     await saude(cliente)
+                if args.serie and time.monotonic() >= proxima_serie:
+                    # Uma linha a cada 5 s por processo: é o que mostra a
+                    # queda e a volta quando a API é reiniciada no meio.
+                    proxima_serie = time.monotonic() + 5
+                    print(f"serie {time.strftime('%H:%M:%S', time.gmtime())} p{indice} "
+                          f"ligados={sum(c.ligado for c in todos_pc)}/{len(todos_pc)}", flush=True)
                 await asyncio.sleep(1)
             medidas = MEDIDAS.zerar()
             fila.put((entrada, medidas, sum(c.ligado for c in todos_pc)))
@@ -664,6 +702,10 @@ if __name__ == "__main__":
                    help="as perguntas da tela vão pelo canal direto (não passam pelo servidor)")
     p.add_argument("--entrar", action="store_true",
                    help="celulares fazem login com senha (senão usam o acesso já aberto)")
+    p.add_argument("--reconectar", action="store_true",
+                   help="computadores voltam quando a conexão cai, como o agente")
+    p.add_argument("--serie", action="store_true",
+                   help="imprime os computadores ligados a cada 5 s (hora UTC)")
     p.add_argument("--processos", type=int, default=1,
                    help="processos simulando (um por núcleo livre)")
     sys.exit(principal(p.parse_args()))

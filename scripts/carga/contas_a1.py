@@ -14,8 +14,11 @@ usar. Os dois lados chegam às mesmas contas.
         api python - criar 2000 < scripts/carga/contas_a1.py
     ... api python - apagar < scripts/carga/contas_a1.py
 
+Para medir o login, `criar-login 200` grava `carga-login-*` com o bcrypt de
+verdade (ver `login.py`).
+
 `criar` é idempotente: rodar de novo não duplica nada. `apagar` tira as contas
-`carga-*@carga.example.com`, os computadores `carga-pc-*` e os códigos de
+`carga-*@carga.example.com` (as de login também), os computadores `carga-pc-*` e os códigos de
 pareamento que os computadores sem conta (`carga-vps-*`) deixaram.
 
 ## Por que o login delas é barato
@@ -57,6 +60,11 @@ def conta(semente: str, i: int) -> dict:
 
 def contas(semente: str, inicio: int, quantas: int) -> list[dict]:
     return [conta(semente, i) for i in range(inicio, inicio + quantas)]
+
+
+def conta_de_login(semente: str, i: int) -> dict:
+    """Conta só para medir o login: senha com o bcrypt de verdade, sem computador."""
+    return {"email": f"carga-login-{i:05d}@{DOMINIO}", "senha": senha_de(semente)}
 
 
 # --- no contêiner da API ---------------------------------------------------------
@@ -105,6 +113,36 @@ def criar(semente: str, quantas: int) -> None:
     print(f"{novas} contas novas; {len(existentes)} já existiam")
 
 
+def criar_login(semente: str, quantas: int) -> None:
+    """Contas `carga-login-*` com o bcrypt do servidor (o custo de sempre).
+
+    Um hash só para todas — calcular é o que não se mede —, mas cada login
+    confere o hash inteiro, como o de uma conta de verdade.
+    """
+    from sqlalchemy import select
+
+    from app import termos
+    from app.db import SessionLocal
+    from app.models import User
+    from app.security import hash_password
+
+    hash_real = hash_password(senha_de(semente))
+    with SessionLocal() as db:
+        existentes = set(db.scalars(
+            select(User.email).where(User.email.like(f"carga-login-%@{DOMINIO}"))
+        ))
+        novas = 0
+        for i in range(quantas):
+            c = conta_de_login(semente, i)
+            if c["email"] in existentes:
+                continue
+            db.add(User(email=c["email"], hashed_password=hash_real, first_name="Carga",
+                        last_name=f"login {i:05d}", termos_versao=termos.VERSAO))
+            novas += 1
+        db.commit()
+    print(f"{novas} contas de login novas; {len(existentes)} já existiam")
+
+
 def apagar() -> None:
     from sqlalchemy import delete, select
 
@@ -134,10 +172,14 @@ def main() -> None:
         if len(semente) < 32:
             sys.exit("CARGA_SEMENTE ausente ou curta (use a mesma do secret do GitHub)")
         criar(semente, int(sys.argv[2]))
+    elif acao == "criar-login":
+        if len(semente) < 32:
+            sys.exit("CARGA_SEMENTE ausente ou curta (use a mesma do secret do GitHub)")
+        criar_login(semente, int(sys.argv[2]))
     elif acao == "apagar":
         apagar()
     else:
-        sys.exit("uso: contas_a1.py criar <quantas> | apagar")
+        sys.exit("uso: contas_a1.py criar <quantas> | criar-login <quantas> | apagar")
 
 
 if __name__ == "__main__":

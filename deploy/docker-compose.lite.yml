@@ -207,6 +207,11 @@ services:
     # Idem Caddy: escuta na 3478 e usa a rede do host, então as capacidades
     # ficam. O teto de memória vale do mesmo jeito.
     mem_limit: 192m
+    # Dois dos quatro núcleos, no máximo. No teste de carga de 12/2026, com
+    # 400 sessões retransmitidas o coturn chegou a 382% (a máquina inteira) e
+    # a API passou a disputar processador com ele. Com o teto, o pior caso é
+    # o vídeo retransmitido piorar, e não o app inteiro ficar lento.
+    cpus: 2
     # Sem shell e sem entrypoint próprio: quem substitui as variáveis é o
     # compose, aqui, antes de o contêiner existir. A versão anterior passava
     # por `sh -c` para descobrir o IP público sozinha, e quando algo ali
