@@ -1,8 +1,10 @@
 {
   "url": "https://deskside.com.br",
+  "modo": "celulares",
   "maquinas": 4,
-  "degraus": "500,1250,2000",
+  "degraus": "125,250,500",
+  "celulares": "60,125,250",
   "segundos": 60,
   "teto_ms": 1000,
-  "pedido": "Sexta rodada, pedida pelo Caio em 2026-11-15: a quinta de novo, agora com a entrada do agente fora do laço de eventos e o SQLite em WAL. Quatro máquinas, degraus por máquina; no servidor 2.000, 5.000 e 8.000 computadores sem parear (prefixo carga-vps-mN)."
+  "pedido": "Sétima rodada, pedida pelo Caio em 2026-12-12: celulares em uso na A1 pela primeira vez. Contas carga-NNNNN criadas no A1 a partir da semente; degraus por máquina, no servidor 500/1.000/2.000 computadores pareados com 240/500/1.000 celulares de tela aberta."
 }
