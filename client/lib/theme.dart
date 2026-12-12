@@ -410,6 +410,11 @@ ThemeData buildTheme(Brightness brightness) {
       behavior: SnackBarBehavior.floating,
       backgroundColor: escuro ? const Color(0xFF242A52) : const Color(0xFF141830),
       contentTextStyle: textos.bodyMedium?.copyWith(color: const Color(0xFFEEF0FF)),
+      // O botão do aviso ("Controlar", "Desfazer"). Sem isto ele sai na cor
+      // padrão do Material, o `inversePrimary` — um azul-escuro que some no
+      // fundo escuro do aviso. O aviso é escuro nos dois temas, então o ciano
+      // serve aos dois.
+      actionTextColor: auroraCyan,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     dividerTheme: DividerThemeData(color: c.linha, space: 24),
