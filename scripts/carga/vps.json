@@ -5,5 +5,5 @@
   "degraus": "10,25,50,100",
   "segundos": 60,
   "teto_ms": 1000,
-  "pedido": "Oitava rodada, pedida pelo Caio em 2026-12-12: retransmissão de vídeo (TURN) na A1, com a faixa do coturn ampliada para 49160-49999. Degraus por máquina; no servidor 40/100/200/400 sessões de ~1,7 Mbit/s."
+  "pedido": "Oitava rodada, segunda tentativa (2026-12-12): na primeira, 100% de perda porque o NAT das máquinas do GitHub muda de porta por destino e o vídeo ia para a porta que o STUN viu. Agora o computador aprende a porta do celular pelo primeiro pacote, como o ICE. Degraus por máquina; no servidor 40/100/200/400 sessões de ~1,7 Mbit/s."
 }

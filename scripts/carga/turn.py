@@ -71,12 +71,15 @@ class Medidas:
         self.recebidos = 0
         self.atrasos: list[float] = []
         self.falhas: list[str] = []
+        self.portas_trocadas = 0
 
     def zerar(self) -> "Medidas":
         antigo = Medidas()
         antigo.enviados, antigo.recebidos = self.enviados, self.recebidos
         antigo.atrasos, antigo.falhas = self.atrasos, self.falhas
+        antigo.portas_trocadas = self.portas_trocadas
         self.enviados, self.recebidos, self.atrasos, self.falhas = 0, 0, [], []
+        self.portas_trocadas = 0
         return antigo
 
 
@@ -104,10 +107,15 @@ class Celular(asyncio.DatagramProtocol):
 
 
 class Computador(asyncio.DatagramProtocol):
-    """O lado atrás do TURN: só recebe o fio de volta, que não se mede."""
+    """O lado atrás do TURN. Aprende o endereço do celular pelo primeiro pacote
+    dele, como o ICE faz com um candidato "peer reflexive"."""
+
+    def __init__(self) -> None:
+        self.celular: asyncio.Future = asyncio.get_event_loop().create_future()
 
     def datagram_received(self, data: bytes, addr) -> None:
-        pass
+        if not self.celular.done():
+            self.celular.set_result(addr)
 
 
 async def sessao(numero: int, turn, usuario, senha, kbps: int, pacote: int,
@@ -130,14 +138,30 @@ async def sessao(numero: int, turn, usuario, senha, kbps: int, pacote: int,
         else:
             raise TimeoutError("sem resposta do STUN")
 
-        computador, _ = await asyncio.wait_for(
+        computador, lado = await asyncio.wait_for(
             create_turn_endpoint(Computador, turn, usuario, senha), 15)
         retransmitido = computador.get_extra_info("sockname")
         interno = computador._TurnTransport__inner_protocol  # noqa: SLF001
-        # Amarra o canal (e a permissão) para o celular, e o celular abre o
-        # caminho de volta mandando um pacote ao endereço retransmitido.
+        # A permissão do TURN é por IP: amarrar um canal ao endereço do STUN
+        # já deixa entrar o que vier do IP do celular, de qualquer porta.
         await interno.send_data(b"\0" * CABECALHO.size, mapeado)
-        celular_transporte.sendto(b"oi", retransmitido)
+        # O celular manda ao endereço retransmitido, e o computador aprende
+        # dali a porta de verdade. Atrás de um NAT que muda de porta a cada
+        # destino (o das máquinas do GitHub), ela não é a que o STUN viu, e
+        # mandar o vídeo para a do STUN se perde inteiro.
+        for _ in range(10):
+            celular_transporte.sendto(b"oi", retransmitido)
+            try:
+                celular_visto = await asyncio.wait_for(asyncio.shield(lado.celular), 1)
+                break
+            except asyncio.TimeoutError:
+                continue
+        else:
+            raise TimeoutError(
+                f"o celular não alcança a porta {retransmitido[1]} do coturn (firewall?)")
+        if celular_visto != mapeado:
+            MEDIDAS.portas_trocadas += 1
+        mapeado = celular_visto
     except Exception as e:  # noqa: BLE001
         MEDIDAS.falhas.append(f"{type(e).__name__}: {e}")
         for t in (computador, celular_transporte):
@@ -207,6 +231,7 @@ async def fatia(args, indice: int, n: int, turn, usuario, senha, fila, barreira)
         await asyncio.sleep(args.segundos)
         m = MEDIDAS.zerar()
         fila.put({"falhas": entrada.falhas + m.falhas, "enviados": m.enviados,
+                  "portas_trocadas": entrada.portas_trocadas,
                   "recebidos": m.recebidos, "atrasos": m.atrasos[::10]})
         await asyncio.to_thread(barreira.wait)
         if args._parar.is_set():
@@ -252,10 +277,12 @@ def principal(args) -> int:
         recebidos = sum(p["recebidos"] for p in partes)
         falhas = [f for p in partes for f in p["falhas"]]
         atrasos = [a for p in partes for a in p["atrasos"]]
-        perda = 1 - recebidos / enviados if enviados else 1.0
+        # Pacotes em trânsito na virada da janela podem passar o enviado.
+        perda = max(0.0, 1 - recebidos / enviados) if enviados else 1.0
         linha = {
             "sessoes": alvo,
             "falhas_de_alocacao": len(falhas),
+            "nat_trocou_a_porta": sum(p["portas_trocadas"] for p in partes),
             "exemplo_de_falha": falhas[0] if falhas else None,
             "mbit_por_segundo": round(recebidos * args.pacote * 8 / args.segundos / 1e6, 1),
             "perda_pct": round(perda * 100, 2),
