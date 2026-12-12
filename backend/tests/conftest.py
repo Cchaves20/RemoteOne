@@ -31,10 +31,12 @@ class EntregadorEspiao(entrega.Entregador):
 
     def __init__(self) -> None:
         self.enviados: list[tuple[str, str, str]] = []
+        self.finalidades: list[str] = []
         self.avisos: list[tuple[str, str, str]] = []
 
-    def email(self, destino: str, codigo: str) -> None:
+    def email(self, destino: str, codigo: str, finalidade: str = "cadastro") -> None:
         self.enviados.append(("email", destino, codigo))
+        self.finalidades.append(finalidade)
 
     def sms(self, destino: str, codigo: str) -> None:
         self.enviados.append(("sms", destino, codigo))

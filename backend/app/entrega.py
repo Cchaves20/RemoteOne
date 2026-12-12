@@ -38,6 +38,7 @@ DESKSIDE_TWILIO_FROM=+15551234567
 """
 
 import base64
+import logging
 import smtplib
 import urllib.error
 import urllib.parse
@@ -45,6 +46,49 @@ import urllib.request
 from email.message import EmailMessage
 
 from app.config import settings
+
+logger = logging.getLogger("deskside")
+
+#: Domínios reservados (RFC 2606 e 6761): por definição, nunca têm caixa de
+#: e-mail. É neles que moram as contas do teste de carga
+#: (`carga-*@carga.example.com`).
+_DOMINIOS_RESERVADOS = ("example.com", "example.net", "example.org")
+_SUFIXOS_RESERVADOS = (".example", ".invalid", ".test", ".localhost")
+
+
+def entregavel(destino: str) -> bool:
+    """Se vale a pena mandar e-mail para este endereço.
+
+    Existe por causa de um incidente: no teste de carga de 12/2026, cada login
+    dos celulares simulados disparava o aviso de "novo acesso" para um
+    endereço `@carga.example.com`, e milhares de tentativas gastaram a cota
+    diária do provedor. Quem foi recuperar a senha de verdade recebeu "não
+    conseguimos enviar o código". Mandar para um domínio reservado nunca chega
+    a ninguém, só gasta cota e conta como devolução.
+    """
+    dominio = destino.rsplit("@", 1)[-1].strip().lower()
+    if dominio in _DOMINIOS_RESERVADOS or dominio.endswith(_SUFIXOS_RESERVADOS):
+        return False
+    return not any(dominio.endswith("." + r) for r in _DOMINIOS_RESERVADOS)
+
+
+#: O que o código serve para fazer, e o que acontece se a pessoa não pediu.
+#: Era um texto só, o do cadastro, e a recuperação de senha dizia que o código
+#: servia para "terminar de criar a sua conta".
+_PARA_QUE = {
+    "cadastro": (
+        "terminar de criar a sua conta no Deskside",
+        "nenhuma conta foi criada",
+    ),
+    "senha": (
+        "criar uma senha nova para a sua conta no Deskside",
+        "a sua senha continua a mesma",
+    ),
+    "contato": (
+        "confirmar este endereço como o novo contato da sua conta no Deskside",
+        "nada muda na sua conta",
+    ),
+}
 
 
 class EntregaError(Exception):
@@ -58,7 +102,9 @@ class EntregaError(Exception):
 class Entregador:
     """Manda o código. Uma implementação por caminho de chegada."""
 
-    def email(self, destino: str, codigo: str) -> None:  # pragma: no cover - interface
+    def email(  # pragma: no cover - interface
+        self, destino: str, codigo: str, finalidade: str = "cadastro"
+    ) -> None:
         raise NotImplementedError
 
     def sms(self, destino: str, codigo: str) -> None:  # pragma: no cover - interface
@@ -96,7 +142,7 @@ class NoDiario(Entregador):
     aceita cadastro nenhum.
     """
 
-    def email(self, destino: str, codigo: str) -> None:
+    def email(self, destino: str, codigo: str, finalidade: str = "cadastro") -> None:
         print(f"[verificação] e-mail para {destino}: {codigo}")
 
     def sms(self, destino: str, codigo: str) -> None:
@@ -116,17 +162,19 @@ class PorSmtp(Entregador):
     #: e-mail que demora quinze segundos já falhou para este uso.
     TIMEOUT = 15
 
-    def email(self, destino: str, codigo: str) -> None:
+    def email(self, destino: str, codigo: str, finalidade: str = "cadastro") -> None:
+        if not entregavel(destino):
+            logger.info("e-mail para domínio reservado não enviado: %s", destino)
+            return
+        para_que, se_nao_foi = _PARA_QUE.get(finalidade, _PARA_QUE["cadastro"])
         msg = EmailMessage()
         msg["Subject"] = f"{codigo} é o seu código do Deskside"
         msg["From"] = settings.smtp_from or settings.smtp_user
         msg["To"] = destino
         msg.set_content(
             f"Seu código de verificação é {codigo}.\n\n"
-            "Ele vale por 10 minutos e serve para uma coisa só: terminar de "
-            "criar a sua conta no Deskside.\n\n"
-            "Se não foi você quem pediu, ignore esta mensagem — nenhuma conta "
-            "foi criada."
+            f"Ele vale por 10 minutos e serve para uma coisa só: {para_que}.\n\n"
+            f"Se não foi você quem pediu, ignore esta mensagem — {se_nao_foi}."
         )
         try:
             with smtplib.SMTP(
@@ -140,6 +188,9 @@ class PorSmtp(Entregador):
             raise EntregaError(f"não consegui enviar o e-mail: {exc}") from exc
 
     def aviso(self, destino: str, assunto: str, corpo: str) -> None:
+        if not entregavel(destino):
+            logger.info("aviso para domínio reservado não enviado: %s", destino)
+            return
         msg = EmailMessage()
         msg["Subject"] = assunto
         msg["From"] = settings.smtp_from or settings.smtp_user
@@ -216,8 +267,8 @@ class Composto(Entregador):
         self._email = por_email
         self._sms = por_sms
 
-    def email(self, destino: str, codigo: str) -> None:
-        self._email.email(destino, codigo)
+    def email(self, destino: str, codigo: str, finalidade: str = "cadastro") -> None:
+        self._email.email(destino, codigo, finalidade)
 
     def sms(self, destino: str, codigo: str) -> None:
         self._sms.sms(destino, codigo)

@@ -318,11 +318,14 @@ def _livre(db: Session, destino: str, canal: str) -> None:
         raise _erro(status.HTTP_409_CONFLICT, f"{rotulo} já cadastrado")
 
 
-def _enviar(destino: str, canal: str, codigo: str) -> bool:
-    """Manda o código. Devolve se ele saiu de verdade ou foi para o diário."""
+def _enviar(destino: str, canal: str, codigo: str, finalidade: str = "cadastro") -> bool:
+    """Manda o código. Devolve se ele saiu de verdade ou foi para o diário.
+
+    `finalidade` ("cadastro", "senha" ou "contato") muda o texto do e-mail.
+    """
     try:
         if canal == "email":
-            entrega.entregador.email(destino, codigo)
+            entrega.entregador.email(destino, codigo, finalidade=finalidade)
         else:
             entrega.entregador.sms(destino, codigo)
     except entrega.EntregaError as exc:
@@ -631,7 +634,7 @@ def forgot_password(
         )
     )
     db.commit()
-    _enviar(destino, canal, codigo)
+    _enviar(destino, canal, codigo, finalidade="senha")
     return resposta
 
 
@@ -1095,7 +1098,9 @@ def contact_change_start(
     )
     db.commit()
 
-    return _resposta_de_codigo(destino, canal, _enviar(destino, canal, codigo))
+    return _resposta_de_codigo(
+        destino, canal, _enviar(destino, canal, codigo, finalidade="contato")
+    )
 
 
 @router.post("/me/contact/resend", response_model=SignupPending)
@@ -1129,7 +1134,7 @@ def contact_change_resend(
     return _resposta_de_codigo(
         pendente.destino,
         pendente.canal,
-        _enviar(pendente.destino, pendente.canal, codigo),
+        _enviar(pendente.destino, pendente.canal, codigo, finalidade="contato"),
     )
 
 
