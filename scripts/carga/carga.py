@@ -321,6 +321,13 @@ class Celular:
             async def pedir():
                 async with self.cliente.get(caminho, headers=cabecalho) as r:
                     corpo = await r.read()
+                    if r.status == 401 and "senha" in self.conta:
+                        # O acesso vale 15 minutos: num teste longo, vence.
+                        # O app renova; o simulador entra de novo.
+                        token = await medir("celular_renova", self._entrar())
+                        if token:
+                            cabecalho["Authorization"] = f"Bearer {token}"
+                        return
                     if r.status != 200:
                         raise RuntimeError(f"HTTP {r.status}: {corpo[:80]!r}")
             await medir(nome, pedir())
@@ -392,10 +399,7 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
     medem pelo mesmo intervalo, e cada um entrega os tempos crus ao processo
     principal, que junta e decide se sobe mais.
     """
-    contas = []
-    if args.contas:
-        with open(args.contas) as f:
-            contas = json.load(f)
+    contas = carregar_contas(args)
     ATRASO_MS["list_apps"] = args.atraso_programas_ms
     degraus = [int(x) for x in args.degraus.split(",")]
     celulares_degraus = (
@@ -474,6 +478,27 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
         await asyncio.gather(*computadores, *celulares, return_exceptions=True)
 
 
+def carregar_contas(args) -> list[dict]:
+    """As contas pareadas: do arquivo do `preparar_local.py` ou da semente.
+
+    Com a semente (A1), as contas são as que `contas_a1.py criar` gravou no
+    servidor; `--inicio` separa a faixa de cada máquina do gerador, para duas
+    não usarem a mesma conta.
+    """
+    if args.contas:
+        with open(args.contas) as f:
+            return json.load(f)
+    if args.semente:
+        from contas_a1 import contas
+
+        semente = os.environ.get("CARGA_SEMENTE", "")
+        if len(semente) < 32:
+            raise SystemExit("--semente sem CARGA_SEMENTE no ambiente")
+        degraus = [int(x) for x in args.degraus.split(",")]
+        return contas(semente, args.inicio, max(degraus))
+    return []
+
+
 def _rodar_fatia(args, indice, n, fila, barreira, parar_tudo) -> None:
     asyncio.run(fatia(args, indice, n, fila, barreira, parar_tudo))
 
@@ -501,9 +526,8 @@ def principal(args) -> int:
     if len(celulares_degraus) != len(degraus):
         print("--celulares-por-degrau precisa de um número por degrau", file=sys.stderr)
         return 2
-    if args.contas:
-        with open(args.contas) as f:
-            quantas = len(json.load(f))
+    if args.contas or args.semente:
+        quantas = len(carregar_contas(args))
         if max(degraus) > quantas:
             print(f"só há {quantas} contas para {max(degraus)} computadores", file=sys.stderr)
             return 2
@@ -619,6 +643,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--url", required=True, help="endereço do backend (http/https)")
     p.add_argument("--contas", help="arquivo do preparar_local.py (computadores pareados)")
+    p.add_argument("--semente", action="store_true",
+                   help="contas da semente em CARGA_SEMENTE (ver contas_a1.py)")
+    p.add_argument("--inicio", type=int, default=0,
+                   help="com --semente: a primeira conta desta máquina")
     p.add_argument("--degraus", default="25,50,100,200", help="computadores em cada degrau")
     p.add_argument("--celulares-por-degrau", help="celulares em cada degrau (exige --contas)")
     p.add_argument("--painel", action="store_true", help="celulares com as métricas abertas")

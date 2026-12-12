@@ -98,7 +98,7 @@ Menu ☰ → **Compute → Instances → Create instance:**
    - Depois de escolher o shape, confira que a imagem continua Ubuntu 24.04
      **aarch64**.
 3. **Networking:** **a mesma VCN e a mesma subnet** da VM de hoje. Assim a
-   *Security List* já vem com as portas 80, 443, 3478 e 49160-49200 abertas.
+   *Security List* já vem com as portas 80, 443, 3478 e 49160-49999 abertas.
    Deixe **Automatically assign public IPv4 address** ligado.
 4. **Add SSH keys → Paste public keys** → Ctrl+V. O texto começa com
    `ssh-rsa` ou `ssh-ed25519`.
@@ -185,7 +185,7 @@ Responda `yes` à pergunta de confiança. Deixe essa janela aberta até o fim.
 
 ```bash
 POS=$(sudo iptables -L INPUT --line-numbers -n | awk '$2=="REJECT"{print $1; exit}')
-for regra in "tcp --dport 80" "tcp --dport 443" "udp --dport 3478" "tcp --dport 3478" "udp --dport 49160:49200"; do
+for regra in "tcp --dport 80" "tcp --dport 443" "udp --dport 3478" "tcp --dport 3478" "udp --dport 49160:49999"; do
   sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p $regra -j ACCEPT
 done
 sudo netfilter-persistent save

@@ -93,14 +93,14 @@ Na **Security List**, mais três regras com Source `0.0.0.0/0`:
 | --- | --- | --- |
 | UDP | 3478 | onde o celular e o PC pedem o relay |
 | TCP | 3478 | o mesmo, para redes que bloqueiam UDP |
-| UDP | 49160-49200 | por onde o vídeo relayado passa |
+| UDP | 49160-49999 | por onde o vídeo relayado passa |
 
 E no firewall do Ubuntu, de novo **antes** do REJECT:
 ```bash
 POS=$(sudo iptables -L INPUT --line-numbers -n | awk '$2=="REJECT"{print $1; exit}')
 sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p udp --dport 3478 -j ACCEPT
 sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p tcp --dport 3478 -j ACCEPT
-sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p udp --dport 49160:49200 -j ACCEPT
+sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p udp --dport 49160:49999 -j ACCEPT
 sudo netfilter-persistent save
 ```
 

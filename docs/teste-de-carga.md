@@ -300,6 +300,44 @@ achou o limite: parou em 8.000 porque era o último degrau pedido.
   reconectando só lê. Mas o momento em que todos entram juntos existe:
   depois de um reinício do servidor.
 
+## Celulares, TURN e teste longo na A1 (12/2026)
+
+Três testes que faltavam: celulares em uso **na A1** (antes só no local), a
+retransmissão de vídeo (TURN) e uma rodada de horas, para ver se a memória
+cresce. Todos pelo mesmo workflow, escolhidos pelo `modo` do `vps.json`.
+
+**Contas descartáveis.** Celular precisa de conta com computador pareado, e
+produção não tem contas de teste. `scripts/carga/contas_a1.py` cria e apaga
+`carga-NNNNN@carga.example.com` com o computador `carga-pc-NNNNN`, tudo
+derivado de uma **semente** secreta: no A1 ela fica em `~/.carga-semente`, no
+GitHub no secret `CARGA_SEMENTE`, e os dois lados chegam às mesmas contas sem
+nenhuma senha no repositório. A senha delas é gravada com bcrypt de custo 4,
+então o login não mede o bcrypt (medido à parte). No A1, pasta `~/RemoteOne`:
+
+    openssl rand -hex 32 > ~/.carga-semente && chmod 600 ~/.carga-semente   # uma vez
+    sudo docker compose -f deploy/docker-compose.lite.yml exec -T \
+        -e CARGA_SEMENTE="$(cat ~/.carga-semente)" api python - criar 2000 < scripts/carga/contas_a1.py
+    sudo docker compose -f deploy/docker-compose.lite.yml exec -T \
+        api python - apagar < scripts/carga/contas_a1.py                      # no fim
+
+**TURN.** `scripts/carga/turn.py` abre sessões como a retransmissão mais
+comum: o computador atrás do TURN (uma porta no coturn) mandando ~1,7 Mbit/s
+ao celular, que devolve ~64 kbit/s. Mede falhas de alocação, perda e atraso.
+Uma máquina do GitHub segura ~100 sessões sem perda (medido aqui contra um
+coturn local: 100 sessões, 0% de perda, cada processo do simulador em ~30%).
+A faixa do coturn passou de 41 portas (49160-49200) para 840 (49160-49999):
+com 41, a sessão 42 falha com "508 - Cannot create socket".
+
+**Monitor.** `scripts/carga/monitor.sh iniciar` anota no A1, a cada minuto,
+processador e memória de cada contêiner, memória livre, carga e rede, em
+`~/carga-monitor.csv`; `resumo` mostra início, fim e máximo de cada serviço.
+
+Os `vps.json` de cada teste:
+
+    {"modo": "celulares", "maquinas": 4, "degraus": "250,500", "celulares": "125,250", ...}
+    {"modo": "turn", "maquinas": 4, "degraus": "10,25,50,100", "segundos": 60, ...}
+    {"modo": "celulares", "maquinas": 4, "degraus": "500", "celulares": "50", "segundos": 10800, ...}
+
 ## O que mudaria a capacidade, se um dia precisar
 
 - **Parte B (feita, falta publicar):** primeiro plano, programas abertos e
