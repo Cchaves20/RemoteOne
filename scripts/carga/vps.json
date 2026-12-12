@@ -1,9 +1,10 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "turn",
+  "modo": "celulares",
   "maquinas": 4,
-  "degraus": "10,25,50,100",
-  "segundos": 60,
+  "degraus": "500",
+  "celulares": "50",
+  "segundos": 10800,
   "teto_ms": 1000,
-  "pedido": "Oitava rodada, segunda tentativa (2026-12-12): na primeira, 100% de perda porque o NAT das máquinas do GitHub muda de porta por destino e o vídeo ia para a porta que o STUN viu. Agora o computador aprende a porta do celular pelo primeiro pacote, como o ICE. Degraus por máquina; no servidor 40/100/200/400 sessões de ~1,7 Mbit/s."
+  "pedido": "Nona rodada, pedida pelo Caio em 2026-12-12: teste longo na A1. Um degrau de 3 horas, no servidor 2.000 computadores pareados e 200 celulares de tela aberta, com o monitor do A1 anotando a memória de cada serviço a cada minuto."
 }
