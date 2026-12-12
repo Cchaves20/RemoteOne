@@ -1,10 +1,9 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "celulares",
+  "modo": "turn",
   "maquinas": 4,
-  "degraus": "125,250,500",
-  "celulares": "60,125,250",
+  "degraus": "10,25,50,100",
   "segundos": 60,
   "teto_ms": 1000,
-  "pedido": "Sétima rodada, pedida pelo Caio em 2026-12-12: celulares em uso na A1 pela primeira vez. Contas carga-NNNNN criadas no A1 a partir da semente; degraus por máquina, no servidor 500/1.000/2.000 computadores pareados com 240/500/1.000 celulares de tela aberta."
+  "pedido": "Oitava rodada, pedida pelo Caio em 2026-12-12: retransmissão de vídeo (TURN) na A1, com a faixa do coturn ampliada para 49160-49999. Degraus por máquina; no servidor 40/100/200/400 sessões de ~1,7 Mbit/s."
 }
