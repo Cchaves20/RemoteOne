@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
+import '../models/data_de_nascimento.dart';
 import '../services/api_client.dart';
 import '../services/app_state.dart';
 import '../services/senha.dart';
@@ -34,7 +35,9 @@ class _SignupScreenState extends State<SignupScreen> {
   final _contato = TextEditingController();
   final _senha = TextEditingController();
   final _confirmacao = TextEditingController();
+  final _data = TextEditingController();
 
+  /// A data do campo, quando ele tem uma data completa e possível.
   DateTime? _nascimento;
   bool _verSenha = false;
 
@@ -64,6 +67,7 @@ class _SignupScreenState extends State<SignupScreen> {
     _contato.dispose();
     _senha.dispose();
     _confirmacao.dispose();
+    _data.dispose();
     super.dispose();
   }
 
@@ -90,8 +94,16 @@ class _SignupScreenState extends State<SignupScreen> {
       // e recusar depois.
       lastDate: hoje,
       helpText: t.birthDate,
+      // Só o calendário: o modo de digitar dele tem o mesmo problema que o
+      // campo tinha (pede barras que o teclado numérico não tem). Para
+      // digitar, o campo da tela já serve.
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
     );
-    if (escolhida != null) setState(() => _nascimento = escolhida);
+    if (escolhida == null) return;
+    setState(() {
+      _nascimento = escolhida;
+      _data.text = _formatar(escolhida);
+    });
   }
 
   Future<void> _enviar() async {
@@ -176,24 +188,31 @@ class _SignupScreenState extends State<SignupScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    InkWell(
-                      onTap: _escolherData,
-                      child: InputDecorator(
-                        decoration: InputDecoration(
-                          labelText: t.birthDate,
-                          prefixIcon: const Icon(Icons.calendar_today_outlined, size: 20),
-                        ),
-                        child: Text(
-                          _nascimento == null
-                              ? t.birthDateHint
-                              : _formatar(_nascimento!),
-                          style: TextStyle(
-                            color: _nascimento == null
-                                ? theme.colorScheme.onSurfaceVariant
-                                : theme.colorScheme.onSurface,
-                          ),
+                    // Digitar é mais rápido que rolar décadas num calendário: só
+                    // os números, e as barras entram sozinhas.
+                    TextField(
+                      controller: _data,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [MascaraDeData()],
+                      autofillHints: const [AutofillHints.birthday],
+                      decoration: InputDecoration(
+                        labelText: t.birthDate,
+                        hintText: t.birthDateHint,
+                        // Só depois da data inteira: no meio da digitação,
+                        // "23/0" não está errado, está incompleto.
+                        errorText: _data.text.length == 10 && _nascimento == null
+                            ? t.invalidDate
+                            : null,
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.calendar_today_outlined, size: 20),
+                          tooltip: t.pickOnCalendar,
+                          onPressed: _escolherData,
                         ),
                       ),
+                      onChanged: (texto) => setState(() {
+                        _nascimento =
+                            lerDataDeNascimento(texto, hoje: DateTime.now());
+                      }),
                     ),
                     const SizedBox(height: 18),
                     // Só e-mail. O cadastro por telefone foi removido das
