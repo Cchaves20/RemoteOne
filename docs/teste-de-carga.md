@@ -355,6 +355,27 @@ Os `vps.json` de cada teste:
 - **coturn com no máximo 2 núcleos** (`cpus: 2`), para a retransmissão cheia
   não tirar processador da API.
 
+### Os tetos medidos na A1 (12 e 13/12)
+
+Números no servidor (soma das máquinas). "Ligados" é quem terminou a entrada.
+
+| Ponto | Folgado | Onde para | O que se vê no limite |
+|---|---|---|---|
+| Computadores parados chegando juntos | 10.000 (todos em ~2 min, batida p95 0,3–0,4 s) | 20.000 pedidos: ~13.300 ligados em 3 min | 502 do Caddy na entrada, batida p95 0,6–2,2 s, `/health` p99 ~20 s, reconexão p95 3–4 min |
+| Celulares de tela aberta (cada um com seu computador) | 1.600 + 1.520: pedidos p95 ~0,5 s (2× a rede) | 2.000 + 2.000: pedidos p95 ~6 s, p99 ~10 s | Na entrada de 1.520 juntos, login p95 ~19 s e ~5% das telas sem abrir (tempo esgotado no aperto de mão) |
+| Login com senha (bcrypt real) | 8/s (p95 0,4 s) | 16/s no limite (p95 1 s em 6 máquinas, 8 s em 2); 32/s p95 22 s | Nenhum erro, só fila |
+| TURN (vídeo retransmitido, ~1,7 Mbit/s cada) | 200 sessões, 0% de perda, atraso = rede | 400 sessões: 13–16% de perda, 585 Mbit/s entregues | coturn em 382% de processador (antes do limite de 2 núcleos) |
+| 8.000 computadores pareados, 20 min | Todos ligados em ~80 s, batida p95 0,12–0,2 s o tempo todo, 0 erro | — | Na entrada, ~9.000 recusas 502 que a reconexão absorveu |
+
+- **Sempre o mesmo gargalo:** a API num processo só (e o TLS no Caddy) na
+  hora em que muitos chegam juntos. Conectado e parado custa pouco.
+- **Celulares:** cada um faz um pedido a cada 3–4 s que passa pela API até o
+  computador. A parte B (abaixo) tira esses pedidos do servidor.
+- **O agente reconecta sem sorteio:** quem cai junto volta junto, e a fila na
+  entrada se repete a cada 1, 2, 4… s. Um sorteio na espera espalharia a volta.
+- O reinício da API no meio da rodada de 8.000 não foi feito; a entrada dos
+  8.000 juntos, do zero, mostra o mesmo efeito do lado do servidor.
+
 ## O que mudaria a capacidade, se um dia precisar
 
 - **Parte B (feita, falta publicar):** primeiro plano, programas abertos e
