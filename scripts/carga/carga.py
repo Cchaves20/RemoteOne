@@ -626,14 +626,21 @@ def principal(args) -> int:
         # aparecia em lugar nenhum: na rodada de 14/11 na A1, de 2.000 a 5.000
         # o servidor segurou só ~1.000 (o limite de arquivos abertos da API) e
         # o resultado saiu "sem erros".
-        fases = list(linha["entrada"].values()) + list(linha["medidas"].values())
+        # Com `--reconectar`, entrar demorando e levar 502 antes de conseguir é
+        # o que se quer ver, e não motivo para parar: aí manda quem ficou de
+        # fora no fim do degrau e o tempo das operações de quem já está dentro.
+        ignorar = ({"reconexao", "computador_entra", "computador_conexao"}
+                   if args.reconectar else set())
+        fases = [v for nome, v in list(linha["entrada"].items()) + list(linha["medidas"].items())
+                 if nome not in ignorar]
         total = sum(v["n"] + v["erros"] for v in fases)
         erros = sum(v["erros"] for v in fases)
         faltam = alvo - linha["ligados"]
         # O atraso que o próprio computador simulado leva não é do servidor.
         descontar = {"programas_abertos": args.atraso_programas_ms}
         pior_p95 = max(
-            (v["p95"] - descontar.get(nome, 0) for nome, v in linha["medidas"].items()),
+            (v["p95"] - descontar.get(nome, 0) for nome, v in linha["medidas"].items()
+             if nome not in ignorar),
             default=0,
         )
         if (erros > args.teto_erros * max(1, total) or pior_p95 > args.teto_ms
