@@ -76,7 +76,10 @@ jobs:
           M=${{ matrix.maquina }}
           case "$MODO" in
             computadores)
-              python carga.py --url "$URL" --degraus "$DEGRAUS" --segundos "$SEGUNDOS" \
+              EXTRA=""
+              [ "$(python -c "import json;print(json.load(open('vps.json')).get('reconectar', False))")" = "True" ] \
+                && EXTRA="--reconectar --serie"
+              python carga.py --url "$URL" --degraus "$DEGRAUS" --segundos "$SEGUNDOS" $EXTRA \
                 --teto-ms "$TETO" --prefixo "carga-vps-m$M" --processos 3 --saida resultado-vps.json ;;
             celulares)
               CELULARES=$(python -c "import json;print(json.load(open('vps.json')).get('celulares', ''))")
