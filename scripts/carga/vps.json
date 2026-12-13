@@ -1,10 +1,10 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "computadores",
-  "reconectar": true,
+  "modo": "celulares",
   "maquinas": 8,
-  "degraus": "2500,3750",
-  "segundos": 180,
+  "degraus": "200,250,375,500",
+  "celulares": "190,250,375,500",
+  "segundos": 120,
   "teto_ms": 1000,
-  "pedido": "Décima rodada, terceira parte (2026-12-13): 10.000 com reconexão entraram todos em ~2 min (a regra de parada contava o tempo de reconexão e parou ali). Agora 20.000 e 30.000 sem parear, reconectando como o agente, 3 minutos por degrau."
+  "pedido": "Décima primeira rodada (2026-12-13): teto dos celulares. 30.000 contas carga-NNNNN criadas no A1; degraus por máquina, no servidor 1.600/2.000/3.000/4.000 computadores pareados com 1.520/2.000/3.000/4.000 celulares de tela aberta, 2 minutos por degrau."
 }
