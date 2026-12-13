@@ -1,10 +1,9 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "celulares",
-  "maquinas": 4,
-  "degraus": "500",
-  "celulares": "50",
-  "segundos": 10800,
+  "modo": "computadores",
+  "maquinas": 8,
+  "degraus": "1250,1875,2500,3750",
+  "segundos": 60,
   "teto_ms": 1000,
-  "pedido": "Nona rodada, pedida pelo Caio em 2026-12-12: teste longo na A1. Um degrau de 3 horas, no servidor 2.000 computadores pareados e 200 celulares de tela aberta, com o monitor do A1 anotando a memória de cada serviço a cada minuto."
+  "pedido": "Décima rodada, pedida pelo Caio em 2026-12-13: o teto dos computadores parados. Oito máquinas, degraus por máquina; no servidor 10.000/15.000/20.000/30.000 computadores sem parear (prefixo carga-vps-mN)."
 }
