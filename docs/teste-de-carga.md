@@ -365,7 +365,7 @@ Números no servidor (soma das máquinas). "Ligados" é quem terminou a entrada.
 | Celulares de tela aberta (cada um com seu computador) | 1.600 + 1.520: pedidos p95 ~0,5 s (2× a rede) | 2.000 + 2.000: pedidos p95 ~6 s, p99 ~10 s | Na entrada de 1.520 juntos, login p95 ~19 s e ~5% das telas sem abrir (tempo esgotado no aperto de mão) |
 | Login com senha (bcrypt real) | 8/s (p95 0,4 s) | 16/s no limite (p95 1 s em 6 máquinas, 8 s em 2); 32/s p95 22 s | Nenhum erro, só fila |
 | TURN (vídeo retransmitido, ~1,7 Mbit/s cada) | 200 sessões, 0% de perda, atraso = rede | 400 sessões: 13–16% de perda, 585 Mbit/s entregues | coturn em 382% de processador (antes do limite de 2 núcleos) |
-| 8.000 computadores pareados, 20 min | Todos ligados em ~80 s, batida p95 0,12–0,2 s o tempo todo, 0 erro | — | Na entrada, ~9.000 recusas 502 que a reconexão absorveu |
+| 8.000 computadores pareados, 20 min | Todos ligados em ~90 s, batida p95 0,12–0,2 s o tempo todo, 0 erro | — | Na entrada, ~14.000 tentativas recusadas (502 ou tempo esgotado) que a reconexão absorveu |
 
 - **Sempre o mesmo gargalo:** a API num processo só (e o TLS no Caddy) na
   hora em que muitos chegam juntos. Conectado e parado custa pouco.
