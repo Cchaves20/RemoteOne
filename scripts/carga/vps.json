@@ -1,9 +1,10 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "login",
+  "modo": "celulares",
+  "reconectar": true,
   "maquinas": 8,
-  "degraus": "0.5,1,2,4",
-  "segundos": 30,
-  "teto_ms": 5000,
-  "pedido": "Décima primeira rodada, parte 2 (2026-12-13): teto do login com bcrypt real. 200 contas carga-login-NNN no A1; no servidor 4/8/16/32 logins por segundo, 30 s por degrau. Na parte 1 os celulares pararam em 2.000+2.000 (p95 ~6 s); 1.600+1.520 ficou em ~0,5 s."
+  "degraus": "1000",
+  "segundos": 1500,
+  "teto_ms": 1000,
+  "pedido": "Décima primeira rodada, parte 3 (2026-12-13): 8.000 computadores pareados ligados por 25 minutos, reconectando como o agente; no meio, a API é reiniciada no A1 para medir quanto tempo todos levam para voltar. Na parte 2 o login aguentou 8/s com folga, 16/s no limite e 32/s não (p95 22 s)."
 }
