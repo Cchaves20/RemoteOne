@@ -292,6 +292,23 @@ pub struct Compartilhados {
     pub apresentacao: crate::apresentacao::Compartilhado,
 }
 
+/// O endereço do canal com o computador dito na própria URL (`?d=<device_id>`).
+///
+/// O servidor roda em mais de um processo, e cada computador mora num deles,
+/// escolhido pelo começo do `device_id`. O proxy na frente só enxerga a URL - o
+/// `hello`, com o id, chega depois de a conexão já ter ido para algum processo.
+/// Com o id na URL, a conexão cai direto no processo certo; sem ele (agentes
+/// antigos), cai em qualquer um, e o errado recusa e a próxima tentativa sorteia
+/// de novo.
+pub fn com_o_computador(url: &str, device_id: &str) -> String {
+    let separador = if url.contains('?') { '&' } else { '?' };
+    let id: String = device_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    format!("{url}{separador}d={id}")
+}
+
 /// Conecta ao backend e mantém a sessão viva com heartbeats.
 ///
 /// Retorna `Err` se a conexão cair; o chamador decide se tenta reconectar.
@@ -321,8 +338,9 @@ pub async fn run(
     // Oito segundos é folga larga para uma conexão que vai dar certo (o aperto de
     // mão TLS mais lento observado deste projeto fica em dois) e curto o
     // suficiente para a próxima tentativa acontecer enquanto a pessoa espera.
+    let endereco = com_o_computador(url, &identity.device_id);
     let (mut ws, _response) =
-        match tokio::time::timeout(ESPERA_DE_CONEXAO, connect_async(url)).await {
+        match tokio::time::timeout(ESPERA_DE_CONEXAO, connect_async(endereco.as_str())).await {
             Ok(resultado) => resultado?,
             Err(_) => {
                 return Err(format!(
@@ -2595,6 +2613,24 @@ mod tests {
         // seria "às vezes ele demora meio minuto para voltar", que é a queixa
         // que ninguém consegue reproduzir.
         assert_eq!(proxima_espera(RECONEXAO_MAXIMA, true), RECONEXAO_MINIMA);
+    }
+
+    #[test]
+    fn a_url_leva_o_computador() {
+        assert_eq!(
+            com_o_computador("wss://deskside.com.br/ws/agent", "6f1c-ab"),
+            "wss://deskside.com.br/ws/agent?d=6f1c-ab"
+        );
+        assert_eq!(
+            com_o_computador("ws://127.0.0.1:8000/ws/agent?x=1", "abc"),
+            "ws://127.0.0.1:8000/ws/agent?x=1&d=abc"
+        );
+        // O id vem de um arquivo no disco: nada nele pode virar outro
+        // parâmetro ou outro caminho na URL.
+        assert_eq!(
+            com_o_computador("wss://h/ws/agent", "a&b=c/d"),
+            "wss://h/ws/agent?d=abcd"
+        );
     }
 
     #[test]
