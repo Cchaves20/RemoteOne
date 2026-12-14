@@ -12,6 +12,8 @@
 #   Sem `celulares`, só os computadores pareados. Com `"reconectar": true`,
 #   eles voltam sozinhos quando a conexão cai (como o agente) e o log mostra os
 #   ligados a cada 5 s: é o teste de reiniciar a API no meio.
+#   Com `"canal_direto": true`, as perguntas da tela vão direto ao computador,
+#   como no app e no agente atuais; sem, pelo servidor, como nos antigos.
 # - `turn`: sessões de vídeo retransmitidas pelo coturn (`turn.py`); `degraus`
 #   são as sessões, por máquina.
 # - `login`: logins com senha por segundo, por máquina (`login.py`), nas contas
@@ -87,6 +89,8 @@ jobs:
               [ -n "$CELULARES" ] && EXTRA="--celulares-por-degrau $CELULARES"
               [ "$(python -c "import json;print(json.load(open('vps.json')).get('reconectar', False))")" = "True" ] \
                 && EXTRA="$EXTRA --reconectar --serie"
+              [ "$(python -c "import json;print(json.load(open('vps.json')).get('canal_direto', False))")" = "True" ] \
+                && EXTRA="$EXTRA --canal-direto"
               # Cada máquina usa a sua faixa de contas: a máquina 2 começa
               # onde a 1 termina.
               POR_MAQUINA=$(python -c "print(max(int(x) for x in '$DEGRAUS'.split(',')))")
