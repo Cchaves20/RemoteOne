@@ -152,6 +152,17 @@
 		# mandado. Ver `backend/app/limite.py`, `ip_do_pedido`.
 		reverse_proxy api:8000 {
 			header_up X-Real-IP {remote_host}
+			# Na chegada em massa (milhares de computadores juntos, depois de
+			# um reinício), a API demora a aceitar conexões novas, e o Caddy
+			# desistia em 3 s com 502: o computador ia para a fila da próxima
+			# tentativa, junto com todos os outros. Teste de carga de 13/12:
+			# ~14.000 recusas na entrada de 8.000. Esperar e tentar de novo por
+			# até 15 s aqui sai mais barato que a volta inteira pela internet.
+			lb_try_duration 15s
+			lb_try_interval 250ms
+			transport http {
+				dial_timeout 10s
+			}
 		}
 	}
 }

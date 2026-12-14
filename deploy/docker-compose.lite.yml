@@ -148,6 +148,10 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+    # A fila de conexões esperando a API aceitar. O `--backlog` do uvicorn
+    # (Dockerfile) pede 8.192, mas o kernel corta no `somaxconn` do contêiner.
+    sysctls:
+      net.core.somaxconn: 8192
     # **Todo** o `.env` entra no contêiner, e não só as variáveis listadas
     # abaixo. A lista explícita era o caminho anterior, e ela tem um modo de
     # falhar que não deixa rastro: uma variável nova no `.env` — as de SMTP

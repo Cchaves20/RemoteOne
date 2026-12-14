@@ -57,4 +57,7 @@ RUN groupadd --system --gid 10001 deskside \
 USER 10001:10001
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# `--backlog`: quantas conexões esperam na fila do sistema enquanto a API está
+# ocupada. O padrão (2.048) enchia na chegada em massa e o resto era recusado.
+# O teto de verdade é o `net.core.somaxconn` do contêiner (ver o compose).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--backlog", "8192"]
