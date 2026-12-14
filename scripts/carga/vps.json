@@ -1,10 +1,11 @@
 {
   "url": "https://deskside.com.br",
   "modo": "celulares",
+  "canal_direto": true,
   "maquinas": 8,
-  "degraus": "200,250,375,500",
-  "celulares": "190,250,375,500",
+  "degraus": "500,1000,1500",
+  "celulares": "500,1000,1500",
   "segundos": 120,
   "teto_ms": 1000,
-  "pedido": "Décima segunda rodada, parte 3 (2026-12-14): celulares pelo caminho antigo (perguntas pelo servidor), com a API em 3 processos. O mesmo da décima primeira, parte 1, que parou em 2.000+2.000 (p95 ~6 s) com um processo só. Na parte 2, 20.000 computadores pareados entraram todos em 3 min."
+  "pedido": "Décima segunda rodada, parte 4 (2026-12-14): celulares como o app e o agente atuais, com as perguntas da tela pelo canal direto. 4.000, 8.000 e 12.000 pares de tela aberta. Na parte 3 (perguntas pelo servidor) 3.000+3.000 ficaram em p95 <0,8 s e 4.000+4.000 pararam em ~4,5 s."
 }
