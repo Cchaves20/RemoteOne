@@ -1,10 +1,11 @@
 {
   "url": "https://deskside.com.br",
   "modo": "celulares",
-  "reconectar": true,
+  "canal_direto": true,
   "maquinas": 8,
-  "degraus": "1000,2500",
-  "segundos": 180,
+  "degraus": "500,1000,1500",
+  "celulares": "500,1000,1500",
+  "segundos": 120,
   "teto_ms": 1000,
-  "pedido": "Décima terceira rodada, parte 5 (2026-12-14): computadores pareados chegando juntos no Postgres, 8.000 e 20.000. No SQLite: todos entraram, batida p95 ~260 ms a 20.000."
+  "pedido": "Décima terceira rodada, parte 6 (2026-12-14): Postgres com a tela e a agenda fora do laço principal e synchronous_commit=off. celulares pelo canal direto no Postgres. No SQLite (rodada 12, parte 4), a entrada de 12.000 travava: login p95 ~18 s e ~45% das telas novas sem abrir."
 }
