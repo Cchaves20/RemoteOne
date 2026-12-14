@@ -1,10 +1,10 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "computadores",
+  "modo": "celulares",
   "reconectar": true,
   "maquinas": 8,
-  "degraus": "2500,3750",
+  "degraus": "1000,2500",
   "segundos": 180,
   "teto_ms": 1000,
-  "pedido": "Décima segunda rodada (2026-12-14): a API em 3 processos, com Redis, filas maiores e 6 GB no Caddy. O mesmo teste da décima, parte 3 (20.000 e 30.000 computadores sem parear chegando juntos, reconectando, 3 minutos por degrau), agora com o sorteio na reconexão e o ?d= do agente novo. Na décima: ~13.300 de 20.000."
+  "pedido": "Décima segunda rodada, parte 2 (2026-12-14): com o teto de entradas, a fila própria e o código de pareamento reaproveitado. Computadores PAREADOS chegando juntos, como depois de um reinício: 8.000 e depois 20.000, reconectando como o agente novo, 3 minutos por degrau."
 }
