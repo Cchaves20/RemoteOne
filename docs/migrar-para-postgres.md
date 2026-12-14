@@ -1,5 +1,10 @@
 # Migrar o banco do SQLite para o Postgres
 
+> **Feito na A1 em 14/12/2026**, às 13:43 UTC: 24 contas, 7 computadores e o
+> resto copiados e conferidos, sem órfãs; a última cópia do SQLite é
+> `backups/deskside-20261214-134339.db.enc`, e o volume `apidata` continua lá.
+> Este guia fica para uma reinstalação ou outro servidor.
+
 Para quando o SQLite não der mais conta das gravações dos três processos da
 API (login, cadastro, pareamento): no teste de carga de 14/12, o login piorou a
 partir de 16 por segundo e a chegada de milhares de celulares juntos esbarrou
