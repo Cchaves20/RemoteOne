@@ -398,7 +398,8 @@ reaproveitado. Números no servidor (soma das 8 máquinas).
 - **O que sobra é a escrita no SQLite.** Login (cria uma sessão), cadastro e
   pareamento gravam, e três processos gravando no mesmo arquivo esperam uns
   pelos outros. Por isso o login piorou a 16/s e a entrada dos celulares é o
-  limite. O passo seguinte, se um dia precisar, é Postgres.
+  limite. O passo seguinte, se um dia precisar, é Postgres, já pronto no
+  código: `docs/migrar-para-postgres.md`.
 - O processador da A1 (4 núcleos) é dividido entre os três processos e o
   Caddy (TLS), que passou de 190% na chegada em massa.
 

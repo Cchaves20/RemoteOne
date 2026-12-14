@@ -131,6 +131,11 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      # Só existe com o perfil `postgres` ligado (ver o serviço `db`); sem
+      # ele, `required: false` segue sem o banco, como até hoje.
+      db:
+        condition: service_healthy
+        required: false
     # Endurecimento do contêiner. Nenhum destes conserta um buraco que existe
     # hoje — os três reduzem o que um buraco futuro renderia.
     security_opt:
@@ -186,7 +191,10 @@ services:
       - .env
     environment: &api_env
       # SQLite num volume persistente (4 barras = caminho absoluto /data/...).
-      DESKSIDE_DATABASE_URL: sqlite:////data/deskside.db
+      # Depois da migração para o Postgres, o `.env` diz
+      # `DESKSIDE_DATABASE_URL=postgresql://deskside:<senha>@db:5432/deskside`
+      # e este padrão deixa de valer (docs/migrar-para-postgres.md).
+      DESKSIDE_DATABASE_URL: ${DESKSIDE_DATABASE_URL:-sqlite:////data/deskside.db}
       DESKSIDE_FATIAS: "3"
       DESKSIDE_FATIA: "0"
       DESKSIDE_REDIS_URL: redis://redis:6379/0
@@ -230,6 +238,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # Só existe com o perfil `postgres` ligado (ver o serviço `db`); sem
+      # ele, `required: false` segue sem o banco, como até hoje.
+      db:
+        condition: service_healthy
+        required: false
 
   api-2:
     <<: *api
@@ -241,6 +254,42 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # Só existe com o perfil `postgres` ligado (ver o serviço `db`); sem
+      # ele, `required: false` segue sem o banco, como até hoje.
+      db:
+        condition: service_healthy
+        required: false
+
+  # O Postgres, para quando o SQLite não der mais conta das gravações dos três
+  # processos (docs/teste-de-carga.md, 14/12). **Desligado** até a migração:
+  # só sobe com `COMPOSE_PROFILES=postgres` no `.env`, e a senha vem de
+  # `POSTGRES_PASSWORD`, também no `.env`. O passo a passo, com a volta atrás,
+  # está em docs/migrar-para-postgres.md.
+  #
+  # `max_connections` 200: cada processo da API guarda até 40 conexões (ver
+  # `app/db.py`), 120 no total, e sobra para o backup e a manutenção.
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      POSTGRES_USER: deskside
+      POSTGRES_DB: deskside
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "deskside"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    shm_size: 256m
+    # Sem `ports:`: só a API o alcança, pela rede interna.
 
   # O que os processos da API dividem: quem está online, os avisos de um para
   # outro e o limite de tentativas (ver `backend/app/fatias.py`). Nada aqui
@@ -335,3 +384,4 @@ volumes:
   caddy_data:
   caddy_config:
   apidata:
+  pgdata:
