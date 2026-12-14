@@ -27,6 +27,10 @@ name: Carga no VPS
 on:
   push:
     paths: ["scripts/carga/vps.json"]
+    # Na `main`, nunca: o merge de um PR traz o `vps.json` do último teste, e
+    # sem isto o merge disparava de novo um teste de carga contra o servidor
+    # de produção, sem ninguém ter pedido.
+    branches-ignore: [main]
 
 concurrency:
   group: carga-vps
