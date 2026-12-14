@@ -605,7 +605,9 @@ if ($Backup) {
         # Sem o asterisco no fim, ligar a cifra no servidor faria este passo
         # dizer "nenhuma cópia no servidor" com catorze cópias na pasta - e a
         # conclusão natural seria que o backup parou de rodar.
-        $achar = 'cd ~/Deskside/deploy 2>/dev/null || cd ~/RemoteOne/deploy; ls -1d "$PWD"/backups/deskside-*.db* 2>/dev/null | tail -1'
+        # `.pgdump*` é a do Postgres; o `ls` ordena as duas formas juntas pelo
+        # nome, que começa pela data.
+        $achar = 'cd ~/Deskside/deploy 2>/dev/null || cd ~/RemoteOne/deploy; ls -1d "$PWD"/backups/deskside-*.db* "$PWD"/backups/deskside-*.pgdump* 2>/dev/null | tail -1'
         Passo "procurando a cópia mais recente no servidor"
         $remoto = (& ssh -i $ChaveSsh -o StrictHostKeyChecking=accept-new $Servidor $achar | Select-Object -Last 1)
 
