@@ -1,11 +1,9 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "celulares",
-  "canal_direto": true,
+  "modo": "login",
   "maquinas": 8,
-  "degraus": "500,1000,1500",
-  "celulares": "500,1000,1500",
-  "segundos": 120,
-  "teto_ms": 1000,
-  "pedido": "Décima segunda rodada, parte 4 (2026-12-14): celulares como o app e o agente atuais, com as perguntas da tela pelo canal direto. 4.000, 8.000 e 12.000 pares de tela aberta. Na parte 3 (perguntas pelo servidor) 3.000+3.000 ficaram em p95 <0,8 s e 4.000+4.000 pararam em ~4,5 s."
+  "degraus": "0.5,1,2,4",
+  "segundos": 30,
+  "teto_ms": 5000,
+  "pedido": "Décima segunda rodada, parte 5 (2026-12-14): login com bcrypt real, API em 3 processos. 4/8/16/32 por segundo. Com um processo: 8/s folgado, 16/s no limite, 32/s p95 22 s. Na parte 4, ~9.000 pares de tela aberta pelo canal direto com batida p95 ~120-150 ms; o limite foi a entrada dos celulares (login e tela abrindo)."
 }
