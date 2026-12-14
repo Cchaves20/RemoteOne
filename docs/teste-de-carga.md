@@ -403,6 +403,33 @@ reaproveitado. Números no servidor (soma das 8 máquinas).
 - O processador da A1 (4 núcleos) é dividido entre os três processos e o
   Caddy (TLS), que passou de 190% na chegada em massa.
 
+### No Postgres (14/12, noite)
+
+A A1 passou para o Postgres (`docs/migrar-para-postgres.md`) e os testes de
+celulares e de login foram repetidos.
+
+| Ponto | SQLite, 3 processos | Postgres, primeira rodada | Postgres, depois das correções |
+|---|---|---|---|
+| Login 16/s | p95 ~5 s | 1,5–2 s | 1,5–2 s na maioria |
+| Login 32/s | — | 5–12% de erro 500 | um 500 por máquina; lento (~45 s) por falta de processador |
+| 12.000 pares pelo canal direto | ~9.000 de tela aberta | parada geral de ~37 s, ~30% dos computadores caíram | sem parada (batida máx. 1–2 s), 100% ligados em 5 de 6 máquinas |
+| Celulares pelo servidor (app antigo) | 3.000 pares p95 0,6–0,8 s | igual; 4.000 a ~3,5 s | — |
+| 20.000 computadores pareados juntos | todos | todos, batida p95 ~0,45 s | — |
+
+**A parada de ~37 s** era um impasse em cada processo: as 40 threads das
+rotas esperavam conexão, e as 40 conexões do estoque ficavam com pedidos
+terminados esperando uma thread (para validar a resposta e fechar a sessão).
+Quem prendia a conexão até o fim era o login relendo a sessão que acabara de
+gravar. Achado com `scripts/carga/banco.sh` (as conexões do Postgres a cada
+5 s: 40 "idle in transaction" por mais de 200 s) e o `py-spy` (as 40 threads
+em `login`, esperando o estoque), reproduzido aqui com 120 logins juntos e
+corrigido (`expire_on_commit=False` e `get_db` assíncrona; ver `app/db.py`).
+Depois da correção, a anotação mostra até ~100 conexões em transação nos
+picos, mas por no máximo ~10 s cada, e nenhuma presa.
+
+O que sobra como limite é a **chegada** de muitos celulares juntos (~240
+logins por segundo mais as telas abrindo): processador da A1, sem travar.
+
 ## O que mudaria a capacidade, se um dia precisar
 
 - **Parte B (feita, falta publicar):** primeiro plano, programas abertos e
