@@ -161,7 +161,9 @@ class Computador:
         entrou = False
         try:
             async with websockets.connect(
-                url_ws(self.base, "/ws/agent"),
+                # Com o id na URL, como o agente desde 12/2026: o Caddy manda a
+                # conexão direto ao processo da API dono deste computador.
+                url_ws(self.base, f"/ws/agent?d={self.device_id}"),
                 open_timeout=20,
                 ping_interval=None,
                 max_size=None,
@@ -468,7 +470,7 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
                     comp = Computador(args.url, contas[i]["device_id"], contas[i]["segredo"],
                                       parar, args.reconectar, args.sem_sorteio)
                 else:
-                    comp = Computador(args.url, f"{prefixo}-{i:05d}", None, parar,
+                    comp = Computador(args.url, f"{i % 16:x}-{prefixo}-{i:05d}", None, parar,
                                       args.reconectar, args.sem_sorteio)
                 computadores.append(asyncio.create_task(comp.rodar()))
                 todos_pc.append(comp)

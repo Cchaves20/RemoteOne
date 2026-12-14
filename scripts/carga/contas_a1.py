@@ -18,8 +18,8 @@ Para medir o login, `criar-login 200` grava `carga-login-*` com o bcrypt de
 verdade (ver `login.py`).
 
 `criar` é idempotente: rodar de novo não duplica nada. `apagar` tira as contas
-`carga-*@carga.example.com` (as de login também), os computadores `carga-pc-*` e os códigos de
-pareamento que os computadores sem conta (`carga-vps-*`) deixaram.
+`carga-*@carga.example.com` (as de login também), os computadores `?-carga-pc-*` e os códigos de
+pareamento que os computadores sem conta (`?-carga-vps-*`) deixaram.
 
 ## Por que o login delas é barato
 
@@ -53,7 +53,11 @@ def conta(semente: str, i: int) -> dict:
     return {
         "email": f"carga-{i:05d}@{DOMINIO}",
         "senha": senha_de(semente),
-        "device_id": f"carga-pc-{i:05d}",
+        # Começa por um hexadecimal que gira com `i`, como o UUID do agente:
+        # a API em vários processos reparte os computadores por esse primeiro
+        # caractere (`backend/app/fatias.py`), e "carga-..." cairia tudo no
+        # mesmo processo.
+        "device_id": f"{i % 16:x}-carga-pc-{i:05d}",
         "segredo": segredo,
     }
 
@@ -156,9 +160,17 @@ def apagar() -> None:
         for u in usuarios:
             db.delete(u)
         db.flush()
-        sobras = db.execute(delete(Device).where(Device.device_id.like("carga-pc-%"))).rowcount
+        # Os dois formatos: `carga-pc-*` (antes de 12/2026) e `?-carga-pc-*`.
+        sobras = db.execute(
+            delete(Device).where(
+                Device.device_id.like("carga-pc-%") | Device.device_id.like("_-carga-pc-%")
+            )
+        ).rowcount
         codigos = db.execute(
-            delete(PairingRequest).where(PairingRequest.device_id.like("carga-%"))
+            delete(PairingRequest).where(
+                PairingRequest.device_id.like("carga-%")
+                | PairingRequest.device_id.like("_-carga-%")
+            )
         ).rowcount
         db.commit()
     print(f"apagadas {len(usuarios)} contas, {sobras} computadores soltos, "
