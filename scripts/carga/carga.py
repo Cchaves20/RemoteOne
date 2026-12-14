@@ -119,12 +119,13 @@ class Computador:
     """Um agente falso. Pareado quando recebe `segredo`."""
 
     def __init__(self, base: str, device_id: str, segredo: str | None, parar: asyncio.Event,
-                 reconectar: bool = False):
+                 reconectar: bool = False, sem_sorteio: bool = False):
         self.base = base
         self.device_id = device_id
         self.segredo = segredo
         self.parar = parar
         self.reconectar = reconectar
+        self.sem_sorteio = sem_sorteio
         self.pronto = asyncio.Event()
         # De pé agora: entrou, recebeu o welcome e a conexão não caiu. É a
         # conta que diz se o degrau tem mesmo os computadores que pediu.
@@ -135,9 +136,10 @@ class Computador:
         if not self.reconectar:
             await self._uma_vez()
             return
-        # Como o agente de verdade (`proxima_espera` em agent/src/client.rs):
-        # depois de uma queda, 1 s; a cada falha, o dobro, até 30 s. Sem
-        # sorteio: é o comportamento de hoje que se quer medir.
+        # Como o agente de verdade (`proxima_espera` e `com_sorteio` em
+        # agent/src/client.rs): depois de uma queda, 1 s; a cada falha, o
+        # dobro, até 30 s; e dorme um ponto sorteado entre a metade e o total.
+        # `--sem-sorteio` volta ao agente antigo, que tentava todos juntos.
         espera = 1.0
         caiu_em = None
         while not self.parar.is_set():
@@ -151,7 +153,7 @@ class Computador:
                 caiu_em = time.perf_counter()
             else:
                 espera = min(espera * 2, 30.0)
-            await asyncio.sleep(espera)
+            await asyncio.sleep(espera if self.sem_sorteio else espera * random.uniform(0.5, 1.0))
 
     async def _uma_vez(self, caiu_em: float | None = None) -> bool:
         """Uma conexão, do hello até cair. Devolve se chegou a entrar."""
@@ -464,10 +466,10 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
                 feitos_pc.add(i)
                 if contas:
                     comp = Computador(args.url, contas[i]["device_id"], contas[i]["segredo"],
-                                      parar, args.reconectar)
+                                      parar, args.reconectar, args.sem_sorteio)
                 else:
                     comp = Computador(args.url, f"{prefixo}-{i:05d}", None, parar,
-                                      args.reconectar)
+                                      args.reconectar, args.sem_sorteio)
                 computadores.append(asyncio.create_task(comp.rodar()))
                 todos_pc.append(comp)
                 novos.append(comp)
@@ -711,6 +713,8 @@ if __name__ == "__main__":
                    help="celulares fazem login com senha (senão usam o acesso já aberto)")
     p.add_argument("--reconectar", action="store_true",
                    help="computadores voltam quando a conexão cai, como o agente")
+    p.add_argument("--sem-sorteio", action="store_true",
+                   help="com --reconectar, voltam todos juntos, como o agente antes de 12/2026")
     p.add_argument("--serie", action="store_true",
                    help="imprime os computadores ligados a cada 5 s (hora UTC)")
     p.add_argument("--processos", type=int, default=1,

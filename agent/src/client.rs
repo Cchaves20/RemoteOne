@@ -132,6 +132,24 @@ pub fn proxima_espera(atual: Duration, conectou: bool) -> Duration {
     (atual * 2).min(RECONEXAO_MAXIMA)
 }
 
+/// A espera que se dorme de fato: um ponto sorteado entre a metade e o total
+/// de `espera`.
+///
+/// Sem o sorteio, todos os computadores que caem juntos - o servidor
+/// reiniciou, a rede de um escritório voltou - tentam de novo no mesmo
+/// instante, e de novo, e de novo: em +1, +3, +7 s. Cada onda chega inteira à
+/// porta do servidor, que recusa boa parte e manda todo mundo para a próxima
+/// onda, igualmente cheia. Foi o que o teste de carga de 13/12 mostrou: com
+/// 20.000 chegando juntos, só ~13.000 entraram em 3 minutos. Com o sorteio,
+/// cada tentativa se desloca um pouco e as ondas se desfazem em poucas voltas.
+///
+/// Entre a metade e o total, e não entre zero e o total: zero seria uma nova
+/// tentativa colada na que acabou de falhar.
+pub fn com_sorteio(espera: Duration) -> Duration {
+    let metade = espera / 2;
+    metade + metade.mul_f64(rand::random::<f64>())
+}
+
 /// Quanto tempo sem **nenhuma** resposta do servidor antes de desistir da
 /// conexão e reconectar.
 ///
@@ -2577,6 +2595,20 @@ mod tests {
         // seria "às vezes ele demora meio minuto para voltar", que é a queixa
         // que ninguém consegue reproduzir.
         assert_eq!(proxima_espera(RECONEXAO_MAXIMA, true), RECONEXAO_MINIMA);
+    }
+
+    #[test]
+    fn o_sorteio_fica_entre_a_metade_e_o_total() {
+        let espera = Duration::from_secs(8);
+        let sorteadas: Vec<Duration> = (0..200).map(|_| com_sorteio(espera)).collect();
+        assert!(sorteadas
+            .iter()
+            .all(|s| *s >= Duration::from_secs(4) && *s <= espera));
+        // E sorteia de verdade: se todos dormissem o mesmo tanto, as ondas de
+        // reconexão continuariam juntas.
+        let menor = sorteadas.iter().min().unwrap();
+        let maior = sorteadas.iter().max().unwrap();
+        assert!(*maior - *menor > Duration::from_secs(2));
     }
 
     #[test]

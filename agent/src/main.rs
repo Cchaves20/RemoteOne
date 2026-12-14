@@ -57,8 +57,8 @@ fn anexar_ao_terminal() {}
 
 const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const HEARTBEAT_SECS: u64 = 10;
-// A regra da espera entre tentativas mora em `client::proxima_espera`, com a
-// explicação e os testes. Aqui só se aplica.
+// A regra da espera entre tentativas mora em `client::proxima_espera` e
+// `client::com_sorteio`, com a explicação e os testes. Aqui só se aplica.
 
 /// O que a linha de comando pediu.
 ///
@@ -253,10 +253,11 @@ async fn laco_de_conexao(
         }
 
         espera = client::proxima_espera(espera, conectou);
+        let dorme = client::com_sorteio(espera);
         // No diário e não em `println!`: com o agente oculto, é esta linha que
         // conta quantas tentativas houve antes de a conexão pegar.
-        deskside_agent::diario(&format!("reconectando em {}s", espera.as_secs()));
-        tokio::time::sleep(espera).await;
+        deskside_agent::diario(&format!("reconectando em {:.1}s", dorme.as_secs_f64()));
+        tokio::time::sleep(dorme).await;
     }
 }
 
