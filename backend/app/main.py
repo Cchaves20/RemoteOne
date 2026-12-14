@@ -15,7 +15,7 @@ from app import controle, entrega, fatias, faxina, lojas, pairing, vinculos
 from app.agents import registry
 from app.auth import get_current_user
 from app.auth import router as auth_router
-from app.automations import enviar_agenda
+from app.automations import montar_agenda
 from app.automations import router as automations_router
 from app.compras import router as compras_router
 from app.config import settings
@@ -275,13 +275,21 @@ async def _mandar_agenda(device_id: str) -> None:
     próxima reconexão tenta de novo.
     """
     try:
-        with SessionLocal() as db:
-            device = pairing.get_device(db, device_id)
-            if device is None:
-                return
-            await enviar_agenda(db, device.user_id, device_id)
+        # A leitura numa thread (ver `viewer_ws`): esta roda na entrada de
+        # **todo** computador, e numa chegada em massa são milhares.
+        agenda = await asyncio.to_thread(_agenda_do_banco, device_id)
+        if agenda is not None:
+            await fatias.enviar_ao_agente(device_id, {"type": "set_schedule", "items": agenda})
     except Exception:
         logger.exception("falha ao enviar a agenda para %s", device_id)
+
+
+def _agenda_do_banco(device_id: str) -> list[dict] | None:
+    with SessionLocal() as db:
+        device = pairing.get_device(db, device_id)
+        if device is None:
+            return None
+        return montar_agenda(db, device.user_id, device_id)
 
 
 def _paired_email(device_id: str) -> str | None:
@@ -840,7 +848,7 @@ async def agent_ws(websocket: WebSocket) -> None:
                 #    usuário poder reparear sem reiniciar o agente.
                 now_paired = await _pareado(device_id)
                 if now_paired and not paired_notified:
-                    email = _paired_email(device_id)
+                    email = await asyncio.to_thread(_paired_email, device_id)
                     # O segredo vai junto do aviso de pareamento: é o instante
                     # em que ele nasce (`pairing.claim` o sorteia), e é a única
                     # vez que o servidor pode entregá-lo. Guardar para depois
@@ -848,7 +856,8 @@ async def agent_ws(websocket: WebSocket) -> None:
                     # que é exatamente a janela de adoção por quem chegar antes.
                     await websocket.send_json(
                         Paired(
-                            user_email=email, secret=_segredo_do_aparelho(device_id)
+                            user_email=email,
+                            secret=await asyncio.to_thread(_segredo_do_aparelho, device_id),
                         ).model_dump()
                     )
                     # O servidor acabou de entregar o segredo por este socket:
@@ -1112,12 +1121,19 @@ async def viewer_ws(websocket: WebSocket, device_id: str) -> None:
         if not isinstance(auth, dict):
             await websocket.close(code=4401)
             return
-        credencial = _authenticate_viewer(auth.get("token", ""), device_id)
+        # As duas consultas ao banco numa thread, e não no laço principal: no
+        # Postgres, com as conexões ocupadas por logins, uma consulta no laço
+        # esperava até 30 s por uma conexão e o processo inteiro parava junto -
+        # as batidas dos computadores ligados também. No teste de carga de
+        # 14/12, ~17% dos computadores caíram assim com 8.000 telas abrindo.
+        credencial = await asyncio.to_thread(
+            _authenticate_viewer, auth.get("token", ""), device_id
+        )
         if credencial is None:
             await websocket.close(code=4401)  # não autorizado
             return
 
-        controle.identificar(viewer, credencial)
+        await asyncio.to_thread(controle.identificar, viewer, credencial)
         count = viewers.add(device_id, viewer)
         registered = True
         # A barra do computador aparece agora, e não quando o vídeo começar:

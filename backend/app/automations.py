@@ -83,6 +83,12 @@ async def enviar_agenda(db: Session, user_id: int, device_id: str) -> None:
     Agenda vazia é resposta válida e importante - é como se apaga o que foi
     desagendado.
     """
+    agenda = montar_agenda(db, user_id, device_id)
+    await fatias.enviar_ao_agente(device_id, {"type": "set_schedule", "items": agenda})
+
+
+def montar_agenda(db: Session, user_id: int, device_id: str) -> list[dict]:
+    """A agenda deste computador, como o agente a recebe. Só lê o banco."""
     linhas = db.scalars(
         select(Automation).where(
             Automation.user_id == user_id,
@@ -90,7 +96,7 @@ async def enviar_agenda(db: Session, user_id: int, device_id: str) -> None:
             Automation.schedule_time != "",
         )
     ).all()
-    agenda = [
+    return [
         {
             "id": row.automation_id,
             "name": row.name,
@@ -100,7 +106,6 @@ async def enviar_agenda(db: Session, user_id: int, device_id: str) -> None:
         }
         for row in linhas
     ]
-    await fatias.enviar_ao_agente(device_id, {"type": "set_schedule", "items": agenda})
 
 
 async def _reenviar_agendas(db: Session, user: User, *device_ids: str) -> None:

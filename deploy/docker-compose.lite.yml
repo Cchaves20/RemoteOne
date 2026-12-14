@@ -268,6 +268,12 @@ services:
   #
   # `max_connections` 200: cada processo da API guarda até 40 conexões (ver
   # `app/db.py`), 120 no total, e sobra para o backup e a manutenção.
+  #
+  # `synchronous_commit=off`: o commit não espera o disco confirmar a escrita.
+  # É a mesma troca que o SQLite fazia aqui (`synchronous=NORMAL` em WAL, ver
+  # `app/db.py`): uma queda de **energia** pode perder os últimos instantes de
+  # gravação, mas o banco nunca corrompe, e queda do processo não perde nada.
+  # Sem isto, cada login e cada pareamento esperavam o disco de rede da Oracle.
   db:
     image: postgres:16-alpine
     profiles: ["postgres"]
@@ -277,7 +283,7 @@ services:
       POSTGRES_USER: deskside
       POSTGRES_DB: deskside
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB", "-c", "synchronous_commit=off"]
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

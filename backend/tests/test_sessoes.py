@@ -15,7 +15,7 @@ tela, que é o que de fato dá teclado, mouse e imagem do computador.
 
 import time
 
-from conftest import SENHA, criar_conta
+from conftest import SENHA, criar_conta, esperar_ate
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -230,6 +230,9 @@ def test_o_websocket_da_tela_recusa_o_token_cancelado():
         with client.websocket_connect("/ws/viewer/dev-sessao-1") as ws:
             ws.send_json({"token": dono["access_token"]})
             ws.send_json({"type": "webrtc_offer", "sdp": "v=0"})
+            esperar_ate(
+                lambda: [m for m in agente.enviados if m.get("type") == "webrtc_offer"]
+            )
             ws.close()
         assert [m for m in agente.enviados if m.get("type") == "webrtc_offer"], (
             f"o canal devia estar aberto antes da troca; recebido: {agente.enviados}"

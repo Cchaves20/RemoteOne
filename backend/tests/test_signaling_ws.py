@@ -8,7 +8,7 @@ Sem threads de propósito: o agente é um dublê registrado no `ConnectionManage
 então o `TestClient` só precisa cuidar do lado do espectador.
 """
 
-from conftest import criar_conta
+from conftest import criar_conta, esperar_ate
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -67,6 +67,7 @@ def test_oferta_do_app_chega_ao_agente_com_session_id():
             # anterior: o backend responde a mensagens desconhecidas com nada,
             # então usamos o próprio fechamento como barreira.
             ws.send_json({"type": "webrtc_ice", "candidate": "candidate:1 host"})
+            esperar_ate(lambda: agent.of_type("webrtc_ice"))
             ws.close()
 
         offers = agent.of_type("webrtc_offer")
@@ -92,7 +93,9 @@ def test_saida_do_app_avisa_o_agente_para_fechar_a_sessao():
         with client.websocket_connect("/ws/viewer/dev-sig-2") as ws:
             ws.send_json({"token": token})
             ws.send_json({"type": "webrtc_offer", "sdp": "v=0"})
+            esperar_ate(lambda: agent.of_type("webrtc_offer"))
             ws.close()
+        esperar_ate(lambda: agent.of_type("webrtc_close"))
 
         closes = agent.of_type("webrtc_close")
         assert closes, f"nenhum webrtc_close; recebido: {agent.sent}"
@@ -114,6 +117,7 @@ def test_resposta_do_agente_volta_ao_app():
             ws.send_json({"type": "webrtc_offer", "sdp": "v=0"})
             # Descobre a sessão pelo que o agente recebeu e simula a resposta
             # dele, empurrando pela fila do viewer (é o que o agent_ws faz).
+            esperar_ate(lambda: agent.of_type("webrtc_offer"))
             offers = agent.of_type("webrtc_offer")
             assert offers, f"a oferta não chegou; recebido: {agent.sent}"
             session_id = offers[0]["session_id"]
