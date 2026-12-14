@@ -7,5 +7,5 @@
   "celulares": "500,1000,1500",
   "segundos": 120,
   "teto_ms": 1000,
-  "pedido": "Décima terceira rodada, parte 8 (2026-12-14): o canal direto de novo, com as conexões do Postgres anotadas a cada 5 s no A1 (scripts/carga/banco.sh), para achar quem segura as conexões quando o estoque acaba."
+  "pedido": "Décima terceira rodada, parte 9 (2026-12-14): Postgres depois da correção do impasse entre threads e conexões (expire_on_commit=False, get_db assíncrona). celulares pelo canal direto no Postgres. No SQLite (rodada 12, parte 4), a entrada de 12.000 travava: login p95 ~18 s e ~45% das telas novas sem abrir."
 }
