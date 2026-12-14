@@ -4,6 +4,7 @@ import hmac
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 import jwt
@@ -337,7 +338,7 @@ def _pairing_intro(hello: Hello, email: str | None) -> dict:
     if email is not None:
         return Paired(user_email=email).model_dump()
     with SessionLocal() as db:
-        code = pairing.create_pairing_request(
+        code, resta = pairing.pedido_de_pareamento(
             db,
             hello.device_id,
             hello.hostname,
@@ -345,11 +346,35 @@ def _pairing_intro(hello: Hello, email: str | None) -> dict:
             settings.pairing_ttl_seconds,
             maquina=hello.maquina,
         )
-    return PairCode(code=code, expires_in_seconds=settings.pairing_ttl_seconds).model_dump()
+    return PairCode(code=code, expires_in_seconds=resta).model_dump()
 
 
 class SegredoRecusado(Exception):
     """O agente não provou ser este computador."""
+
+
+#: Quantos agentes podem estar entrando ao mesmo tempo neste processo (entre
+#: o `hello` e o `welcome`). Quem passa disso é recusado na hora
+#: (`CODIGO_OCUPADO`), sem tocar no banco, e tenta de novo com a espera
+#: sorteada do agente.
+#:
+#: Sem o teto, no teste de carga de 14/12 (20.000 computadores chegando juntos
+#: na API em três processos), cada processo aceitava milhares de entradas que
+#: ficavam esperando o banco, enquanto o computador do outro lado desistia em
+#: 20 s e tentava de novo: a memória foi a 2,9 GB por processo com ~1.000
+#: computadores de fato ligados, um processo morreu no teto, e os que já
+#: estavam ligados pararam de receber resposta. Recusar cedo custa uma conexão
+#: curta; aceitar o que não se consegue atender custa o servidor inteiro.
+ENTRADAS_SIMULTANEAS = 500
+_entrando = 0
+
+#: As consultas da entrada rodam aqui, e não no estoque de threads padrão do
+#: `asyncio.to_thread`. No mesmo estoque, uma fila de entradas esperando o
+#: banco segurava também a batida de quem já estava ligado (ela consulta o
+#: banco quando a memória de `vinculos` vence) - e no teste de 14/12 as
+#: batidas chegaram a 200 s de atraso. Separadas, a entrada em massa só
+#: atrasa a entrada.
+_estoque_da_entrada = ThreadPoolExecutor(max_workers=4, thread_name_prefix="entrada")
 
 
 def _entrada_do_agente(hello: Hello) -> tuple[str | None, bool, bool, dict]:
@@ -527,19 +552,30 @@ async def agent_ws(websocket: WebSocket) -> None:
         os_name = message.os
         maquina = message.maquina
 
+        # Cheio: recusa antes de qualquer trabalho (ver `ENTRADAS_SIMULTANEAS`).
+        global _entrando
+        if _entrando >= ENTRADAS_SIMULTANEAS:
+            await websocket.close(code=CODIGO_OCUPADO)
+            return
+
         # **Antes** de registrar. Registrar sobrepõe a conexão anterior daquele
         # device_id, então fazer isso antes de conferir o segredo entregaria a
         # arma pela culatra: bastaria um hello inválido para derrubar o agente
         # de verdade, mesmo sendo recusado logo em seguida.
+        _entrando += 1
         try:
-            segredo_emitido, autenticado, pareado, intro = await asyncio.to_thread(
-                _entrada_do_agente, message
+            segredo_emitido, autenticado, pareado, intro = (
+                await asyncio.get_running_loop().run_in_executor(
+                    _estoque_da_entrada, _entrada_do_agente, message
+                )
             )
         except SegredoRecusado as recusa:
             logger.warning("agente recusado (%s): %s", recusa, device_id)
             await websocket.send_json(Error(message=str(recusa)).model_dump())
             await websocket.close(code=4401)
             return
+        finally:
+            _entrando -= 1
 
         info = registry.register(message)
         manager.register(device_id, websocket)
@@ -999,6 +1035,9 @@ SILENCIO_DO_AGENTE = 35
 #: `app.fatias`). Da faixa 4000-4999, que o protocolo WebSocket deixa para as
 #: aplicações.
 CODIGO_OUTRO_PROCESSO = 4409
+#: O fechamento de quem chegou com o processo cheio de entradas (ver
+#: `ENTRADAS_SIMULTANEAS`). O agente tenta de novo, como em qualquer queda.
+CODIGO_OCUPADO = 4429
 
 #: Quanto o `/ws/viewer` espera pela primeira mensagem (o token).
 #:
