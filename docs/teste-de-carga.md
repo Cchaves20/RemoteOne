@@ -376,6 +376,32 @@ Números no servidor (soma das máquinas). "Ligados" é quem terminou a entrada.
 - O reinício da API no meio da rodada de 8.000 não foi feito; a entrada dos
   8.000 juntos, do zero, mostra o mesmo efeito do lado do servidor.
 
+### Com a API em três processos (14/12)
+
+Mesmos testes, depois de `app/fatias.py`, do teto de entradas
+(`ENTRADAS_SIMULTANEAS`), da fila própria da entrada e do código de pareamento
+reaproveitado. Números no servidor (soma das 8 máquinas).
+
+| Ponto | Um processo (13/12) | Três processos (14/12) |
+|---|---|---|
+| Computadores **pareados** chegando juntos | — | 8.000: todos, entrada p95 ~13 s, batida p95 ~116 ms. 20.000: todos em 3 min, batida p95 ~260 ms, p99 ~1,2 s, 0 erro |
+| Celulares, perguntas pelo servidor (app antigo) | 1.600+1.520 ok; 2.000+2.000 p95 ~6 s | 2.000+2.000 p95 ~0,4 s; 3.000+3.000 p95 0,6–0,8 s; 4.000+4.000 ~4,5 s |
+| Celulares, perguntas pelo canal direto (app atual) | — | ~9.000 pares de tela aberta com batida p95 120–150 ms. O limite foi a **entrada**: com ~240 celulares por segundo entrando, login p95 ~18 s e ~45% das telas novas sem abrir em 20 s |
+| Login com senha | 8/s ok; 16/s p95 1 s na maioria | 8/s ok (0,4 s); 16/s p95 ~5 s (**pior**) |
+
+- **A primeira tentativa travou o servidor** (20.000 computadores sem conta,
+  antes do teto de entradas): ~900 ligados, 2,9 GB por processo, um processo
+  morto no teto de memória, batidas de 200 s. Cada entrada gravava no SQLite,
+  os três processos disputavam a escrita ("database is locked"), e cada um
+  aceitava milhares de entradas que ficavam esperando. É o que
+  `ENTRADAS_SIMULTANEAS` e a fila própria da entrada evitam.
+- **O que sobra é a escrita no SQLite.** Login (cria uma sessão), cadastro e
+  pareamento gravam, e três processos gravando no mesmo arquivo esperam uns
+  pelos outros. Por isso o login piorou a 16/s e a entrada dos celulares é o
+  limite. O passo seguinte, se um dia precisar, é Postgres.
+- O processador da A1 (4 núcleos) é dividido entre os três processos e o
+  Caddy (TLS), que passou de 190% na chegada em massa.
+
 ## O que mudaria a capacidade, se um dia precisar
 
 - **Parte B (feita, falta publicar):** primeiro plano, programas abertos e
