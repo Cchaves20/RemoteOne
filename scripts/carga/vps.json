@@ -1,9 +1,11 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "login",
+  "modo": "celulares",
+  "canal_direto": true,
   "maquinas": 8,
-  "degraus": "0.5,1,2,4",
-  "segundos": 30,
-  "teto_ms": 5000,
-  "pedido": "Décima terceira rodada, parte 7 (2026-12-14): Postgres com a tela e a agenda fora do laço principal e synchronous_commit=off. login no Postgres com a conexão devolvida durante o bcrypt. Na parte 1, 32/s dava 5-12% de erro 500."
+  "degraus": "500,1000,1500",
+  "celulares": "500,1000,1500",
+  "segundos": 120,
+  "teto_ms": 1000,
+  "pedido": "Décima terceira rodada, parte 8 (2026-12-14): o canal direto de novo, com as conexões do Postgres anotadas a cada 5 s no A1 (scripts/carga/banco.sh), para achar quem segura as conexões quando o estoque acaba."
 }
