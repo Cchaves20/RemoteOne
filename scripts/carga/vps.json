@@ -5,5 +5,5 @@
   "degraus": "0.5,1,2,4",
   "segundos": 30,
   "teto_ms": 5000,
-  "pedido": "Décima segunda rodada, parte 5 (2026-12-14): login com bcrypt real, API em 3 processos. 4/8/16/32 por segundo. Com um processo: 8/s folgado, 16/s no limite, 32/s p95 22 s. Na parte 4, ~9.000 pares de tela aberta pelo canal direto com batida p95 ~120-150 ms; o limite foi a entrada dos celulares (login e tela abrindo)."
+  "pedido": "Décima terceira rodada (2026-12-14): a A1 no Postgres. Login com bcrypt real, 4/8/16/32 por segundo. No SQLite com 3 processos (rodada 12, parte 5): 8/s ok, 16/s p95 ~5 s."
 }
