@@ -113,7 +113,7 @@ def montar(db: Session, user: User) -> WidgetOut:
 @router.get("/widget", response_model=WidgetOut)
 def ler_widget(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> WidgetOut:
     return montar(db, current_user)
 
@@ -122,7 +122,7 @@ def ler_widget(
 def salvar_widget(
     body: WidgetIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> WidgetOut:
     """Guarda a escolha. Tudo o que ela cita precisa ser desta conta."""
     meus = {d.device_id for d in _computadores(db, current_user)}

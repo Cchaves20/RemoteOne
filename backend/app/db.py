@@ -5,8 +5,11 @@ SQLite. A criação de tabelas é feita por `init_db()` na inicialização do ap
 quando o esquema evoluir, migramos para Alembic.
 """
 
-from collections.abc import Iterator
+import asyncio
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 
+import anyio
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import NullPool
@@ -57,7 +60,18 @@ def _com_o_driver(url: str) -> str:
 engine = create_engine(
     _com_o_driver(settings.database_url), connect_args=_connect_args, future=True, **_estoque
 )
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+#: `expire_on_commit=False`: depois do `commit`, os objetos continuam com o que
+#: já tinham, em vez de voltarem ao banco no próximo acesso. Com a expiração,
+#: o login gravava a sessão nova e, ao montar os tokens, lia `sessao.id` de
+#: novo - e essa leitura pegava outra conexão do estoque, que ficava presa até
+#: a resposta sair. A resposta é validada numa das 40 threads da API; com as
+#: 40 esperando conexão, nenhuma resposta saía, nenhuma conexão voltava, e o
+#: processo parava até o prazo do estoque vencer (teste de carga de 14/12,
+#: reproduzido com 120 logins juntos). O que o próprio pedido acabou de gravar
+#: é o que está no banco; não há o que reler.
+SessionLocal = sessionmaker(
+    bind=engine, autoflush=False, autocommit=False, expire_on_commit=False
+)
 
 
 if settings.database_url.startswith("sqlite"):
@@ -91,13 +105,41 @@ class Base(DeclarativeBase):
     pass
 
 
-def get_db() -> Iterator[Session]:
-    """Dependência do FastAPI: fornece uma sessão e a fecha ao final."""
+#: Quem fecha as sessões (e devolve as conexões ao estoque). Só para isto:
+#: fechar nunca espera conexão, então estas threads nunca ficam presas.
+_fechador = ThreadPoolExecutor(max_workers=2, thread_name_prefix="fechar-sessao")
+
+
+async def get_db() -> AsyncIterator[Session]:
+    """Dependência do FastAPI: fornece uma sessão e a fecha ao final.
+
+    ## A trava de 14/12
+
+    No Postgres o estoque de conexões tem limite (40 por processo), e as rotas
+    síncronas rodam em 40 threads. Com muitos logins juntos, as 40 threads
+    ficavam **esperando uma conexão**, e as 40 conexões ficavam com pedidos já
+    terminados **esperando uma thread** (para validar a resposta, rodar as
+    tarefas de fundo e fechar a sessão): ninguém andava até o prazo de 30 s do
+    estoque vencer. Foi a parada geral de ~37 s no teste de carga, reproduzida
+    aqui com 120 logins juntos.
+
+    O que prendia a conexão até o fim era o login reler a sessão que acabara
+    de gravar; o `expire_on_commit=False` (em `SessionLocal`) acaba com isso.
+    O resto desta função tira mais dependências daquelas 40 threads:
+
+    - **Assíncrona**, e o fechamento roda em `_fechador`, não numa das 40.
+    - **`scope="function"`** em toda rota (`tests/test_db.py` confere): a
+      sessão fecha quando a resposta fica pronta, e não depois das tarefas de
+      fundo (o e-mail de "novo acesso" do login, por exemplo).
+    - **Protegido do cancelamento**, para o fechamento não ser pulado se o
+      pedido for cancelado no meio.
+    """
     db = SessionLocal()
     try:
         yield db
     finally:
-        db.close()
+        with anyio.CancelScope(shield=True):
+            await asyncio.get_running_loop().run_in_executor(_fechador, db.close)
 
 
 def liberar(db: Session) -> None:

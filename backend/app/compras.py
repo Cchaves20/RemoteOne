@@ -185,7 +185,7 @@ def _sincronizar_plano(user: User, compra: regras.Compra) -> None:
 def validar(
     corpo: ValidarIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AssinaturaOut:
     """O aplicativo acabou de comprar; o servidor confere com a loja.
 
@@ -220,7 +220,7 @@ def validar(
 @router.get("/api/v1/assinatura", response_model=AssinaturaOut)
 def minha_assinatura(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AssinaturaOut:
     """O estado que o aplicativo mostra na tela de plano."""
     atual = (
@@ -233,7 +233,9 @@ def minha_assinatura(
 
 
 @router.post("/webhooks/{loja}", status_code=status.HTTP_204_NO_CONTENT)
-async def webhook(loja: regras.Loja, request: Request, db: Session = Depends(get_db)) -> None:
+async def webhook(
+    loja: regras.Loja, request: Request, db: Session = Depends(get_db, scope="function")
+) -> None:
     """A loja avisando que algo mudou: renovou, cancelou, falhou, reembolsou.
 
     ## Três decisões que este punhado de linhas embute

@@ -193,7 +193,7 @@ def _owned(db: Session, automation_id: str, user: User) -> Automation:
 )
 def list_automations(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationsOut:
     """As automações desta conta, na ordem em que foram criadas."""
     rows = db.scalars(
@@ -224,7 +224,7 @@ def _exigir_plano_para_agendar(body, current_user: User) -> None:
 async def create_automation(
     body: AutomationIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationOut:
     """Cria uma automação. O identificador é gerado aqui e nunca muda."""
     _check_device(body, db, current_user)
@@ -279,7 +279,7 @@ async def update_automation(
     automation_id: str,
     body: AutomationIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationOut:
     """Substitui o conteúdo de uma automação. O identificador continua o mesmo."""
     row = _owned(db, automation_id, current_user)
@@ -308,7 +308,7 @@ async def update_automation(
 async def delete_automation(
     automation_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Apaga uma automação."""
     row = _owned(db, automation_id, current_user)
@@ -328,7 +328,7 @@ async def run_automation(
     automation_id: str,
     device_id: str = "",
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationRunOut:
     """Executa a automação num computador e conta o que aconteceu em cada passo.
 

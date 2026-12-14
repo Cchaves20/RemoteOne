@@ -238,7 +238,7 @@ def api_root() -> dict[str, str]:
 @app.get("/api/v1/agents")
 def list_agents(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     """Os computadores **desta conta** que estão conectados agora.
 

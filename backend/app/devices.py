@@ -164,7 +164,7 @@ def claim_device(
     body: ClaimRequest,
     tarefas: BackgroundTasks,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> DeviceOut:
     """Vincula à conta o computador identificado pelo código de pareamento."""
     # O limite conta **antes** de criar, e é o servidor quem conta: o app pode
@@ -197,7 +197,7 @@ def claim_device(
 @router.get("/devices", response_model=list[DeviceOut])
 def list_devices(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[DeviceOut]:
     """Lista os computadores pareados na conta, com o estado online de cada um."""
     aparelhos = pairing.list_devices(db, current_user)
@@ -210,7 +210,7 @@ def rename_device(
     device_id: str,
     body: RenameDeviceRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> DeviceOut:
     """Renomeia (apelido) um computador da conta."""
     device = pairing.rename_device(db, device_id, current_user, body.name.strip())
@@ -225,7 +225,7 @@ def rename_device(
 def remove_device(
     device_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Desvincula um computador da conta."""
     if not pairing.remove_device(db, device_id, current_user):
@@ -486,7 +486,7 @@ async def audio_stream(
     device_id: str,
     body: AudioRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Liga ou desliga o som do computador no telefone.
 
@@ -617,7 +617,7 @@ async def set_presentation(
     device_id: str,
     body: PresentationRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Liga/desliga o modo, e/ou a deteccao automatica.
 
@@ -660,7 +660,7 @@ async def list_files(
     path: str = Query("", max_length=4096),
     offset: int = Query(0, ge=0, le=10_000_000),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> ListingOut:
     """Lista uma pasta do computador. Caminho vazio = a pasta do usuário.
 
@@ -702,7 +702,7 @@ async def download_file(
     device_id: str,
     path: str = Query(..., min_length=1, max_length=4096),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> StreamingResponse:
     """Traz um arquivo do computador para o celular.
 
@@ -760,7 +760,7 @@ async def upload_file(
     request: Request,
     name: str = Query(..., min_length=1, max_length=255),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     """Envia um arquivo do celular para o computador.
 
@@ -929,7 +929,7 @@ async def set_monitor(
     device_id: str,
     body: MonitorIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Escolhe qual tela capturar. `monitor` nulo volta ao principal.
 
@@ -1076,7 +1076,7 @@ async def stop_screen(
 def get_screen(
     device_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Retorna o último frame (JPEG) da tela do computador."""
     _owned_device_or_404(db, device_id, current_user)

@@ -64,7 +64,7 @@ def _linha(obj) -> dict:
 @router.get("/me/export")
 def exportar(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     """Tudo o que está guardado sobre esta conta, menos as credenciais."""
     conta = _linha(current_user)
