@@ -1,10 +1,10 @@
 {
   "url": "https://deskside.com.br",
   "modo": "celulares",
+  "reconectar": true,
   "maquinas": 8,
-  "degraus": "200,250,375,500",
-  "celulares": "190,250,375,500",
-  "segundos": 120,
+  "degraus": "1000,2500",
+  "segundos": 180,
   "teto_ms": 1000,
-  "pedido": "Décima terceira rodada, parte 4 (2026-12-14): celulares pelo servidor (app antigo) no Postgres. No SQLite: 3.000+3.000 p95 0,6-0,8 s; 4.000+4.000 ~4,5 s."
+  "pedido": "Décima terceira rodada, parte 5 (2026-12-14): computadores pareados chegando juntos no Postgres, 8.000 e 20.000. No SQLite: todos entraram, batida p95 ~260 ms a 20.000."
 }
