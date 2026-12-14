@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.connections import manager
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.main import _authenticate_viewer, app
 from app.models import Device, User
 
@@ -272,7 +272,9 @@ def test_token_da_conta_excluida_nao_abre_a_conta_que_herdou_o_id():
     novo = criar_conta(client, email="outrodono@example.com")
     with SessionLocal() as db:
         ids = list(db.scalars(select(User.id)).all())
-    assert ids == [1], "o teste só prova algo se o id tiver mesmo sido reaproveitado"
+    # Só o SQLite reaproveita ids; no Postgres o resto do teste continua valendo.
+    if engine.dialect.name == "sqlite":
+        assert ids == [1], "o teste só prova algo se o id tiver mesmo sido reaproveitado"
 
     assert _me(antigo["access_token"]) == 401
     assert _refresh(antigo["refresh_token"]) == 401

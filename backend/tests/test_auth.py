@@ -9,7 +9,7 @@ from conftest import SENHA, criar_conta
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.main import app
 from app.models import Device, User
 
@@ -289,7 +289,10 @@ def test_conta_nova_nao_herda_nada_da_conta_excluida():
     cabecalhos = {"Authorization": f"Bearer {novos['access_token']}"}
     with SessionLocal() as db:
         novo = db.scalar(select(User.id).where(User.email == "outro@example.com"))
-    assert novo == antigo, "o teste só prova o que quer provar se o id for reusado"
+    # O Postgres não reaproveita ids: lá o caso não acontece, mas o resto do
+    # teste continua valendo (a conta nova não vê nada).
+    if engine.dialect.name == "sqlite":
+        assert novo == antigo, "o teste só prova o que quer provar se o id for reusado"
 
     assert client.get("/api/v1/devices", headers=cabecalhos).json() == []
     perfis = client.get("/api/v1/profiles", headers=cabecalhos).json()

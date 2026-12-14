@@ -28,15 +28,34 @@ _connect_args = (
 #: celulares (ver `docs/teste-de-carga.md`).
 #:
 #: No SQLite, sem estoque: abrir o arquivo é barato e não há limite de
-#: conexões a respeitar. No PostgreSQL, 10 + 40, abaixo do limite padrão dele
-#: (100).
+#: conexões a respeitar. No PostgreSQL, 10 + 30 **por processo**: com a API em
+#: três processos (`app.fatias`), 120 no total, abaixo das 200 que o serviço
+#: `db` do compose aceita (`max_connections`), com folga para o backup e os
+#: comandos de manutenção.
 _estoque = (
     {"poolclass": NullPool}
     if settings.database_url.startswith("sqlite")
-    else {"pool_size": 10, "max_overflow": 40}
+    else {"pool_size": 10, "max_overflow": 30, "pool_pre_ping": True}
 )
+
+
+def _com_o_driver(url: str) -> str:
+    """`postgresql://` com o driver que está instalado (psycopg2).
+
+    O SQLAlchemy 2.1 passou a entender `postgresql://` como o psycopg **3**, e
+    a dependência é o psycopg2: com a URL sem driver, o servidor nem subia
+    ("No module named 'psycopg'"). Escrever o driver na URL do `.env` resolveria
+    também, mas é o tipo de detalhe que se esquece na hora da migração.
+    """
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://") :]
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://") :]
+    return url
+
+
 engine = create_engine(
-    settings.database_url, connect_args=_connect_args, future=True, **_estoque
+    _com_o_driver(settings.database_url), connect_args=_connect_args, future=True, **_estoque
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
@@ -141,8 +160,10 @@ def _migrate() -> None:
             "schedule_days": "TEXT DEFAULT '[]' NOT NULL",
         },
         "users": {
-            "totp_secret": "VARCHAR(64)",
-            "totp_enabled": "BOOLEAN DEFAULT 0 NOT NULL",
+            "totp_secret": "VARCHAR(255)",
+            # `false`, e não `0`: o Postgres não aceita número como booleano,
+            # e o SQLite entende os dois.
+            "totp_enabled": "BOOLEAN DEFAULT false NOT NULL",
             # Contra reuso do código do autenticador e para os códigos de
             # recuperação (ver `app/segundo_fator.py`). Conta antiga nasce sem
             # nenhum dos dois, que é o estado certo: nenhum passo usado, nenhum
