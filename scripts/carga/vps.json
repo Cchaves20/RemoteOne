@@ -1,10 +1,10 @@
 {
   "url": "https://deskside.com.br",
-  "modo": "celulares",
+  "modo": "computadores",
   "reconectar": true,
   "maquinas": 8,
-  "degraus": "1000",
-  "segundos": 1500,
+  "degraus": "2500,3750",
+  "segundos": 180,
   "teto_ms": 1000,
-  "pedido": "Décima primeira rodada, parte 3 (2026-12-13): 8.000 computadores pareados ligados por 25 minutos, reconectando como o agente; no meio, a API é reiniciada no A1 para medir quanto tempo todos levam para voltar. Na parte 2 o login aguentou 8/s com folga, 16/s no limite e 32/s não (p95 22 s)."
+  "pedido": "Décima segunda rodada (2026-12-14): a API em 3 processos, com Redis, filas maiores e 6 GB no Caddy. O mesmo teste da décima, parte 3 (20.000 e 30.000 computadores sem parear chegando juntos, reconectando, 3 minutos por degrau), agora com o sorteio na reconexão e o ?d= do agente novo. Na décima: ~13.300 de 20.000."
 }
