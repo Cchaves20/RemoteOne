@@ -36,6 +36,9 @@ class ConnectionManager:
     def is_online(self, device_id: str) -> bool:
         return device_id in self._agents
 
+    def ligados(self) -> list[str]:
+        return list(self._agents)
+
     async def send_to_agent(self, device_id: str, message: dict) -> bool:
         """Envia uma mensagem ao agente. Retorna False se ele não está conectado."""
         websocket = self._agents.get(device_id)

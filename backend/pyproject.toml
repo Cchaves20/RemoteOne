@@ -15,6 +15,9 @@ dependencies = [
     "pyotp>=2.9",
     # Cifra em repouso do segredo do 2FA (app/cofre.py).
     "cryptography>=43",
+    # Só com mais de um processo (`DESKSIDE_FATIAS`): quem está online, os
+    # avisos entre processos e o limite de tentativas. Ver app/fatias.py.
+    "redis>=5",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +29,8 @@ dev = [
     # avisos de vulnerabilidade publicados. Ver scripts/auditar.sh.
     "pip-tools>=7.4",
     "pip-audit>=2.7",
+    # Um Redis de mentira, dentro do processo, para os testes das fatias.
+    "fakeredis>=2.26",
 ]
 
 [tool.ruff]

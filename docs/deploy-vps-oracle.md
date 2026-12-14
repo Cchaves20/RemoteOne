@@ -402,7 +402,8 @@ o teste: os dados são idênticos, então não há o que perder.
 ```bash
 cd ~/Deskside/deploy 2>/dev/null || cd ~/RemoteOne/deploy
 COPIA=deskside-AAAAMMDD-HHMMSS.db
-sudo docker compose -f docker-compose.lite.yml stop api
+# Os três processos da API: nenhum pode estar com o banco aberto na troca.
+sudo docker compose -f docker-compose.lite.yml stop api api-1 api-2
 # Cópia cifrada (.db.enc, com DESKSIDE_BACKUP_KEY): abre ao lado, como .db.
 [ -f "backups/$COPIA.enc" ] && sudo docker compose -f docker-compose.lite.yml \
   run --rm --no-deps api python -m app.backup --abrir "/backups/$COPIA.enc"
@@ -413,7 +414,7 @@ sudo docker run --rm -v deploy_apidata:/data -v "$PWD/backups":/b alpine \
   sh -c "rm -f /data/deskside.db-wal /data/deskside.db-shm && cp /b/$COPIA /data/deskside.db"
 # A versão aberta, sem cifra, não fica no disco: a cifrada continua lá.
 [ -f "backups/$COPIA.enc" ] && sudo rm -f "backups/$COPIA"
-sudo docker compose -f docker-compose.lite.yml start api
+sudo docker compose -f docker-compose.lite.yml start api api-1 api-2
 ```
 
 Troque o nome em `COPIA` pelo da cópia que você quer, **sem** o `.enc`.

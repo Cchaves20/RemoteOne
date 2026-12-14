@@ -19,8 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import fatias
 from app.auth import get_current_user
-from app.connections import manager
 from app.db import get_db
 from app.models import Automation, Device, User, WidgetConfig
 from app.schemas import BotaoDoWidgetOut, WidgetIn, WidgetOut
@@ -104,7 +104,7 @@ def montar(db: Session, user: User) -> WidgetOut:
     return WidgetOut(
         device_id=computador.device_id if computador else None,
         device_name=computador.name if computador else None,
-        online=manager.is_online(computador.device_id) if computador else False,
+        online=fatias.esta_online(computador.device_id) if computador else False,
         botoes=botoes,
         atalhos=atalhos,
     )

@@ -349,7 +349,7 @@ Os `vps.json` de cada teste:
 - **Reconexão em massa** (`"reconectar": true`): os computadores voltam
   sozinhos como o agente — 1 s depois de cair, dobrando a cada falha até 30 s,
   **sem sorteio** — e o log mostra os ligados a cada 5 s. Reinicia-se a API no
-  meio (`docker compose restart api`) e mede-se a volta. Local, 300
+  meio (`docker compose restart api api-1 api-2`) e mede-se a volta. Local, 300
   computadores e 6 s fora do ar: todos de volta em ~8 s; os 2 s a mais são a
   espera do agente (tentativas em +1, +3 e +7 s).
 - **coturn com no máximo 2 núcleos** (`cpus: 2`), para a retransmissão cheia
@@ -385,16 +385,21 @@ Números no servidor (soma das máquinas). "Ligados" é quem terminou a entrada.
 - **Menos memória por conexão**, quando a memória for o limite (com a parte
   B, é o primeiro): ~90 KB por WebSocket, boa parte buffers e objetos do
   Python por conexão.
-- **Mais de um processo** exige antes mudar o registro de quem está
-  conectado, que hoje vive na memória do processo — dois processos não se
-  enxergariam.
+- **Mais de um processo: feito em 14/12** (`backend/app/fatias.py`). Três
+  processos, cada computador morando num deles pelo primeiro caractere do
+  `device_id`; o Caddy manda ao processo dono tudo o que é daquele computador
+  (agente, tela e perguntas do celular), então o caminho pesado não cruza
+  processos. Quem está online, avisos entre processos, a memória de
+  `vinculos` e o limite de tentativas passam por um Redis. Medido aqui (4
+  núcleos divididos com o Caddy e o simulador), 4.000 computadores entrando
+  juntos: p50 de 315 ms para 119 ms, p95 de 792 ms para 252 ms. O simulador
+  dá ids que começam por hexadecimal (`?-carga-pc-*`), como o UUID do agente;
+  com os antigos (`carga-*`) tudo cairia num processo só.
 - **Mais portas no coturn**, se a retransmissão encher.
 - **Entrada mais barata: feita em 15/11** (`_entrada_do_agente` em
   `backend/app/main.py`, `_sqlite_em_wal` em `backend/app/db.py`). Medido
   aqui, com a API presa a um núcleo e 1.500 entrando juntos: p50 de 1,4 s
   para 0,3 s, p95 de 2,5 s para 0,7 s. Na A1, ver a rodada 6.
 - **A entrada ainda é o próximo limite.** O que sobra nela é o aperto de mão
-  TLS no Caddy e o trabalho da API num núcleo só. Se um dia milhares
-  precisarem voltar juntos depois de um reinício, o próximo passo seria mais
-  de um processo (que exige antes o registro de conectados fora da memória do
-  processo, como dito acima).
+  TLS no Caddy, que divide os mesmos 4 núcleos com os três processos da API.
+  Depois disso, só máquina maior ou o Caddy noutra máquina.

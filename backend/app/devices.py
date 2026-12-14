@@ -20,7 +20,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
-from app import alertas, cobranca, pairing, plano, teste, vinculos
+from app import alertas, cobranca, fatias, pairing, plano, teste, vinculos
 from app.auth import _bearer, get_current_user
 from app.connections import manager
 from app.db import get_db, liberar
@@ -99,10 +99,14 @@ _CHUNK_TIMEOUT_SECONDS = 60
 _UPLOAD_CHUNK = 64 * 1024
 
 
-def _device_out(device: Device) -> DeviceOut:
-    """Serializa incluindo o estado de conexão (online) do momento."""
+def _device_out(device: Device, online: bool | None = None) -> DeviceOut:
+    """Serializa incluindo o estado de conexão (online) do momento.
+
+    Em qualquer processo da API (ver `app.fatias`): a lista de computadores
+    chega a um processo qualquer, e cada computador pode estar ligado noutro.
+    """
     out = DeviceOut.model_validate(device)
-    out.online = manager.is_online(device.device_id)
+    out.online = fatias.esta_online(device.device_id) if online is None else online
     return out
 
 
@@ -196,7 +200,9 @@ def list_devices(
     db: Session = Depends(get_db),
 ) -> list[DeviceOut]:
     """Lista os computadores pareados na conta, com o estado online de cada um."""
-    return [_device_out(d) for d in pairing.list_devices(db, current_user)]
+    aparelhos = pairing.list_devices(db, current_user)
+    ligados = fatias.online([d.device_id for d in aparelhos])
+    return [_device_out(d, d.device_id in ligados) for d in aparelhos]
 
 
 @router.patch("/devices/{device_id}", response_model=DeviceOut)

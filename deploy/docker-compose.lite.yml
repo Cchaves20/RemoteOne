@@ -71,6 +71,8 @@ services:
       - caddy_config:/config
     depends_on:
       - api
+      - api-1
+      - api-2
 
   # Acerta o dono do volume **antes** de a API subir.
   #
@@ -96,8 +98,22 @@ services:
       - ./backups:/backups
     restart: "no"
 
-  api:
+  # ## A API, em três processos
+  #
+  # Um processo Python usa um núcleo, e no teste de carga de 13/12 era ele que
+  # parava a chegada em massa dos computadores e os celulares de tela aberta.
+  # Agora são três, `api`, `api-1` e `api-2`, iguais a não ser pelo número
+  # (`DESKSIDE_FATIA`). Cada computador mora num deles e o Caddy manda para lá
+  # tudo o que é dele (ver `backend/app/fatias.py` e o Caddyfile). O pouco que
+  # cruza de um processo para outro passa pelo `redis`, abaixo.
+  #
+  # O `api` é o primeiro: só ele cria as tabelas e faxina o banco, e os
+  # outros dois só sobem depois de ele estar saudável. Os três usam o mesmo
+  # SQLite, que em WAL aceita vários processos na mesma máquina. Os comandos
+  # de manutenção (`exec api ...`) continuam iguais.
+  api: &api
     build: ../backend
+    image: deskside-api
     restart: unless-stopped
     logging: *logs
     # O servidor responde? Sem isto o Docker só sabe se o processo existe, e
@@ -113,6 +129,8 @@ services:
     depends_on:
       init-permissoes:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     # Endurecimento do contêiner. Nenhum destes conserta um buraco que existe
     # hoje — os três reduzem o que um buraco futuro renderia.
     security_opt:
@@ -132,12 +150,13 @@ services:
     #
     # 2 GB na A1 (23 GB). Era 512 MB na VM de 1 GB, e isso era também o teto
     # de capacidade: ~80 KB por computador ligado e ~180 KB por par celular +
-    # computador (docs/teste-de-carga.md). Com 2 GB ela chegou a 1,5 GB nos
-    # testes de 13/12 e não devolveu a memória depois (o Python guarda o que
-    # já pediu ao sistema): a próxima chegada em massa batia no teto e todos
-    # caíam juntos. 6 GB, com a A1 ainda sobrando para o contêiner morrer
-    # sozinho.
-    mem_limit: 6g
+    # computador (docs/teste-de-carga.md). Com 2 GB num processo só ela chegou
+    # a 1,5 GB nos testes de 13/12 e não devolveu a memória depois (o Python
+    # guarda o que já pediu ao sistema): a próxima chegada em massa batia no
+    # teto e todos caíam juntos. 3 GB **por processo** (9 GB nos três, cada um
+    # com um terço dos computadores), e a A1 ainda sobra para o contêiner
+    # morrer sozinho.
+    mem_limit: 3g
     # Cada computador ligado é uma conexão, e cada conexão um arquivo aberto.
     # O padrão do contêiner é 1.024 (o Python não sobe o próprio limite, ao
     # contrário do Caddy, que é Go), e com ~1.000 computadores a API parava de
@@ -165,9 +184,12 @@ services:
     # vence `env_file`, então as guardas continuam valendo.
     env_file:
       - .env
-    environment:
+    environment: &api_env
       # SQLite num volume persistente (4 barras = caminho absoluto /data/...).
       DESKSIDE_DATABASE_URL: sqlite:////data/deskside.db
+      DESKSIDE_FATIAS: "3"
+      DESKSIDE_FATIA: "0"
+      DESKSIDE_REDIS_URL: redis://redis:6379/0
       DESKSIDE_JWT_SECRET: ${DESKSIDE_JWT_SECRET:?renomeie REMOTEONE_JWT_SECRET para DESKSIDE_JWT_SECRET no deploy/.env}
       # TURN: o backend entrega o endereço e gera as credenciais temporárias.
       # Vazio = só STUN (é o comportamento de antes).
@@ -197,6 +219,54 @@ services:
       # vale como pago. O `/health` denuncia o modo.
       - ./certs:/certs:ro
     # Sem `ports:` — só o Caddy alcança a API (rede interna).
+
+  api-1:
+    <<: *api
+    environment:
+      <<: *api_env
+      DESKSIDE_FATIA: "1"
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *api_env
+      DESKSIDE_FATIA: "2"
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # O que os processos da API dividem: quem está online, os avisos de um para
+  # outro e o limite de tentativas (ver `backend/app/fatias.py`). Nada aqui
+  # precisa sobreviver a um reinício - quem está online se reescreve sozinho,
+  # e o limite recomeça -, então sem disco: nem `save`, nem `appendonly`.
+  #
+  # O teto de memória com `volatile-ttl`: cheio, ele joga fora primeiro o que
+  # já ia vencer, que são as contagens do limite. A lista de quem está online
+  # não vence e nunca sai por falta de espaço.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logs
+    user: redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-ttl"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 320m
+    # Sem `ports:`: só a API o alcança, pela rede interna.
 
   # Servidor de relay (TURN). Sem ele, celular no 5G + computador atrás do
   # roteador de casa **não** fecham conexão direta: os dois lados estão atrás

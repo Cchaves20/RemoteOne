@@ -26,9 +26,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import cobranca, pairing, plano
+from app import cobranca, fatias, pairing, plano
 from app.auth import get_current_user
-from app.connections import manager
 from app.db import get_db, liberar
 from app.models import Automation, User
 from app.rpc import pending
@@ -101,7 +100,7 @@ async def enviar_agenda(db: Session, user_id: int, device_id: str) -> None:
         }
         for row in linhas
     ]
-    await manager.send_to_agent(device_id, {"type": "set_schedule", "items": agenda})
+    await fatias.enviar_ao_agente(device_id, {"type": "set_schedule", "items": agenda})
 
 
 async def _reenviar_agendas(db: Session, user: User, *device_ids: str) -> None:
@@ -364,7 +363,7 @@ async def run_automation(
         "request_id": request_id,
         "steps": passos,
     }
-    if not await manager.send_to_agent(alvo, message):
+    if not await fatias.enviar_ao_agente(alvo, message):
         pending.cancel(request_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agente offline"

@@ -39,17 +39,32 @@ A resposta é 429 com `Retry-After`, e **não** uma requisição que dorme. Dorm
 seria dar ao atacante o que ele buscava: cada tentativa passaria a segurar uma
 conexão e uma tarefa do servidor, e o limite viraria a própria arma.
 
-## Em memória, e por que basta
+## Na memória ou no Redis
 
-O contador vive no processo. O servidor roda com um trabalhador só (ver o
-`Dockerfile`), então não há estado dividido a sincronizar, e reiniciar zera as
-contagens — o que é aceitável porque reiniciar não está nas mãos de quem ataca.
-Se um dia houver mais de um trabalhador, isto precisa virar Redis, e este
-parágrafo é o aviso.
+Com um processo só, o contador vive nele, e reiniciar zera as contagens — o
+que é aceitável porque reiniciar não está nas mãos de quem ataca.
+
+Com a API em vários processos (`app.fatias`), cada pedido cai num processo
+qualquer, e contar na memória de cada um daria a quem ataca uma tentativa a
+mais por processo. Aí a conta vai para o Redis (`usar_redis`), com o mesmo
+esquecimento: a chave some sozinha depois de `JANELA_SEGUNDOS` sem tentativa.
+Se o Redis falhar, volta a contar na memória até ele voltar — um limite pela
+metade é melhor que login fora do ar.
 """
 
+import logging
 import time
 from dataclasses import dataclass, field
+
+logger = logging.getLogger("deskside.limite")
+
+#: O Redis compartilhado, quando a API roda em vários processos. Ver o topo.
+_redis = None
+
+
+def usar_redis(cliente) -> None:
+    global _redis
+    _redis = cliente
 
 #: Erros seguidos que uma **conta** aguenta antes de a espera começar.
 #:
@@ -110,6 +125,8 @@ class Limitador:
     """
 
     limiar: int
+    #: O nome no Redis (`deskside:limite:<nome>:<chave>`).
+    nome: str = ""
     #: Teto de chaves guardadas.
     #:
     #: Existe porque a chave vem de fora: mil e um e-mails inventados criariam
@@ -118,10 +135,31 @@ class Limitador:
     max_chaves: int = 10_000
     _contagens: dict[str, _Contagem] = field(default_factory=dict)
 
+    def _chave_redis(self, chave: str) -> str:
+        return f"deskside:limite:{self.nome}:{chave}"
+
+    def _do_redis(self, chave: str) -> _Contagem | None:
+        """A contagem guardada no Redis; `None` se não há. Levanta se ele falhar."""
+        falhas, ultima = _redis.hmget(self._chave_redis(chave), "falhas", "ultima")
+        if falhas is None or ultima is None:
+            return None
+        return _Contagem(falhas=int(falhas), ultima=float(ultima))
+
     def falta_esperar(self, chave: str, agora: float | None = None) -> int:
         """Segundos que ainda faltam para esta chave poder tentar. Zero = já pode."""
-        agora = time.monotonic() if agora is None else agora
-        c = self._contagens.get(chave)
+        if _redis is not None:
+            # Relógio de parede, e não o monotônico: o Redis é lido por
+            # processos diferentes, e o monotônico de cada um começa noutro
+            # ponto.
+            agora = time.time() if agora is None else agora
+            try:
+                c = self._do_redis(chave)
+            except Exception:  # noqa: BLE001 - ver o topo
+                logger.warning("limite sem Redis; contando na memória")
+                c = self._contagens.get(chave)
+        else:
+            agora = time.monotonic() if agora is None else agora
+            c = self._contagens.get(chave)
         if c is None or self._expirou(c, agora):
             return 0
         espera = espera_apos(c.falhas, self.limiar)
@@ -133,7 +171,24 @@ class Limitador:
         return max(0, int(restante) + (1 if restante % 1 else 0))
 
     def registrar_falha(self, chave: str, agora: float | None = None) -> None:
-        agora = time.monotonic() if agora is None else agora
+        if _redis is not None:
+            agora = time.time() if agora is None else agora
+            try:
+                c = self._do_redis(chave)
+                if c is not None and self._expirou(c, agora):
+                    c = None
+                with _redis.pipeline(transaction=True) as p:
+                    if c is None:
+                        p.delete(self._chave_redis(chave))
+                    p.hincrby(self._chave_redis(chave), "falhas", 1)
+                    p.hset(self._chave_redis(chave), "ultima", agora)
+                    p.expire(self._chave_redis(chave), JANELA_SEGUNDOS)
+                    p.execute()
+                return
+            except Exception:  # noqa: BLE001 - ver o topo
+                logger.warning("limite sem Redis; contando na memória")
+        else:
+            agora = time.monotonic() if agora is None else agora
         c = self._contagens.get(chave)
         if c is None or self._expirou(c, agora):
             c = _Contagem()
@@ -149,6 +204,11 @@ class Limitador:
         varrendo senhas": quem acerta volta ao começo, quem só erra acumula.
         """
         self._contagens.pop(chave, None)
+        if _redis is not None:
+            try:
+                _redis.delete(self._chave_redis(chave))
+            except Exception:  # noqa: BLE001 - ver o topo
+                logger.warning("limite sem Redis; o acerto ficou só na memória")
 
     def _expirou(self, c: _Contagem, agora: float) -> bool:
         return agora - c.ultima > JANELA_SEGUNDOS
@@ -165,8 +225,8 @@ class Limitador:
 
 
 #: Os dois limitadores do processo. Um por dimensão, com limiares diferentes.
-por_conta = Limitador(limiar=LIMIAR_CONTA)
-por_ip = Limitador(limiar=LIMIAR_IP)
+por_conta = Limitador(limiar=LIMIAR_CONTA, nome="conta")
+por_ip = Limitador(limiar=LIMIAR_IP, nome="ip")
 
 
 def zerar_tudo() -> None:
@@ -194,7 +254,7 @@ def zerar_tudo() -> None:
 #: é o número que vai precisar subir.
 LIMIAR_IP_ENVIO = 20
 
-por_ip_envio = Limitador(limiar=LIMIAR_IP_ENVIO)
+por_ip_envio = Limitador(limiar=LIMIAR_IP_ENVIO, nome="ip_envio")
 
 #: Códigos mandados ao **mesmo endereço** antes de a espera começar.
 #:
@@ -205,7 +265,7 @@ por_ip_envio = Limitador(limiar=LIMIAR_IP_ENVIO)
 #: espera um minuto entre um e outro.
 LIMIAR_DESTINO_ENVIO = 5
 
-por_destino_envio = Limitador(limiar=LIMIAR_DESTINO_ENVIO)
+por_destino_envio = Limitador(limiar=LIMIAR_DESTINO_ENVIO, nome="destino_envio")
 
 
 def ip_do_pedido(request) -> str:

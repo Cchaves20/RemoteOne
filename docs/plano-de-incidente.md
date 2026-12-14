@@ -42,15 +42,18 @@ Do mais forte para o mais fraco. Escolha conforme o que se sabe.
 servidor ou manda comandos indevidos.
 
 ```bash
-sudo docker compose -f docker-compose.lite.yml stop api
+sudo docker compose -f docker-compose.lite.yml stop api api-1 api-2
 ```
+
+(A API roda em três processos, `api`, `api-1` e `api-2`, e cada computador
+está ligado a um deles: parar só o `api` deixaria dois terços no ar.)
 
 **b) Derrubar todas as sessões.** Todo token emitido para de valer e cada pessoa
 entra de novo com senha (e 2FA). Use quando tokens podem ter vazado.
 
 ```bash
 sudo docker compose -f docker-compose.lite.yml exec -T api python -m app.incidente derrubar-sessoes
-sudo docker compose -f docker-compose.lite.yml restart api
+sudo docker compose -f docker-compose.lite.yml restart api api-1 api-2
 ```
 
 > **Não troque o `DESKSIDE_JWT_SECRET` para isso.** Os códigos de recuperação
@@ -67,15 +70,15 @@ conectar até atualizar):
 grep -q '^DESKSIDE_EXIGIR_SEGREDO_DO_AGENTE=' .env \
   && sed -i 's/^DESKSIDE_EXIGIR_SEGREDO_DO_AGENTE=.*/DESKSIDE_EXIGIR_SEGREDO_DO_AGENTE=true/' .env \
   || echo 'DESKSIDE_EXIGIR_SEGREDO_DO_AGENTE=true' >> .env
-sudo docker compose -f docker-compose.lite.yml up -d api
+sudo docker compose -f docker-compose.lite.yml up -d api api-1 api-2
 ```
 
 **d) Trocar o que pode ter vazado**, conforme o caso:
 
 | Vazou | O que fazer |
 | --- | --- |
-| `DESKSIDE_TURN_SECRET` | novo valor (`openssl rand -base64 48`) no `.env` e `sudo docker compose -f docker-compose.lite.yml up -d api coturn` |
-| `DESKSIDE_JWT_SECRET` | ver o aviso acima; novo valor no `.env` e `up -d api` |
+| `DESKSIDE_TURN_SECRET` | novo valor (`openssl rand -base64 48`) no `.env` e `sudo docker compose -f docker-compose.lite.yml up -d api api-1 api-2 coturn` |
+| `DESKSIDE_JWT_SECRET` | ver o aviso acima; novo valor no `.env` e `up -d api api-1 api-2` |
 | Chave SSH do servidor | Oracle → instância → nova chave; tirar a antiga de `~/.ssh/authorized_keys` |
 | Chave da App Store (`.p8`) | App Store Connect → Usuários e acesso → Integrações → revogar e criar outra |
 | Conta de serviço do Google | Google Cloud → IAM → contas de serviço → excluir a chave e criar outra |
