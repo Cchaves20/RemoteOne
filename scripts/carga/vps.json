@@ -1,10 +1,10 @@
 {
   "url": "https://deskside.com.br",
   "modo": "celulares",
-  "reconectar": true,
   "maquinas": 8,
-  "degraus": "1000,2500",
-  "segundos": 180,
+  "degraus": "200,250,375,500",
+  "celulares": "190,250,375,500",
+  "segundos": 120,
   "teto_ms": 1000,
-  "pedido": "Décima segunda rodada, parte 2 (2026-12-14): com o teto de entradas, a fila própria e o código de pareamento reaproveitado. Computadores PAREADOS chegando juntos, como depois de um reinício: 8.000 e depois 20.000, reconectando como o agente novo, 3 minutos por degrau."
+  "pedido": "Décima segunda rodada, parte 3 (2026-12-14): celulares pelo caminho antigo (perguntas pelo servidor), com a API em 3 processos. O mesmo da décima primeira, parte 1, que parou em 2.000+2.000 (p95 ~6 s) com um processo só. Na parte 2, 20.000 computadores pareados entraram todos em 3 min."
 }
