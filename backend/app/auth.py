@@ -43,7 +43,7 @@ from app import (
 )
 from app import senha as politica_de_senha
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, liberar
 from app.models import PasswordReset, PendingContactChange, PendingSignup, Sessao, User
 from app.schemas import (
     AccessToken,
@@ -758,11 +758,24 @@ def login(
 
     coluna = User.email if canal == "email" else User.phone
     user = db.scalar(select(User).where(coluna == destino))
+    # O mesmo bcrypt de uma conta que existe, para o tempo de resposta não
+    # contar o que a mensagem esconde.
+    guardado = user.hashed_password if user is not None else _hash_falso()
+    uid = user.id if user is not None else None
+    # A conexão volta ao estoque **durante** o bcrypt, que é lento de propósito.
+    # Segurando-a, no Postgres (estoque com limite, ver `db._estoque`) 32 logins
+    # por segundo esgotavam as conexões de cada processo, e o login seguinte
+    # esperava 30 s por uma e caía em erro 500 (teste de carga de 14/12).
+    liberar(db)
+    # Sempre um bcrypt, exista a conta ou não.
+    confere = verify_password(body.password, guardado)
+    if user is None or not confere:
+        user = None
+    else:
+        # De volta à sessão: o segundo fator e a entrada gravam na conta. Apagada
+        # no meio do bcrypt, ela some aqui e o login é recusado como os outros.
+        user = db.get(User, uid)
     if user is None:
-        # O mesmo bcrypt de uma conta que existe, para o tempo de resposta não
-        # contar o que a mensagem esconde.
-        verify_password(body.password, _hash_falso())
-    if user is None or not verify_password(body.password, user.hashed_password):
         limite.punir_login(destino, ip)
         # Uma mensagem só para "não existe" e "senha errada": distinguir as duas
         # diria a um estranho quais contas existem.
