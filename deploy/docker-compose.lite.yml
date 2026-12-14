@@ -34,8 +34,10 @@ services:
     # O Caddy segura uma conexão criptografada por computador ligado e por
     # celular, mais a dele até a API: ~120 KB cada. Com 512 MB ele foi morto
     # por falta de memória perto de 4.000 computadores (teste de carga de
-    # 15/11 na A1), e todos caíram juntos. 2 GB dão perto de 16.000.
-    mem_limit: 2g
+    # 15/11 na A1), e todos caíram juntos. Com 2 GB chegou a 1,8 GB perto de
+    # 13.000 (13/12): 6 GB deixam a memória longe de ser o limite, e a A1 tem
+    # 23 GB (o pico dos testes deixou 20 GB livres).
+    mem_limit: 6g
     ports:
       - "80:80"
       - "443:443"
@@ -52,7 +54,7 @@ services:
       # Diz ao Go onde fica o teto: perto dele, o coletor de lixo trabalha
       # mais, em vez de deixar a memória crescer até o kernel matar o
       # processo. Abaixo do `mem_limit`, com folga para o que não é heap.
-      GOMEMLIMIT: 1800MiB
+      GOMEMLIMIT: 5500MiB
     volumes:
       # A **pasta**, não o arquivo. Montar um arquivo solto prende o contêiner
       # ao inode: o `git reset --hard` substitui o arquivo (inode novo) e o
@@ -130,9 +132,12 @@ services:
     #
     # 2 GB na A1 (23 GB). Era 512 MB na VM de 1 GB, e isso era também o teto
     # de capacidade: ~80 KB por computador ligado e ~180 KB por par celular +
-    # computador (docs/teste-de-carga.md). Com 2 GB, cerca de 10.000 pares, e
-    # ainda sobra máquina de sobra para o contêiner morrer sozinho.
-    mem_limit: 2g
+    # computador (docs/teste-de-carga.md). Com 2 GB ela chegou a 1,5 GB nos
+    # testes de 13/12 e não devolveu a memória depois (o Python guarda o que
+    # já pediu ao sistema): a próxima chegada em massa batia no teto e todos
+    # caíam juntos. 6 GB, com a A1 ainda sobrando para o contêiner morrer
+    # sozinho.
+    mem_limit: 6g
     # Cada computador ligado é uma conexão, e cada conexão um arquivo aberto.
     # O padrão do contêiner é 1.024 (o Python não sobe o próprio limite, ao
     # contrário do Caddy, que é Go), e com ~1.000 computadores a API parava de
