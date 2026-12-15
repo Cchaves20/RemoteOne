@@ -29,9 +29,12 @@ Duas proteções a mais, para o que escapar disso:
   guardada depois dela: sem isso, uma consulta lenta poderia gravar na memória
   a senha velha logo depois de a troca apagá-la.
 
-Um processo só, de propósito: o backend inteiro já depende disso (o registro de
-quem está conectado também vive na memória). Com dois processos, cada um teria
-a sua, e a apagada num não apagaria no outro.
+Com a API em vários processos (`app.fatias`), cada um tem a sua memória, e a
+apagada de um precisa chegar aos outros: trocar a senha num processo não pode
+deixar a sessão velha valendo noutro por um minuto. Por isso, depois de
+apagar, `_apos_confirmar` chama `ao_esquecer`, que `app.fatias` liga ao Redis;
+os outros recebem e chamam `esquecer`. A geração cuida da corrida: o que um
+processo estava lendo do banco quando o aviso chegou não é guardado.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from __future__ import annotations
 import random
 import threading
 import time
+from collections.abc import Callable
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -63,6 +67,9 @@ _sessoes: dict[tuple[int, str | None, str | None], float] = {}
 _donos: dict[str, tuple[int | None, float]] = {}
 #: Sobe a cada apagada (ver "Geração", acima).
 _geracao = 0
+#: Avisado de cada apagada, com os usuários e computadores que mudaram. Com
+#: vários processos, `app.fatias` o liga ao Redis.
+ao_esquecer: Callable[[set, set], None] | None = None
 
 
 def geracao() -> int:
@@ -180,18 +187,25 @@ def _apos_confirmar(session: Session) -> None:
     Depois, e não no `flush`: apagando antes, uma leitura que acontecesse entre
     o `flush` e o `commit` ainda veria o banco velho e o guardaria de novo.
     """
-    global _geracao
     mudou = session.info.pop("vinculos_mudou", None)
     if not mudou or not (mudou["users"] or mudou["devices"]):
         return
+    esquecer(mudou["users"], mudou["devices"])
+    if ao_esquecer is not None:
+        ao_esquecer(mudou["users"], mudou["devices"])
+
+
+def esquecer(users: set, devices: set) -> None:
+    """Apaga o que a memória sabe destes usuários e computadores."""
+    global _geracao
     with _trava:
         _geracao += 1
-        if mudou["users"]:
-            for chave in [c for c in _sessoes if c[0] in mudou["users"]]:
+        if users:
+            for chave in [c for c in _sessoes if c[0] in users]:
                 del _sessoes[chave]
-            for device_id in [d for d, (u, _) in _donos.items() if u in mudou["users"]]:
+            for device_id in [d for d, (u, _) in _donos.items() if u in users]:
                 del _donos[device_id]
-        for device_id in mudou["devices"]:
+        for device_id in devices:
             _donos.pop(device_id, None)
 
 

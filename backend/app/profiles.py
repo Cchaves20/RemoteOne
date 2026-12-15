@@ -85,7 +85,7 @@ def _check_devices(body: ProfileIn, meus: set[str]) -> None:
 @router.get("/profiles", response_model=ProfilesOut)
 def list_profiles(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> ProfilesOut:
     """Os perfis criados por esta conta, e a ordem da barra."""
     rows = db.scalars(
@@ -105,7 +105,7 @@ def list_profiles(
 def create_profile(
     body: ProfileIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> ProfileOut:
     """Cria um perfil. O identificador é gerado aqui e nunca muda."""
     cobranca.exigir_recurso(current_user, plano.Recurso.PERFIS)
@@ -145,7 +145,7 @@ def create_profile(
 def set_order(
     body: ProfileOrderIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Guarda a ordem da barra.
 
@@ -180,7 +180,7 @@ def update_profile(
     profile_id: str,
     body: ProfileIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> ProfileOut:
     """Substitui o conteúdo de um perfil. O identificador continua o mesmo."""
     # A checagem de dono vem **antes**: quem edita perfil alheio recebe 404, e
@@ -204,7 +204,7 @@ def update_profile(
 def delete_profile(
     profile_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Apaga um perfil e o tira da ordem guardada."""
     row = _owned_profile(db, profile_id, current_user)

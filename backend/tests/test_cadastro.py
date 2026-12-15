@@ -387,7 +387,7 @@ def test_erro_do_provedor_fica_no_diario_e_nao_na_tela(espiao, monkeypatch, capl
         "to other recipients, please verify a domain at resend.com/domains.')"
     )
 
-    def explode(destino, codigo):
+    def explode(destino, codigo, finalidade="cadastro"):
         raise entrega.EntregaError(recusa)
 
     monkeypatch.setattr(espiao, "email", explode)
@@ -414,7 +414,7 @@ def test_a_conta_nao_nasce_quando_o_envio_falha(espiao, monkeypatch):
     conseguir criar uma.
     """
 
-    def explode(destino, codigo):
+    def explode(destino, codigo, finalidade="cadastro"):
         raise entrega.EntregaError("provedor fora do ar")
 
     monkeypatch.setattr(espiao, "email", explode)

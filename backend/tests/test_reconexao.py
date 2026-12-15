@@ -96,3 +96,24 @@ def test_o_prazo_de_silencio_cobre_mais_de_uma_batida_perdida():
     conexão meio-aberta engana os dois lados e os dois precisam desistir.
     """
     assert 25 <= SILENCIO_DO_AGENTE <= 40
+
+
+def test_um_segundo_hello_nao_troca_de_computador():
+    """Um `hello` no meio da conexão com outro `device_id` era aceito, e
+    registrava esta conexão como o outro computador - sem a conferência do
+    segredo, que só acontece no primeiro. Bastava conectar como um computador
+    qualquer, não pareado, e se reapresentar com o id de alguém."""
+    from fastapi.testclient import TestClient
+
+    from app.connections import manager
+    from app.main import app
+
+    cliente = TestClient(app)
+    with cliente.websocket_connect("/ws/agent") as ws:
+        ws.send_json(_hello("dev-atacante").model_dump())
+        assert ws.receive_json()["type"] == "welcome"
+        assert ws.receive_json()["type"] == "pair_code"
+        ws.send_json(_hello("dev-vitima").model_dump())
+        assert ws.receive_json()["type"] == "error"
+        assert not manager.is_online("dev-vitima")
+        assert manager.is_online("dev-atacante")

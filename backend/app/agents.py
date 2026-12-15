@@ -69,3 +69,8 @@ class AgentRegistry:
 
     def list(self) -> list[AgentInfo]:
         return list(self._agents.values())
+
+
+# A instância do processo. Aqui, e não em `main`, para `app.fatias` poder
+# lê-la sem importar a aplicação inteira.
+registry = AgentRegistry()

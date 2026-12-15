@@ -48,8 +48,11 @@ class Strings {
   String get birthDate => _t('Data de nascimento', 'Date of birth', '出生日期',
       'Date de naissance', 'Fecha de nacimiento');
   String get birthDateHint =>
-      _t('Toque para escolher', 'Tap to pick', '点击选择', 'Touchez pour choisir',
-          'Toca para elegir');
+      _t('DD/MM/AAAA', 'DD/MM/YYYY', 'DD/MM/YYYY', 'JJ/MM/AAAA', 'DD/MM/AAAA');
+  String get invalidDate => _t('Data inválida', 'Invalid date', '日期无效',
+      'Date invalide', 'Fecha no válida');
+  String get pickOnCalendar => _t('Escolher no calendário', 'Pick from calendar',
+      '从日历选择', 'Choisir dans le calendrier', 'Elegir en el calendario');
   String get phone => _t('Telefone', 'Phone', '手机', 'Téléphone', 'Teléfono');
   String get phoneHint => _t('(11) 98765-4321', '(555) 123-4567', '138 0013 8000',
       '06 12 34 56 78', '612 345 678');

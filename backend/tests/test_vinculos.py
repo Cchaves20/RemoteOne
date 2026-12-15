@@ -113,10 +113,14 @@ def test_computador_de_outra_conta_continua_404():
 def test_leitura_velha_nao_e_guardada_depois_de_uma_mudanca():
     """A leitura começou, o banco mudou no meio, e ela chega para guardar:
     não pode, ou guardaria a resposta de antes da mudança."""
-    payload = {"sub": "1", "tk": "chave", "sid": "s"}
+    # Uma conta de verdade: o Postgres confere a chave estrangeira do computador.
+    criar_conta(client, email="leitura-velha@example.com")
+    with SessionLocal() as db:
+        uid = db.scalar(select(User.id).where(User.email == "leitura-velha@example.com"))
+    payload = {"sub": str(uid), "tk": "chave", "sid": "s"}
     antes = vinculos.geracao()
     with SessionLocal() as db:
-        db.add(Device(device_id="pc-x", user_id=1, name="x", os="w", hostname="x"))
+        db.add(Device(device_id="pc-x", user_id=uid, name="x", os="w", hostname="x"))
         db.commit()  # a mudança: sobe a geração
     vinculos.guardar_sessao(payload, antes)
     vinculos.guardar_dono("pc-x", None, antes)

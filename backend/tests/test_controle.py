@@ -12,7 +12,7 @@ O que esta suíte guarda (ver `app/controle.py`):
 import asyncio
 from urllib.parse import quote
 
-from conftest import SENHA, criar_conta
+from conftest import SENHA, criar_conta, esperar_ate
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -117,7 +117,9 @@ def test_o_agente_sabe_quem_abriu_e_fechou_a_tela():
         with client.websocket_connect("/ws/viewer/dev-ctl-1") as tela:
             tela.send_json({"token": token})
             tela.send_json({"type": "webrtc_ice", "candidate": ""})
+            esperar_ate(lambda: agente.do_tipo("controle"))
             tela.close()
+        esperar_ate(lambda: len(agente.do_tipo("controle")) >= 2)
     finally:
         manager.unregister("dev-ctl-1", agente)
     listas = [m["viewers"] for m in agente.do_tipo("controle")]

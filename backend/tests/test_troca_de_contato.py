@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app import verificacao
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.main import app
 from app.models import PendingContactChange, User
 
@@ -340,6 +340,7 @@ def test_excluir_a_conta_leva_a_troca_pendente_junto(espiao):
 
     # E a conta seguinte, que herda o id, não tem troca nenhuma em andamento.
     novos = _entrar(email="herdeiro@example.com")
-    with SessionLocal() as db:
-        assert list(db.scalars(select(User.id))) == [1]
+    if engine.dialect.name == "sqlite":  # só o SQLite reaproveita ids
+        with SessionLocal() as db:
+            assert list(db.scalars(select(User.id))) == [1]
     assert client.post("/api/v1/auth/me/contact/resend", headers=novos).status_code == 404

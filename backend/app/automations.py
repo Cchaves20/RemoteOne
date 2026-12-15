@@ -26,9 +26,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import cobranca, pairing, plano
+from app import cobranca, fatias, pairing, plano
 from app.auth import get_current_user
-from app.connections import manager
 from app.db import get_db, liberar
 from app.models import Automation, User
 from app.rpc import pending
@@ -84,6 +83,12 @@ async def enviar_agenda(db: Session, user_id: int, device_id: str) -> None:
     Agenda vazia é resposta válida e importante - é como se apaga o que foi
     desagendado.
     """
+    agenda = montar_agenda(db, user_id, device_id)
+    await fatias.enviar_ao_agente(device_id, {"type": "set_schedule", "items": agenda})
+
+
+def montar_agenda(db: Session, user_id: int, device_id: str) -> list[dict]:
+    """A agenda deste computador, como o agente a recebe. Só lê o banco."""
     linhas = db.scalars(
         select(Automation).where(
             Automation.user_id == user_id,
@@ -91,7 +96,7 @@ async def enviar_agenda(db: Session, user_id: int, device_id: str) -> None:
             Automation.schedule_time != "",
         )
     ).all()
-    agenda = [
+    return [
         {
             "id": row.automation_id,
             "name": row.name,
@@ -101,7 +106,6 @@ async def enviar_agenda(db: Session, user_id: int, device_id: str) -> None:
         }
         for row in linhas
     ]
-    await manager.send_to_agent(device_id, {"type": "set_schedule", "items": agenda})
 
 
 async def _reenviar_agendas(db: Session, user: User, *device_ids: str) -> None:
@@ -189,7 +193,7 @@ def _owned(db: Session, automation_id: str, user: User) -> Automation:
 )
 def list_automations(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationsOut:
     """As automações desta conta, na ordem em que foram criadas."""
     rows = db.scalars(
@@ -220,7 +224,7 @@ def _exigir_plano_para_agendar(body, current_user: User) -> None:
 async def create_automation(
     body: AutomationIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationOut:
     """Cria uma automação. O identificador é gerado aqui e nunca muda."""
     _check_device(body, db, current_user)
@@ -275,7 +279,7 @@ async def update_automation(
     automation_id: str,
     body: AutomationIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationOut:
     """Substitui o conteúdo de uma automação. O identificador continua o mesmo."""
     row = _owned(db, automation_id, current_user)
@@ -304,7 +308,7 @@ async def update_automation(
 async def delete_automation(
     automation_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Apaga uma automação."""
     row = _owned(db, automation_id, current_user)
@@ -324,7 +328,7 @@ async def run_automation(
     automation_id: str,
     device_id: str = "",
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AutomationRunOut:
     """Executa a automação num computador e conta o que aconteceu em cada passo.
 
@@ -364,7 +368,7 @@ async def run_automation(
         "request_id": request_id,
         "steps": passos,
     }
-    if not await manager.send_to_agent(alvo, message):
+    if not await fatias.enviar_ao_agente(alvo, message):
         pending.cancel(request_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agente offline"

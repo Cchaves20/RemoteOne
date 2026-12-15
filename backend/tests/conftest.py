@@ -31,10 +31,12 @@ class EntregadorEspiao(entrega.Entregador):
 
     def __init__(self) -> None:
         self.enviados: list[tuple[str, str, str]] = []
+        self.finalidades: list[str] = []
         self.avisos: list[tuple[str, str, str]] = []
 
-    def email(self, destino: str, codigo: str) -> None:
+    def email(self, destino: str, codigo: str, finalidade: str = "cadastro") -> None:
         self.enviados.append(("email", destino, codigo))
+        self.finalidades.append(finalidade)
 
     def sms(self, destino: str, codigo: str) -> None:
         self.enviados.append(("sms", destino, codigo))
@@ -135,3 +137,19 @@ def criar_conta(
     )
     assert fim.status_code == 201, fim.text
     return fim.json()
+
+
+def esperar_ate(condicao, prazo: float = 3.0) -> None:
+    """Espera o servidor processar o que o teste mandou pelo WebSocket.
+
+    A tela confere o login numa thread (ver `main.viewer_ws`), então o que o
+    teste manda logo depois do token só é lido um instante mais tarde. Fechar
+    o socket antes disso deixaria o servidor sem ter visto nada.
+    """
+    import time
+
+    fim = time.monotonic() + prazo
+    while not condicao():
+        if time.monotonic() > fim:
+            raise AssertionError("o servidor não processou a tempo")
+        time.sleep(0.01)

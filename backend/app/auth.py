@@ -43,7 +43,7 @@ from app import (
 )
 from app import senha as politica_de_senha
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, liberar
 from app.models import PasswordReset, PendingContactChange, PendingSignup, Sessao, User
 from app.schemas import (
     AccessToken,
@@ -145,7 +145,7 @@ def _sessao_de_quem_pede(db: Session, user: User, request: Request) -> Sessao:
 def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> User:
     """Resolve o usuário autenticado a partir do access token (Bearer)."""
     invalid = HTTPException(
@@ -318,11 +318,14 @@ def _livre(db: Session, destino: str, canal: str) -> None:
         raise _erro(status.HTTP_409_CONFLICT, f"{rotulo} já cadastrado")
 
 
-def _enviar(destino: str, canal: str, codigo: str) -> bool:
-    """Manda o código. Devolve se ele saiu de verdade ou foi para o diário."""
+def _enviar(destino: str, canal: str, codigo: str, finalidade: str = "cadastro") -> bool:
+    """Manda o código. Devolve se ele saiu de verdade ou foi para o diário.
+
+    `finalidade` ("cadastro", "senha" ou "contato") muda o texto do e-mail.
+    """
     try:
         if canal == "email":
-            entrega.entregador.email(destino, codigo)
+            entrega.entregador.email(destino, codigo, finalidade=finalidade)
         else:
             entrega.entregador.sms(destino, codigo)
     except entrega.EntregaError as exc:
@@ -374,7 +377,7 @@ def countries() -> list[CountryOut]:
     "/signup/start", response_model=SignupPending, status_code=status.HTTP_201_CREATED
 )
 def signup_start(
-    body: SignupStart, request: Request, db: Session = Depends(get_db)
+    body: SignupStart, request: Request, db: Session = Depends(get_db, scope="function")
 ) -> SignupPending:
     """Valida o formulário e manda o código. **Não cria conta nenhuma.**"""
     # Antes da validação. Cobrar só quando o formulário passa daria um jeito de
@@ -452,7 +455,7 @@ def signup_start(
 
 @router.post("/signup/resend", response_model=SignupPending)
 def signup_resend(
-    body: SignupResend, request: Request, db: Session = Depends(get_db)
+    body: SignupResend, request: Request, db: Session = Depends(get_db, scope="function")
 ) -> SignupPending:
     """Manda outro código, com um novo prazo — e zera as tentativas erradas.
 
@@ -491,7 +494,7 @@ def signup_resend(
     "/signup/verify", response_model=TokenPair, status_code=status.HTTP_201_CREATED
 )
 def signup_verify(
-    body: SignupVerify, request: Request, db: Session = Depends(get_db)
+    body: SignupVerify, request: Request, db: Session = Depends(get_db, scope="function")
 ) -> TokenPair:
     """Confere o código e cria a conta."""
     pendente = _pendente(db, body.destination)
@@ -568,7 +571,7 @@ def _pendente(db: Session, destino: str) -> PendingSignup:
 
 @router.post("/password/forgot", response_model=SignupPending)
 def forgot_password(
-    body: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)
+    body: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db, scope="function")
 ) -> SignupPending:
     """Manda um código para quem esqueceu a senha.
 
@@ -631,7 +634,7 @@ def forgot_password(
         )
     )
     db.commit()
-    _enviar(destino, canal, codigo)
+    _enviar(destino, canal, codigo, finalidade="senha")
     return resposta
 
 
@@ -640,7 +643,7 @@ def reset_password(
     body: ResetPasswordRequest,
     request: Request,
     tarefas: BackgroundTasks,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TokenPair:
     """Confere o código e troca a senha, devolvendo a sessão já aberta.
 
@@ -743,7 +746,7 @@ def login(
     body: Credentials,
     request: Request,
     tarefas: BackgroundTasks,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TokenPair:
     destino, canal = _destino(body)
     ip = limite.ip_do_pedido(request)
@@ -755,11 +758,24 @@ def login(
 
     coluna = User.email if canal == "email" else User.phone
     user = db.scalar(select(User).where(coluna == destino))
+    # O mesmo bcrypt de uma conta que existe, para o tempo de resposta não
+    # contar o que a mensagem esconde.
+    guardado = user.hashed_password if user is not None else _hash_falso()
+    uid = user.id if user is not None else None
+    # A conexão volta ao estoque **durante** o bcrypt, que é lento de propósito.
+    # Segurando-a, no Postgres (estoque com limite, ver `db._estoque`) 32 logins
+    # por segundo esgotavam as conexões de cada processo, e o login seguinte
+    # esperava 30 s por uma e caía em erro 500 (teste de carga de 14/12).
+    liberar(db)
+    # Sempre um bcrypt, exista a conta ou não.
+    confere = verify_password(body.password, guardado)
+    if user is None or not confere:
+        user = None
+    else:
+        # De volta à sessão: o segundo fator e a entrada gravam na conta. Apagada
+        # no meio do bcrypt, ela some aqui e o login é recusado como os outros.
+        user = db.get(User, uid)
     if user is None:
-        # O mesmo bcrypt de uma conta que existe, para o tempo de resposta não
-        # contar o que a mensagem esconde.
-        verify_password(body.password, _hash_falso())
-    if user is None or not verify_password(body.password, user.hashed_password):
         limite.punir_login(destino, ip)
         # Uma mensagem só para "não existe" e "senha errada": distinguir as duas
         # diria a um estranho quais contas existem.
@@ -800,7 +816,7 @@ def refresh(
     body: RefreshRequest,
     request: Request,
     tarefas: BackgroundTasks,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AccessToken | JSONResponse:
     """Um access token novo e, para o app que pede (`rotacao`), um refresh novo.
 
@@ -865,7 +881,7 @@ def refresh(
 @router.get("/me", response_model=UserOut)
 def me(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> UserOut:
     """A conta, com o plano **efetivo** — não o rótulo guardado.
 
@@ -890,7 +906,7 @@ def me(
 def set_birthday(
     body: AniversarioIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Define ou apaga (`null`) o dia e o mês do aniversário.
 
@@ -905,7 +921,7 @@ def set_birthday(
 def accept_terms(
     body: TermsAccept,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Registra o aceite da versão dos termos em vigor.
 
@@ -929,7 +945,7 @@ def accept_terms(
 def list_sessions(
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[SessaoOut]:
     """Os aparelhos com a conta aberta, do uso mais recente para o mais antigo."""
     atual = getattr(request.state, "sid", None)
@@ -950,7 +966,7 @@ def list_sessions(
 def end_session(
     sessao_id: str,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Encerra a sessão de um aparelho. Ele cai na próxima requisição."""
     sessao = db.get(Sessao, sessao_id)
@@ -964,7 +980,7 @@ def end_session(
 def end_other_sessions(
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TokenPair:
     """Encerra todas as sessões menos a de quem pede.
 
@@ -984,7 +1000,7 @@ def end_other_sessions(
 def logout(
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Encerra a sessão deste aparelho no servidor.
 
@@ -1035,7 +1051,7 @@ def contact_change_start(
     body: ContactChangeStart,
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> SignupPending:
     """Manda um código para o contato **novo**. Nada muda na conta ainda.
 
@@ -1095,14 +1111,16 @@ def contact_change_start(
     )
     db.commit()
 
-    return _resposta_de_codigo(destino, canal, _enviar(destino, canal, codigo))
+    return _resposta_de_codigo(
+        destino, canal, _enviar(destino, canal, codigo, finalidade="contato")
+    )
 
 
 @router.post("/me/contact/resend", response_model=SignupPending)
 def contact_change_resend(
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> SignupPending:
     """Outro código para a mesma troca, com prazo novo e tentativas zeradas.
 
@@ -1129,7 +1147,7 @@ def contact_change_resend(
     return _resposta_de_codigo(
         pendente.destino,
         pendente.canal,
-        _enviar(pendente.destino, pendente.canal, codigo),
+        _enviar(pendente.destino, pendente.canal, codigo, finalidade="contato"),
     )
 
 
@@ -1138,7 +1156,7 @@ def contact_change_verify(
     body: ContactChangeVerify,
     tarefas: BackgroundTasks,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> User:
     """Confere o código e **aí sim** troca o contato da conta."""
     pendente = _troca_pendente(db, current_user)
@@ -1207,7 +1225,7 @@ def update_password(
     request: Request,
     tarefas: BackgroundTasks,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TokenPair:
     """Troca a senha da conta (exige a senha atual) e **derruba as outras sessões**.
 
@@ -1238,7 +1256,7 @@ def update_password(
 @router.post("/2fa/setup", response_model=TwoFactorSetupOut)
 def two_factor_setup(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TwoFactorSetupOut:
     """Gera um segredo TOTP e o URI para o QR Code. Ainda não ativa o 2FA."""
     if current_user.totp_enabled:
@@ -1258,7 +1276,7 @@ def two_factor_enable(
     body: TwoFactorEnableRequest,
     tarefas: BackgroundTasks,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response | RecoveryCodesOut:
     """Ativa o 2FA confirmando um código do autenticador.
 
@@ -1295,7 +1313,7 @@ def recovery_codes(
     request: Request,
     tarefas: BackgroundTasks,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> RecoveryCodesOut:
     """Gera códigos de recuperação novos; os anteriores param de valer."""
     if not current_user.totp_enabled:
@@ -1313,7 +1331,7 @@ def two_factor_disable(
     request: Request,
     tarefas: BackgroundTasks,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Desativa o 2FA e apaga o segredo e os códigos de recuperação.
 
@@ -1342,7 +1360,7 @@ def delete_account(
     body: DeleteAccountRequest,
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> None:
     """Exclui a conta e todos os dispositivos vinculados (senha e, se ligada, a
     verificação em duas etapas)."""

@@ -300,6 +300,136 @@ achou o limite: parou em 8.000 porque era o último degrau pedido.
   reconectando só lê. Mas o momento em que todos entram juntos existe:
   depois de um reinício do servidor.
 
+## Celulares, TURN e teste longo na A1 (12/2026)
+
+Três testes que faltavam: celulares em uso **na A1** (antes só no local), a
+retransmissão de vídeo (TURN) e uma rodada de horas, para ver se a memória
+cresce. Todos pelo mesmo workflow, escolhidos pelo `modo` do `vps.json`.
+
+**Contas descartáveis.** Celular precisa de conta com computador pareado, e
+produção não tem contas de teste. `scripts/carga/contas_a1.py` cria e apaga
+`carga-NNNNN@carga.example.com` com o computador `carga-pc-NNNNN`, tudo
+derivado de uma **semente** secreta: no A1 ela fica em `~/.carga-semente`, no
+GitHub no secret `CARGA_SEMENTE`, e os dois lados chegam às mesmas contas sem
+nenhuma senha no repositório. A senha delas é gravada com bcrypt de custo 4,
+então o login não mede o bcrypt (medido à parte). No A1, pasta `~/RemoteOne`:
+
+    openssl rand -hex 32 > ~/.carga-semente && chmod 600 ~/.carga-semente   # uma vez
+    sudo docker compose -f deploy/docker-compose.lite.yml exec -T \
+        -e CARGA_SEMENTE="$(cat ~/.carga-semente)" api python - criar 2000 < scripts/carga/contas_a1.py
+    sudo docker compose -f deploy/docker-compose.lite.yml exec -T \
+        api python - apagar < scripts/carga/contas_a1.py                      # no fim
+
+**TURN.** `scripts/carga/turn.py` abre sessões como a retransmissão mais
+comum: o computador atrás do TURN (uma porta no coturn) mandando ~1,7 Mbit/s
+ao celular, que devolve ~64 kbit/s. Mede falhas de alocação, perda e atraso.
+Uma máquina do GitHub segura ~100 sessões sem perda (medido aqui contra um
+coturn local: 100 sessões, 0% de perda, cada processo do simulador em ~30%).
+A faixa do coturn passou de 41 portas (49160-49200) para 840 (49160-49999):
+com 41, a sessão 42 falha com "508 - Cannot create socket".
+
+**Monitor.** `scripts/carga/monitor.sh iniciar` anota no A1, a cada minuto,
+processador e memória de cada contêiner, memória livre, carga e rede, em
+`~/carga-monitor.csv`; `resumo` mostra início, fim e máximo de cada serviço.
+
+Os `vps.json` de cada teste:
+
+    {"modo": "celulares", "maquinas": 4, "degraus": "250,500", "celulares": "125,250", ...}
+    {"modo": "turn", "maquinas": 4, "degraus": "10,25,50,100", "segundos": 60, ...}
+    {"modo": "celulares", "maquinas": 4, "degraus": "500", "celulares": "50", "segundos": 10800, ...}
+
+### Para achar o teto de cada ponto
+
+- **Até 8 máquinas** no workflow (cada uma não passa de ~4.000 conexões).
+- **Login com senha** (`modo: login`, `login.py`): logins por segundo nas
+  contas `carga-login-*`, que têm o bcrypt de verdade (`contas_a1.py
+  criar-login 200`). Local, com a API presa a um núcleo: ~3,5 por segundo; em 8
+  por segundo a fila passa de 11 s. É o pedido mais caro do servidor, mas só o
+  login com senha paga: abrir o app renova o acesso sem bcrypt.
+- **Reconexão em massa** (`"reconectar": true`): os computadores voltam
+  sozinhos como o agente — 1 s depois de cair, dobrando a cada falha até 30 s,
+  **sem sorteio** — e o log mostra os ligados a cada 5 s. Reinicia-se a API no
+  meio (`docker compose restart api api-1 api-2`) e mede-se a volta. Local, 300
+  computadores e 6 s fora do ar: todos de volta em ~8 s; os 2 s a mais são a
+  espera do agente (tentativas em +1, +3 e +7 s).
+- **coturn com no máximo 2 núcleos** (`cpus: 2`), para a retransmissão cheia
+  não tirar processador da API.
+
+### Os tetos medidos na A1 (12 e 13/12)
+
+Números no servidor (soma das máquinas). "Ligados" é quem terminou a entrada.
+
+| Ponto | Folgado | Onde para | O que se vê no limite |
+|---|---|---|---|
+| Computadores parados chegando juntos | 10.000 (todos em ~2 min, batida p95 0,3–0,4 s) | 20.000 pedidos: ~13.300 ligados em 3 min | 502 do Caddy na entrada, batida p95 0,6–2,2 s, `/health` p99 ~20 s, reconexão p95 3–4 min |
+| Celulares de tela aberta (cada um com seu computador) | 1.600 + 1.520: pedidos p95 ~0,5 s (2× a rede) | 2.000 + 2.000: pedidos p95 ~6 s, p99 ~10 s | Na entrada de 1.520 juntos, login p95 ~19 s e ~5% das telas sem abrir (tempo esgotado no aperto de mão) |
+| Login com senha (bcrypt real) | 8/s (p95 0,4 s) | 16/s no limite (p95 1 s em 6 máquinas, 8 s em 2); 32/s p95 22 s | Nenhum erro, só fila |
+| TURN (vídeo retransmitido, ~1,7 Mbit/s cada) | 200 sessões, 0% de perda, atraso = rede | 400 sessões: 13–16% de perda, 585 Mbit/s entregues | coturn em 382% de processador (antes do limite de 2 núcleos) |
+| 8.000 computadores pareados, 20 min | Todos ligados em ~90 s, batida p95 0,12–0,2 s o tempo todo, 0 erro | — | Na entrada, ~14.000 tentativas recusadas (502 ou tempo esgotado) que a reconexão absorveu |
+
+- **Sempre o mesmo gargalo:** a API num processo só (e o TLS no Caddy) na
+  hora em que muitos chegam juntos. Conectado e parado custa pouco.
+- **Celulares:** cada um faz um pedido a cada 3–4 s que passa pela API até o
+  computador. A parte B (abaixo) tira esses pedidos do servidor.
+- **O agente reconecta sem sorteio:** quem cai junto volta junto, e a fila na
+  entrada se repete a cada 1, 2, 4… s. Um sorteio na espera espalharia a volta.
+- O reinício da API no meio da rodada de 8.000 não foi feito; a entrada dos
+  8.000 juntos, do zero, mostra o mesmo efeito do lado do servidor.
+
+### Com a API em três processos (14/12)
+
+Mesmos testes, depois de `app/fatias.py`, do teto de entradas
+(`ENTRADAS_SIMULTANEAS`), da fila própria da entrada e do código de pareamento
+reaproveitado. Números no servidor (soma das 8 máquinas).
+
+| Ponto | Um processo (13/12) | Três processos (14/12) |
+|---|---|---|
+| Computadores **pareados** chegando juntos | — | 8.000: todos, entrada p95 ~13 s, batida p95 ~116 ms. 20.000: todos em 3 min, batida p95 ~260 ms, p99 ~1,2 s, 0 erro |
+| Celulares, perguntas pelo servidor (app antigo) | 1.600+1.520 ok; 2.000+2.000 p95 ~6 s | 2.000+2.000 p95 ~0,4 s; 3.000+3.000 p95 0,6–0,8 s; 4.000+4.000 ~4,5 s |
+| Celulares, perguntas pelo canal direto (app atual) | — | ~9.000 pares de tela aberta com batida p95 120–150 ms. O limite foi a **entrada**: com ~240 celulares por segundo entrando, login p95 ~18 s e ~45% das telas novas sem abrir em 20 s |
+| Login com senha | 8/s ok; 16/s p95 1 s na maioria | 8/s ok (0,4 s); 16/s p95 ~5 s (**pior**) |
+
+- **A primeira tentativa travou o servidor** (20.000 computadores sem conta,
+  antes do teto de entradas): ~900 ligados, 2,9 GB por processo, um processo
+  morto no teto de memória, batidas de 200 s. Cada entrada gravava no SQLite,
+  os três processos disputavam a escrita ("database is locked"), e cada um
+  aceitava milhares de entradas que ficavam esperando. É o que
+  `ENTRADAS_SIMULTANEAS` e a fila própria da entrada evitam.
+- **O que sobra é a escrita no SQLite.** Login (cria uma sessão), cadastro e
+  pareamento gravam, e três processos gravando no mesmo arquivo esperam uns
+  pelos outros. Por isso o login piorou a 16/s e a entrada dos celulares é o
+  limite. O passo seguinte, se um dia precisar, é Postgres, já pronto no
+  código: `docs/migrar-para-postgres.md`.
+- O processador da A1 (4 núcleos) é dividido entre os três processos e o
+  Caddy (TLS), que passou de 190% na chegada em massa.
+
+### No Postgres (14/12, noite)
+
+A A1 passou para o Postgres (`docs/migrar-para-postgres.md`) e os testes de
+celulares e de login foram repetidos.
+
+| Ponto | SQLite, 3 processos | Postgres, primeira rodada | Postgres, depois das correções |
+|---|---|---|---|
+| Login 16/s | p95 ~5 s | 1,5–2 s | 1,5–2 s na maioria |
+| Login 32/s | — | 5–12% de erro 500 | um 500 por máquina; lento (~45 s) por falta de processador |
+| 12.000 pares pelo canal direto | ~9.000 de tela aberta | parada geral de ~37 s, ~30% dos computadores caíram | sem parada (batida máx. 1–2 s), 100% ligados em 5 de 6 máquinas |
+| Celulares pelo servidor (app antigo) | 3.000 pares p95 0,6–0,8 s | igual; 4.000 a ~3,5 s | — |
+| 20.000 computadores pareados juntos | todos | todos, batida p95 ~0,45 s | — |
+
+**A parada de ~37 s** era um impasse em cada processo: as 40 threads das
+rotas esperavam conexão, e as 40 conexões do estoque ficavam com pedidos
+terminados esperando uma thread (para validar a resposta e fechar a sessão).
+Quem prendia a conexão até o fim era o login relendo a sessão que acabara de
+gravar. Achado com `scripts/carga/banco.sh` (as conexões do Postgres a cada
+5 s: 40 "idle in transaction" por mais de 200 s) e o `py-spy` (as 40 threads
+em `login`, esperando o estoque), reproduzido aqui com 120 logins juntos e
+corrigido (`expire_on_commit=False` e `get_db` assíncrona; ver `app/db.py`).
+Depois da correção, a anotação mostra até ~100 conexões em transação nos
+picos, mas por no máximo ~10 s cada, e nenhuma presa.
+
+O que sobra como limite é a **chegada** de muitos celulares juntos (~240
+logins por segundo mais as telas abrindo): processador da A1, sem travar.
+
 ## O que mudaria a capacidade, se um dia precisar
 
 - **Parte B (feita, falta publicar):** primeiro plano, programas abertos e
@@ -309,16 +439,21 @@ achou o limite: parou em 8.000 porque era o último degrau pedido.
 - **Menos memória por conexão**, quando a memória for o limite (com a parte
   B, é o primeiro): ~90 KB por WebSocket, boa parte buffers e objetos do
   Python por conexão.
-- **Mais de um processo** exige antes mudar o registro de quem está
-  conectado, que hoje vive na memória do processo — dois processos não se
-  enxergariam.
+- **Mais de um processo: feito em 14/12** (`backend/app/fatias.py`). Três
+  processos, cada computador morando num deles pelo primeiro caractere do
+  `device_id`; o Caddy manda ao processo dono tudo o que é daquele computador
+  (agente, tela e perguntas do celular), então o caminho pesado não cruza
+  processos. Quem está online, avisos entre processos, a memória de
+  `vinculos` e o limite de tentativas passam por um Redis. Medido aqui (4
+  núcleos divididos com o Caddy e o simulador), 4.000 computadores entrando
+  juntos: p50 de 315 ms para 119 ms, p95 de 792 ms para 252 ms. O simulador
+  dá ids que começam por hexadecimal (`?-carga-pc-*`), como o UUID do agente;
+  com os antigos (`carga-*`) tudo cairia num processo só.
 - **Mais portas no coturn**, se a retransmissão encher.
 - **Entrada mais barata: feita em 15/11** (`_entrada_do_agente` em
   `backend/app/main.py`, `_sqlite_em_wal` em `backend/app/db.py`). Medido
   aqui, com a API presa a um núcleo e 1.500 entrando juntos: p50 de 1,4 s
   para 0,3 s, p95 de 2,5 s para 0,7 s. Na A1, ver a rodada 6.
 - **A entrada ainda é o próximo limite.** O que sobra nela é o aperto de mão
-  TLS no Caddy e o trabalho da API num núcleo só. Se um dia milhares
-  precisarem voltar juntos depois de um reinício, o próximo passo seria mais
-  de um processo (que exige antes o registro de conectados fora da memória do
-  processo, como dito acima).
+  TLS no Caddy, que divide os mesmos 4 núcleos com os três processos da API.
+  Depois disso, só máquina maior ou o Caddy noutra máquina.

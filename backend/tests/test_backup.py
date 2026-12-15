@@ -270,3 +270,46 @@ def test_a_limpeza_enxerga_as_copias_cifradas(tmp_path):
 
     assert len(apagados) == 6, f"apagou {len(apagados)}"
     assert len(list(tmp_path.iterdir())) == 14
+
+
+# --- Postgres: o pg_dump chega pela entrada ----------------------------------
+
+
+def test_o_dump_do_postgres_e_gravado_cifrado(tmp_path, monkeypatch):
+    import io
+
+    from app import backup
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "backup_key", "uma-chave-guardada-em-outro-lugar")
+    conteudo = b"PGDMP" + b"x" * 3_000_000  # maior que um bloco de leitura
+    destino = backup.guardar_da_entrada(io.BytesIO(conteudo), tmp_path)
+
+    assert destino.name.startswith(PREFIXO)
+    assert destino.name.endswith(".pgdump.enc")
+    assert not list(tmp_path.glob("*.pgdump")), "o dump em claro ficou ao lado"
+    aberto = backup.decifrar(destino, "uma-chave-guardada-em-outro-lugar")
+    assert aberto.read_bytes() == conteudo
+
+
+def test_dump_vazio_nao_vira_copia(tmp_path):
+    """É o que chega quando o pg_dump falha antes de escrever."""
+    import io
+
+    from app import backup
+
+    with pytest.raises(SystemExit):
+        backup.guardar_da_entrada(io.BytesIO(b""), tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_limpeza_enxerga_as_copias_do_postgres(tmp_path):
+    for i in range(5):
+        (tmp_path / f"{PREFIXO}2026010{i}-000000.pgdump.enc").write_bytes(b"x")
+    (tmp_path / f"{PREFIXO}20260109-000000.db.enc").write_bytes(b"x")
+    apagadas = limpar_antigos(tmp_path, manter=2)
+    assert len(apagadas) == 4
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        f"{PREFIXO}20260104-000000.pgdump.enc",
+        f"{PREFIXO}20260109-000000.db.enc",
+    ]

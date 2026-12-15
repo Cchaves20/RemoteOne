@@ -183,7 +183,7 @@ do banco. O que mudou, e por quê:
   List da Oracle já o bloqueava de fora (medido: `TcpTestSucceeded: False`), mas
   era uma camada só.
 - `ufw` estava inativo. Agora ativo, com 22, 80, 443, 3478 (TCP e UDP) e
-  **49160-49200/udp** — esta última é o relay do TURN, e sem ela quem usa rede
+  **49160-49999/udp** — esta última é o relay do TURN, e sem ela quem usa rede
   móvel para de conectar.
 - `DESKSIDE_TOTP_KEY` não existia, então a cifra dos segredos de 2FA derivava do
   próprio segredo do JWT. Agora tem chave própria: um vazamento não entrega o

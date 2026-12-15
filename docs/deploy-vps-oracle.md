@@ -93,14 +93,14 @@ Na **Security List**, mais três regras com Source `0.0.0.0/0`:
 | --- | --- | --- |
 | UDP | 3478 | onde o celular e o PC pedem o relay |
 | TCP | 3478 | o mesmo, para redes que bloqueiam UDP |
-| UDP | 49160-49200 | por onde o vídeo relayado passa |
+| UDP | 49160-49999 | por onde o vídeo relayado passa |
 
 E no firewall do Ubuntu, de novo **antes** do REJECT:
 ```bash
 POS=$(sudo iptables -L INPUT --line-numbers -n | awk '$2=="REJECT"{print $1; exit}')
 sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p udp --dport 3478 -j ACCEPT
 sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p tcp --dport 3478 -j ACCEPT
-sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p udp --dport 49160:49200 -j ACCEPT
+sudo iptables -I INPUT ${POS:-1} -m state --state NEW -p udp --dport 49160:49999 -j ACCEPT
 sudo netfilter-persistent save
 ```
 
@@ -402,7 +402,8 @@ o teste: os dados são idênticos, então não há o que perder.
 ```bash
 cd ~/Deskside/deploy 2>/dev/null || cd ~/RemoteOne/deploy
 COPIA=deskside-AAAAMMDD-HHMMSS.db
-sudo docker compose -f docker-compose.lite.yml stop api
+# Os três processos da API: nenhum pode estar com o banco aberto na troca.
+sudo docker compose -f docker-compose.lite.yml stop api api-1 api-2
 # Cópia cifrada (.db.enc, com DESKSIDE_BACKUP_KEY): abre ao lado, como .db.
 [ -f "backups/$COPIA.enc" ] && sudo docker compose -f docker-compose.lite.yml \
   run --rm --no-deps api python -m app.backup --abrir "/backups/$COPIA.enc"
@@ -413,7 +414,7 @@ sudo docker run --rm -v deploy_apidata:/data -v "$PWD/backups":/b alpine \
   sh -c "rm -f /data/deskside.db-wal /data/deskside.db-shm && cp /b/$COPIA /data/deskside.db"
 # A versão aberta, sem cifra, não fica no disco: a cifrada continua lá.
 [ -f "backups/$COPIA.enc" ] && sudo rm -f "backups/$COPIA"
-sudo docker compose -f docker-compose.lite.yml start api
+sudo docker compose -f docker-compose.lite.yml start api api-1 api-2
 ```
 
 Troque o nome em `COPIA` pelo da cópia que você quer, **sem** o `.enc`.

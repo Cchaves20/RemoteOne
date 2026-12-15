@@ -36,6 +36,28 @@
 # para o VPS falha só a si mesmo — ele registra o erro, segue tentando, e os
 # outros continuam atendidos. Então acrescentar o nome novo antes de o DNS
 # propagar não tira o serviço do ar.
+# O que vale para todo repasse à API, nos quatro `reverse_proxy` lá embaixo.
+(repasse_para_a_api) {
+	# O IP de quem conectou, escrito pelo Caddy - e não lido do que o
+	# cliente mandou. O `X-Forwarded-For` aceita o que vier de fora no
+	# começo da lista, e o limite de tentativas usava esse primeiro valor:
+	# trocar o cabeçalho a cada pedido era fugir do limite por IP. O
+	# `header_up` substitui qualquer `X-Real-IP` que o cliente tenha
+	# mandado. Ver `backend/app/limite.py`, `ip_do_pedido`.
+	header_up X-Real-IP {remote_host}
+	# Na chegada em massa (milhares de computadores juntos, depois de
+	# um reinício), a API demora a aceitar conexões novas, e o Caddy
+	# desistia em 3 s com 502: o computador ia para a fila da próxima
+	# tentativa, junto com todos os outros. Teste de carga de 13/12:
+	# ~14.000 recusas na entrada de 8.000. Esperar e tentar de novo por
+	# até 15 s aqui sai mais barato que a volta inteira pela internet.
+	lb_try_duration 15s
+	lb_try_interval 250ms
+	transport http {
+		dial_timeout 10s
+	}
+}
+
 {$CADDY_DOMAINS} {
 	# ## Registro de acesso (Marco Civil da Internet, art. 15)
 	#
@@ -144,14 +166,38 @@
 	handle {
 		# A API só devolve JSON e o canal da tela: basta proibir quadros.
 		header Content-Security-Policy "frame-ancestors 'none'"
-		# O IP de quem conectou, escrito pelo Caddy - e não lido do que o
-		# cliente mandou. O `X-Forwarded-For` aceita o que vier de fora no
-		# começo da lista, e o limite de tentativas usava esse primeiro valor:
-		# trocar o cabeçalho a cada pedido era fugir do limite por IP. O
-		# `header_up` substitui qualquer `X-Real-IP` que o cliente tenha
-		# mandado. Ver `backend/app/limite.py`, `ip_do_pedido`.
-		reverse_proxy api:8000 {
-			header_up X-Real-IP {remote_host}
+
+		# ## A API em três processos
+		#
+		# Cada computador mora num processo, pelo primeiro caractere do
+		# `device_id`: `0-5` no `api`, `6-a` no `api-1`, `b-f` no `api-2`. Tudo
+		# o que é de um computador vai para o processo dele - o agente
+		# (`/ws/agent?d=<id>`), a tela (`/ws/viewer/<id>`) e as perguntas do
+		# celular (`/api/v1/devices/<id>/...`) -, e assim o celular e o
+		# computador conversam dentro de um processo, sem nada no meio. **As
+		# faixas são as de `fatia_de` em backend/app/fatias.py**: mudando uma,
+		# muda a outra.
+		#
+		# O resto (login, lista de computadores, agentes antigos sem `?d=`) vai
+		# para qualquer um. O agente antigo que cair no processo errado é
+		# recusado e tenta de novo; até se atualizar, leva umas voltas a mais.
+		@fatia1 expression `{path}.matches("(?i)^/(ws/viewer|api/v1/devices)/[6-9a]") || ({path} == "/ws/agent" && {query.d}.matches("(?i)^[6-9a]"))`
+		@fatia2 expression `{path}.matches("(?i)^/(ws/viewer|api/v1/devices)/[b-f]") || ({path} == "/ws/agent" && {query.d}.matches("(?i)^[b-f]"))`
+		@fatia0 expression `{path}.matches("^/(ws/viewer|api/v1/devices)/[^/]") || ({path} == "/ws/agent" && {query.d} != "")`
+		route {
+			reverse_proxy @fatia1 {$DESKSIDE_API_1:api-1:8000} {
+				import repasse_para_a_api
+			}
+			reverse_proxy @fatia2 {$DESKSIDE_API_2:api-2:8000} {
+				import repasse_para_a_api
+			}
+			reverse_proxy @fatia0 {$DESKSIDE_API_0:api:8000} {
+				import repasse_para_a_api
+			}
+			reverse_proxy {$DESKSIDE_API_0:api:8000} {$DESKSIDE_API_1:api-1:8000} {$DESKSIDE_API_2:api-2:8000} {
+				lb_policy round_robin
+				import repasse_para_a_api
+			}
 		}
 	}
 }

@@ -29,7 +29,20 @@ cd ~/Deskside/deploy 2>/dev/null || cd ~/RemoteOne/deploy
 # `exec -T` porque o cron não tem terminal. Sem o `-T`, o docker recusa com
 # "the input device is not a TTY" - e o backup falharia todo dia, em silêncio,
 # num log que ninguém lê até precisar restaurar.
-sudo docker compose -f docker-compose.lite.yml exec -T api python -m app.backup /backups
+# Com o Postgres (serviço `db` e `DESKSIDE_DATABASE_URL=postgresql://...`), o
+# `pg_dump` roda no contêiner do banco, na versão do servidor, e a API grava,
+# cifra e limpa. Com o SQLite, a API copia o arquivo sozinha. `pipefail`: se o
+# `pg_dump` falhar, o backup falha junto, em vez de gravar o que veio pela
+# metade.
+set -o pipefail
+URL=$(sudo docker compose -f docker-compose.lite.yml exec -T api printenv DESKSIDE_DATABASE_URL)
+case "$URL" in
+  postgres*)
+    sudo docker compose -f docker-compose.lite.yml exec -T db pg_dump -U deskside -Fc deskside \
+      | sudo docker compose -f docker-compose.lite.yml exec -T api python -m app.backup --da-entrada /backups ;;
+  *)
+    sudo docker compose -f docker-compose.lite.yml exec -T api python -m app.backup /backups ;;
+esac
 
 # Uma linha por execução, com a data: é o que permite olhar o log e ver que a
 # tarefa **rodou**, e não só que não deu erro.

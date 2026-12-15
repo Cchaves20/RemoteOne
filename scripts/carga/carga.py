@@ -118,11 +118,14 @@ def url_ws(base: str, caminho: str) -> str:
 class Computador:
     """Um agente falso. Pareado quando recebe `segredo`."""
 
-    def __init__(self, base: str, device_id: str, segredo: str | None, parar: asyncio.Event):
+    def __init__(self, base: str, device_id: str, segredo: str | None, parar: asyncio.Event,
+                 reconectar: bool = False, sem_sorteio: bool = False):
         self.base = base
         self.device_id = device_id
         self.segredo = segredo
         self.parar = parar
+        self.reconectar = reconectar
+        self.sem_sorteio = sem_sorteio
         self.pronto = asyncio.Event()
         # De pé agora: entrou, recebeu o welcome e a conexão não caiu. É a
         # conta que diz se o degrau tem mesmo os computadores que pediu.
@@ -130,10 +133,37 @@ class Computador:
         self._batidas: list[float] = []
 
     async def rodar(self) -> None:
+        if not self.reconectar:
+            await self._uma_vez()
+            return
+        # Como o agente de verdade (`proxima_espera` e `com_sorteio` em
+        # agent/src/client.rs): depois de uma queda, 1 s; a cada falha, o
+        # dobro, até 30 s; e dorme um ponto sorteado entre a metade e o total.
+        # `--sem-sorteio` volta ao agente antigo, que tentava todos juntos.
+        espera = 1.0
+        caiu_em = None
+        while not self.parar.is_set():
+            conectou = await self._uma_vez(caiu_em)
+            if self.parar.is_set():
+                break
+            if conectou:
+                espera = 1.0
+                caiu_em = time.perf_counter()
+            elif caiu_em is None:
+                caiu_em = time.perf_counter()
+            else:
+                espera = min(espera * 2, 30.0)
+            await asyncio.sleep(espera if self.sem_sorteio else espera * random.uniform(0.5, 1.0))
+
+    async def _uma_vez(self, caiu_em: float | None = None) -> bool:
+        """Uma conexão, do hello até cair. Devolve se chegou a entrar."""
         inicio = time.perf_counter()
+        entrou = False
         try:
             async with websockets.connect(
-                url_ws(self.base, "/ws/agent"),
+                # Com o id na URL, como o agente desde 12/2026: o Caddy manda a
+                # conexão direto ao processo da API dono deste computador.
+                url_ws(self.base, f"/ws/agent?d={self.device_id}"),
                 open_timeout=20,
                 ping_interval=None,
                 max_size=None,
@@ -151,7 +181,10 @@ class Computador:
                 if welcome.get("type") != "welcome":
                     raise RuntimeError(f"esperava welcome, veio {welcome.get('type')}")
                 MEDIDAS.tempo("computador_entra", (time.perf_counter() - inicio) * 1000)
+                if caiu_em is not None:
+                    MEDIDAS.tempo("reconexao", (time.perf_counter() - caiu_em) * 1000)
                 self.ligado = True
+                entrou = True
                 self.pronto.set()
                 batedor = asyncio.create_task(self._bater(ws))
                 try:
@@ -164,6 +197,7 @@ class Computador:
                 MEDIDAS.erro("computador_conexao", f"{type(e).__name__}: {e}")
         finally:
             self.pronto.set()
+        return entrou
 
     async def _bater(self, ws) -> None:
         # Espalhado no tempo, como computadores ligados em horas diferentes.
@@ -321,6 +355,13 @@ class Celular:
             async def pedir():
                 async with self.cliente.get(caminho, headers=cabecalho) as r:
                     corpo = await r.read()
+                    if r.status == 401 and "senha" in self.conta:
+                        # O acesso vale 15 minutos: num teste longo, vence.
+                        # O app renova; o simulador entra de novo.
+                        token = await medir("celular_renova", self._entrar())
+                        if token:
+                            cabecalho["Authorization"] = f"Bearer {token}"
+                        return
                     if r.status != 200:
                         raise RuntimeError(f"HTTP {r.status}: {corpo[:80]!r}")
             await medir(nome, pedir())
@@ -392,10 +433,7 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
     medem pelo mesmo intervalo, e cada um entrega os tempos crus ao processo
     principal, que junta e decide se sobe mais.
     """
-    contas = []
-    if args.contas:
-        with open(args.contas) as f:
-            contas = json.load(f)
+    contas = carregar_contas(args)
     ATRASO_MS["list_apps"] = args.atraso_programas_ms
     degraus = [int(x) for x in args.degraus.split(",")]
     celulares_degraus = (
@@ -430,9 +468,10 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
                 feitos_pc.add(i)
                 if contas:
                     comp = Computador(args.url, contas[i]["device_id"], contas[i]["segredo"],
-                                      parar)
+                                      parar, args.reconectar, args.sem_sorteio)
                 else:
-                    comp = Computador(args.url, f"{prefixo}-{i:05d}", None, parar)
+                    comp = Computador(args.url, f"{i % 16:x}-{prefixo}-{i:05d}", None, parar,
+                                      args.reconectar, args.sem_sorteio)
                 computadores.append(asyncio.create_task(comp.rodar()))
                 todos_pc.append(comp)
                 novos.append(comp)
@@ -458,9 +497,16 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
             await esperar_barreira()
             MEDIDAS.zerar()  # a espera pelos outros processos não conta
             fim = time.monotonic() + args.segundos
+            proxima_serie = 0.0
             while time.monotonic() < fim:
                 if indice == 0:
                     await saude(cliente)
+                if args.serie and time.monotonic() >= proxima_serie:
+                    # Uma linha a cada 5 s por processo: é o que mostra a
+                    # queda e a volta quando a API é reiniciada no meio.
+                    proxima_serie = time.monotonic() + 5
+                    print(f"serie {time.strftime('%H:%M:%S', time.gmtime())} p{indice} "
+                          f"ligados={sum(c.ligado for c in todos_pc)}/{len(todos_pc)}", flush=True)
                 await asyncio.sleep(1)
             medidas = MEDIDAS.zerar()
             fila.put((entrada, medidas, sum(c.ligado for c in todos_pc)))
@@ -472,6 +518,27 @@ async def fatia(args, indice: int, n: int, fila, barreira, parar_tudo) -> None:
         for t in computadores + celulares:
             t.cancel()
         await asyncio.gather(*computadores, *celulares, return_exceptions=True)
+
+
+def carregar_contas(args) -> list[dict]:
+    """As contas pareadas: do arquivo do `preparar_local.py` ou da semente.
+
+    Com a semente (A1), as contas são as que `contas_a1.py criar` gravou no
+    servidor; `--inicio` separa a faixa de cada máquina do gerador, para duas
+    não usarem a mesma conta.
+    """
+    if args.contas:
+        with open(args.contas) as f:
+            return json.load(f)
+    if args.semente:
+        from contas_a1 import contas
+
+        semente = os.environ.get("CARGA_SEMENTE", "")
+        if len(semente) < 32:
+            raise SystemExit("--semente sem CARGA_SEMENTE no ambiente")
+        degraus = [int(x) for x in args.degraus.split(",")]
+        return contas(semente, args.inicio, max(degraus))
+    return []
 
 
 def _rodar_fatia(args, indice, n, fila, barreira, parar_tudo) -> None:
@@ -501,9 +568,8 @@ def principal(args) -> int:
     if len(celulares_degraus) != len(degraus):
         print("--celulares-por-degrau precisa de um número por degrau", file=sys.stderr)
         return 2
-    if args.contas:
-        with open(args.contas) as f:
-            quantas = len(json.load(f))
+    if args.contas or args.semente:
+        quantas = len(carregar_contas(args))
         if max(degraus) > quantas:
             print(f"só há {quantas} contas para {max(degraus)} computadores", file=sys.stderr)
             return 2
@@ -564,14 +630,21 @@ def principal(args) -> int:
         # aparecia em lugar nenhum: na rodada de 14/11 na A1, de 2.000 a 5.000
         # o servidor segurou só ~1.000 (o limite de arquivos abertos da API) e
         # o resultado saiu "sem erros".
-        fases = list(linha["entrada"].values()) + list(linha["medidas"].values())
+        # Com `--reconectar`, entrar demorando e levar 502 antes de conseguir é
+        # o que se quer ver, e não motivo para parar: aí manda quem ficou de
+        # fora no fim do degrau e o tempo das operações de quem já está dentro.
+        ignorar = ({"reconexao", "computador_entra", "computador_conexao"}
+                   if args.reconectar else set())
+        fases = [v for nome, v in list(linha["entrada"].items()) + list(linha["medidas"].items())
+                 if nome not in ignorar]
         total = sum(v["n"] + v["erros"] for v in fases)
         erros = sum(v["erros"] for v in fases)
         faltam = alvo - linha["ligados"]
         # O atraso que o próprio computador simulado leva não é do servidor.
         descontar = {"programas_abertos": args.atraso_programas_ms}
         pior_p95 = max(
-            (v["p95"] - descontar.get(nome, 0) for nome, v in linha["medidas"].items()),
+            (v["p95"] - descontar.get(nome, 0) for nome, v in linha["medidas"].items()
+             if nome not in ignorar),
             default=0,
         )
         if (erros > args.teto_erros * max(1, total) or pior_p95 > args.teto_ms
@@ -619,6 +692,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--url", required=True, help="endereço do backend (http/https)")
     p.add_argument("--contas", help="arquivo do preparar_local.py (computadores pareados)")
+    p.add_argument("--semente", action="store_true",
+                   help="contas da semente em CARGA_SEMENTE (ver contas_a1.py)")
+    p.add_argument("--inicio", type=int, default=0,
+                   help="com --semente: a primeira conta desta máquina")
     p.add_argument("--degraus", default="25,50,100,200", help="computadores em cada degrau")
     p.add_argument("--celulares-por-degrau", help="celulares em cada degrau (exige --contas)")
     p.add_argument("--painel", action="store_true", help="celulares com as métricas abertas")
@@ -636,6 +713,12 @@ if __name__ == "__main__":
                    help="as perguntas da tela vão pelo canal direto (não passam pelo servidor)")
     p.add_argument("--entrar", action="store_true",
                    help="celulares fazem login com senha (senão usam o acesso já aberto)")
+    p.add_argument("--reconectar", action="store_true",
+                   help="computadores voltam quando a conexão cai, como o agente")
+    p.add_argument("--sem-sorteio", action="store_true",
+                   help="com --reconectar, voltam todos juntos, como o agente antes de 12/2026")
+    p.add_argument("--serie", action="store_true",
+                   help="imprime os computadores ligados a cada 5 s (hora UTC)")
     p.add_argument("--processos", type=int, default=1,
                    help="processos simulando (um por núcleo livre)")
     sys.exit(principal(p.parse_args()))

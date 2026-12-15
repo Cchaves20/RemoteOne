@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     version: str = "0.1.0"
     database_url: str = "postgresql://deskside:deskside@localhost:5432/deskside"
     redis_url: str = "redis://localhost:6379/0"
+    #: Em quantos processos a API roda, e qual é este (0, 1, 2...). Cada
+    #: computador mora num processo, escolhido pelo começo do `device_id`, e o
+    #: Caddy manda para lá tudo o que é dele. Com 1 (o padrão), tudo vive neste
+    #: processo e o Redis não é usado. Ver `app/fatias.py`.
+    fatias: int = 1
+    fatia: int = 0
 
     # Autenticação. **Sem padrão de propósito** — ver `_segredo_de_emergencia`.
     jwt_secret: str = ""

@@ -58,7 +58,10 @@ class User(Base):
     )
     # Verificação em duas etapas (TOTP). O segredo fica pendente até o usuário
     # confirmar um código; só então `totp_enabled` vira verdadeiro.
-    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 255, e não 64: o segredo é guardado cifrado (`app.cofre`, ~150
+    # caracteres). O SQLite ignora o tamanho declarado e aceitava; o Postgres
+    # recusa o que não cabe, e ligar o 2FA dava erro 500.
+    totp_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(default=False)
     #: O último passo de 30 s do autenticador já aceito (ver
     #: `app/segundo_fator.py`). Um código vale por um minuto e meio; sem isto,

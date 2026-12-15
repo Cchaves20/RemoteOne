@@ -34,8 +34,10 @@ services:
     # O Caddy segura uma conexão criptografada por computador ligado e por
     # celular, mais a dele até a API: ~120 KB cada. Com 512 MB ele foi morto
     # por falta de memória perto de 4.000 computadores (teste de carga de
-    # 15/11 na A1), e todos caíram juntos. 2 GB dão perto de 16.000.
-    mem_limit: 2g
+    # 15/11 na A1), e todos caíram juntos. Com 2 GB chegou a 1,8 GB perto de
+    # 13.000 (13/12): 6 GB deixam a memória longe de ser o limite, e a A1 tem
+    # 23 GB (o pico dos testes deixou 20 GB livres).
+    mem_limit: 6g
     ports:
       - "80:80"
       - "443:443"
@@ -52,7 +54,7 @@ services:
       # Diz ao Go onde fica o teto: perto dele, o coletor de lixo trabalha
       # mais, em vez de deixar a memória crescer até o kernel matar o
       # processo. Abaixo do `mem_limit`, com folga para o que não é heap.
-      GOMEMLIMIT: 1800MiB
+      GOMEMLIMIT: 5500MiB
     volumes:
       # A **pasta**, não o arquivo. Montar um arquivo solto prende o contêiner
       # ao inode: o `git reset --hard` substitui o arquivo (inode novo) e o
@@ -69,6 +71,8 @@ services:
       - caddy_config:/config
     depends_on:
       - api
+      - api-1
+      - api-2
 
   # Acerta o dono do volume **antes** de a API subir.
   #
@@ -94,8 +98,22 @@ services:
       - ./backups:/backups
     restart: "no"
 
-  api:
+  # ## A API, em três processos
+  #
+  # Um processo Python usa um núcleo, e no teste de carga de 13/12 era ele que
+  # parava a chegada em massa dos computadores e os celulares de tela aberta.
+  # Agora são três, `api`, `api-1` e `api-2`, iguais a não ser pelo número
+  # (`DESKSIDE_FATIA`). Cada computador mora num deles e o Caddy manda para lá
+  # tudo o que é dele (ver `backend/app/fatias.py` e o Caddyfile). O pouco que
+  # cruza de um processo para outro passa pelo `redis`, abaixo.
+  #
+  # O `api` é o primeiro: só ele cria as tabelas e faxina o banco, e os
+  # outros dois só sobem depois de ele estar saudável. Os três usam o mesmo
+  # SQLite, que em WAL aceita vários processos na mesma máquina. Os comandos
+  # de manutenção (`exec api ...`) continuam iguais.
+  api: &api
     build: ../backend
+    image: deskside-api
     restart: unless-stopped
     logging: *logs
     # O servidor responde? Sem isto o Docker só sabe se o processo existe, e
@@ -111,6 +129,13 @@ services:
     depends_on:
       init-permissoes:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      # Só existe com o perfil `postgres` ligado (ver o serviço `db`); sem
+      # ele, `required: false` segue sem o banco, como até hoje.
+      db:
+        condition: service_healthy
+        required: false
     # Endurecimento do contêiner. Nenhum destes conserta um buraco que existe
     # hoje — os três reduzem o que um buraco futuro renderia.
     security_opt:
@@ -130,9 +155,13 @@ services:
     #
     # 2 GB na A1 (23 GB). Era 512 MB na VM de 1 GB, e isso era também o teto
     # de capacidade: ~80 KB por computador ligado e ~180 KB por par celular +
-    # computador (docs/teste-de-carga.md). Com 2 GB, cerca de 10.000 pares, e
-    # ainda sobra máquina de sobra para o contêiner morrer sozinho.
-    mem_limit: 2g
+    # computador (docs/teste-de-carga.md). Com 2 GB num processo só ela chegou
+    # a 1,5 GB nos testes de 13/12 e não devolveu a memória depois (o Python
+    # guarda o que já pediu ao sistema): a próxima chegada em massa batia no
+    # teto e todos caíam juntos. 3 GB **por processo** (9 GB nos três, cada um
+    # com um terço dos computadores), e a A1 ainda sobra para o contêiner
+    # morrer sozinho.
+    mem_limit: 3g
     # Cada computador ligado é uma conexão, e cada conexão um arquivo aberto.
     # O padrão do contêiner é 1.024 (o Python não sobe o próprio limite, ao
     # contrário do Caddy, que é Go), e com ~1.000 computadores a API parava de
@@ -143,6 +172,10 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+    # A fila de conexões esperando a API aceitar. O `--backlog` do uvicorn
+    # (Dockerfile) pede 8.192, mas o kernel corta no `somaxconn` do contêiner.
+    sysctls:
+      net.core.somaxconn: 8192
     # **Todo** o `.env` entra no contêiner, e não só as variáveis listadas
     # abaixo. A lista explícita era o caminho anterior, e ela tem um modo de
     # falhar que não deixa rastro: uma variável nova no `.env` — as de SMTP
@@ -156,9 +189,15 @@ services:
     # vence `env_file`, então as guardas continuam valendo.
     env_file:
       - .env
-    environment:
+    environment: &api_env
       # SQLite num volume persistente (4 barras = caminho absoluto /data/...).
-      DESKSIDE_DATABASE_URL: sqlite:////data/deskside.db
+      # Depois da migração para o Postgres, o `.env` diz
+      # `DESKSIDE_DATABASE_URL=postgresql://deskside:<senha>@db:5432/deskside`
+      # e este padrão deixa de valer (docs/migrar-para-postgres.md).
+      DESKSIDE_DATABASE_URL: ${DESKSIDE_DATABASE_URL:-sqlite:////data/deskside.db}
+      DESKSIDE_FATIAS: "3"
+      DESKSIDE_FATIA: "0"
+      DESKSIDE_REDIS_URL: redis://redis:6379/0
       DESKSIDE_JWT_SECRET: ${DESKSIDE_JWT_SECRET:?renomeie REMOTEONE_JWT_SECRET para DESKSIDE_JWT_SECRET no deploy/.env}
       # TURN: o backend entrega o endereço e gera as credenciais temporárias.
       # Vazio = só STUN (é o comportamento de antes).
@@ -189,6 +228,101 @@ services:
       - ./certs:/certs:ro
     # Sem `ports:` — só o Caddy alcança a API (rede interna).
 
+  api-1:
+    <<: *api
+    environment:
+      <<: *api_env
+      DESKSIDE_FATIA: "1"
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # Só existe com o perfil `postgres` ligado (ver o serviço `db`); sem
+      # ele, `required: false` segue sem o banco, como até hoje.
+      db:
+        condition: service_healthy
+        required: false
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *api_env
+      DESKSIDE_FATIA: "2"
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # Só existe com o perfil `postgres` ligado (ver o serviço `db`); sem
+      # ele, `required: false` segue sem o banco, como até hoje.
+      db:
+        condition: service_healthy
+        required: false
+
+  # O Postgres, para quando o SQLite não der mais conta das gravações dos três
+  # processos (docs/teste-de-carga.md, 14/12). **Desligado** até a migração:
+  # só sobe com `COMPOSE_PROFILES=postgres` no `.env`, e a senha vem de
+  # `POSTGRES_PASSWORD`, também no `.env`. O passo a passo, com a volta atrás,
+  # está em docs/migrar-para-postgres.md.
+  #
+  # `max_connections` 200: cada processo da API guarda até 40 conexões (ver
+  # `app/db.py`), 120 no total, e sobra para o backup e a manutenção.
+  #
+  # `synchronous_commit=off`: o commit não espera o disco confirmar a escrita.
+  # É a mesma troca que o SQLite fazia aqui (`synchronous=NORMAL` em WAL, ver
+  # `app/db.py`): uma queda de **energia** pode perder os últimos instantes de
+  # gravação, mas o banco nunca corrompe, e queda do processo não perde nada.
+  # Sem isto, cada login e cada pareamento esperavam o disco de rede da Oracle.
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      POSTGRES_USER: deskside
+      POSTGRES_DB: deskside
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB", "-c", "synchronous_commit=off"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "deskside"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    shm_size: 256m
+    # Sem `ports:`: só a API o alcança, pela rede interna.
+
+  # O que os processos da API dividem: quem está online, os avisos de um para
+  # outro e o limite de tentativas (ver `backend/app/fatias.py`). Nada aqui
+  # precisa sobreviver a um reinício - quem está online se reescreve sozinho,
+  # e o limite recomeça -, então sem disco: nem `save`, nem `appendonly`.
+  #
+  # O teto de memória com `volatile-ttl`: cheio, ele joga fora primeiro o que
+  # já ia vencer, que são as contagens do limite. A lista de quem está online
+  # não vence e nunca sai por falta de espaço.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logs
+    user: redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-ttl"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 320m
+    # Sem `ports:`: só a API o alcança, pela rede interna.
+
   # Servidor de relay (TURN). Sem ele, celular no 5G + computador atrás do
   # roteador de casa **não** fecham conexão direta: os dois lados estão atrás
   # de NAT que não deixa nada entrar, e nenhum par de candidatos funciona. O
@@ -207,6 +341,11 @@ services:
     # Idem Caddy: escuta na 3478 e usa a rede do host, então as capacidades
     # ficam. O teto de memória vale do mesmo jeito.
     mem_limit: 192m
+    # Dois dos quatro núcleos, no máximo. No teste de carga de 12/2026, com
+    # 400 sessões retransmitidas o coturn chegou a 382% (a máquina inteira) e
+    # a API passou a disputar processador com ele. Com o teto, o pior caso é
+    # o vídeo retransmitido piorar, e não o app inteiro ficar lento.
+    cpus: 2
     # Sem shell e sem entrypoint próprio: quem substitui as variáveis é o
     # compose, aqui, antes de o contêiner existir. A versão anterior passava
     # por `sh -c` para descobrir o IP público sozinha, e quando algo ali
@@ -234,10 +373,12 @@ services:
       - --use-auth-secret
       - --static-auth-secret=${DESKSIDE_TURN_SECRET:?renomeie REMOTEONE_TURN_SECRET para DESKSIDE_TURN_SECRET no deploy/.env}
       - --realm=${DOMAIN}
-      # Faixa curta de propósito: são 40 portas, o suficiente para dezenas de
-      # sessões, e é o que se precisa liberar no firewall da nuvem.
+      # Uma porta por lado retransmitido: 840 portas, umas 400 sessões ao mesmo
+      # tempo. Eram 41 (49160-49200), um teto de 20 a 40 sessões que o teste
+      # de carga de 12/2026 confirmou. A faixa inteira precisa estar liberada
+      # na Security List da Oracle e no iptables da VM (docs/migrar-para-a1.md).
       - --min-port=49160
-      - --max-port=49200
+      - --max-port=49999
       - --no-multicast-peers
       # Na Oracle (e em quase toda nuvem) a VM só enxerga o IP privado; sem
       # isto o coturn anuncia o endereço errado e ninguém o alcança.
@@ -249,3 +390,4 @@ volumes:
   caddy_data:
   caddy_config:
   apidata:
+  pgdata:

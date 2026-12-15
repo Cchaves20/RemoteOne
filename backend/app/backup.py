@@ -30,6 +30,14 @@ recriado com o volume errado.
 Levar a cópia para fora é a outra metade, e ela é feita de onde já existe uma
 chave SSH: `scripts/atualizar.cmd -Backup` baixa a mais recente para o
 computador de casa. Ver `docs/deploy-vps-oracle.md`.
+
+## Com o Postgres
+
+O `pg_dump` mora no contêiner do banco (`db`), na versão certa do servidor, e
+não nesta imagem. `deploy/backup.sh` o roda lá e passa a saída para cá por
+`--da-entrada`, que grava, cifra e limpa como no SQLite. A cópia sai com
+`SUFIXO_PG` (`.pgdump`, formato próprio do `pg_dump`) e volta com o
+`pg_restore` (ver `docs/migrar-para-postgres.md`).
 """
 
 from __future__ import annotations
@@ -56,8 +64,11 @@ SUFIXO = ".db"
 #: O que se acrescenta ao nome quando a cópia sai cifrada.
 SUFIXO_CIFRADO = ".enc"
 
+#: A cópia do Postgres (`pg_dump -Fc`).
+SUFIXO_PG = ".pgdump"
 
-def nome_do_arquivo(quando: datetime | None = None) -> str:
+
+def nome_do_arquivo(quando: datetime | None = None, sufixo: str = SUFIXO) -> str:
     """O nome da cópia de um instante.
 
     Em UTC e com hora, não só a data: um backup manual feito antes de mexer no
@@ -65,7 +76,7 @@ def nome_do_arquivo(quando: datetime | None = None) -> str:
     o que se quer preservar quando algo dá errado logo depois.
     """
     agora = quando or datetime.now(UTC)
-    return f"{PREFIXO}{agora.strftime('%Y%m%d-%H%M%S')}{SUFIXO}"
+    return f"{PREFIXO}{agora.strftime('%Y%m%d-%H%M%S')}{sufixo}"
 
 
 def fazer_backup(origem: Path, destino: Path) -> Path:
@@ -128,7 +139,9 @@ def _e_copia(p: Path) -> bool:
     até o disco encher. Um backup que enche o disco derruba o servidor que ele
     existe para proteger.
     """
-    return p.name.endswith(SUFIXO) or p.name.endswith(SUFIXO + SUFIXO_CIFRADO)
+    return any(
+        p.name.endswith(s) or p.name.endswith(s + SUFIXO_CIFRADO) for s in (SUFIXO, SUFIXO_PG)
+    )
 
 
 def cifrar(caminho: Path, chave: str) -> Path:
@@ -168,9 +181,31 @@ def decifrar(caminho: Path, chave: str) -> Path:
 
 def rodar(origem: Path, pasta: Path, manter: int = MANTER_POR_PADRAO) -> Path:
     """Faz a cópia e limpa as antigas. É o que a tarefa agendada chama."""
+    return _guardar(fazer_backup(origem, pasta / nome_do_arquivo()), pasta, manter)
+
+
+def guardar_da_entrada(
+    entrada, pasta: Path, manter: int = MANTER_POR_PADRAO
+) -> Path:
+    """Grava o `pg_dump` que chega por `entrada`, cifra e limpa as antigas.
+
+    Recusa uma entrada vazia: é o que chega quando o `pg_dump` falha antes de
+    escrever, e uma "cópia" de zero bytes só seria descoberta na restauração.
+    """
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / nome_do_arquivo(sufixo=SUFIXO_PG)
+    with destino.open("wb") as f:
+        while bloco := entrada.read(1 << 20):
+            f.write(bloco)
+    if destino.stat().st_size == 0:
+        destino.unlink()
+        raise SystemExit("o pg_dump não mandou nada: a cópia não foi feita")
+    return _guardar(destino, pasta, manter)
+
+
+def _guardar(destino: Path, pasta: Path, manter: int) -> Path:
     from app.config import settings
 
-    destino = fazer_backup(origem, pasta / nome_do_arquivo())
     if settings.backup_key:
         destino = cifrar(destino, settings.backup_key)
     else:
@@ -195,8 +230,8 @@ def _caminho_do_banco() -> Path:
     url = settings.database_url
     if not url.startswith("sqlite"):
         raise SystemExit(
-            "este backup é do SQLite; para Postgres, use pg_dump "
-            f"(DESKSIDE_DATABASE_URL={url})"
+            "o banco é o Postgres: a cópia sai pelo deploy/backup.sh, que roda o "
+            "pg_dump no contêiner do banco e manda para `--da-entrada`"
         )
     # sqlite:////data/x.db -> /data/x.db ; sqlite:///./x.db -> ./x.db
     caminho = url.split("///", 1)[-1]
@@ -220,6 +255,12 @@ def main() -> None:
             raise SystemExit("DESKSIDE_BACKUP_KEY não está definida neste ambiente")
         aberto = decifrar(Path(sys.argv[2]), settings.backup_key)
         print(f"aberto: {aberto} ({aberto.stat().st_size} bytes)")
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] == "--da-entrada":
+        pasta = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("/backups")
+        destino = guardar_da_entrada(sys.stdin.buffer, pasta)
+        print(f"backup: {destino} ({destino.stat().st_size} bytes)")
         return
 
     pasta = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/backups")

@@ -4,17 +4,18 @@ import hmac
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 import jwt
 from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
-from app import controle, entrega, faxina, lojas, pairing, vinculos
-from app.agents import AgentRegistry
+from app import controle, entrega, fatias, faxina, lojas, pairing, vinculos
+from app.agents import registry
 from app.auth import get_current_user
 from app.auth import router as auth_router
-from app.automations import enviar_agenda
+from app.automations import montar_agenda
 from app.automations import router as automations_router
 from app.compras import router as compras_router
 from app.config import settings
@@ -74,12 +75,21 @@ logger = logging.getLogger("deskside")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Cria as tabelas ausentes na subida (MVP; futuramente via Alembic).
-    init_db()
+    # Com a API em vários processos (`app.fatias`), só o primeiro cria as
+    # tabelas e faxina o banco: três fazendo a mesma migração ao mesmo tempo
+    # brigariam pelo `ALTER TABLE`, e três faxinas apagariam as mesmas linhas.
+    # Os outros sobem depois dele (o compose espera o primeiro estar saudável).
+    primeiro = fatias.esta() == 0
+    if primeiro:
+        # Cria as tabelas ausentes na subida (MVP; futuramente via Alembic).
+        init_db()
     _acalmar_o_coletor()
-    faxineira = asyncio.create_task(_faxina_periodica())
+    faxineira = asyncio.create_task(_faxina_periodica()) if primeiro else None
+    pontes = fatias.subir()
     yield
-    faxineira.cancel()
+    for tarefa in (faxineira, *pontes):
+        if tarefa is not None:
+            tarefa.cancel()
 
 
 async def _faxina_periodica() -> None:
@@ -146,8 +156,6 @@ app.include_router(compras_router)
 # Anota no diário as requisições HTTP que passam de 1 s (ver app/cronometro.py).
 app.add_middleware(Cronometro)
 
-# Registro de agentes conectados (em memória; ver app/agents.py).
-registry = AgentRegistry()
 
 
 # Recursos que este código sabe fazer, para dar de responder "o que está no ar
@@ -230,7 +238,7 @@ def api_root() -> dict[str, str]:
 @app.get("/api/v1/agents")
 def list_agents(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     """Os computadores **desta conta** que estão conectados agora.
 
@@ -254,8 +262,9 @@ def list_agents(
     Agora exige login e mostra **apenas os aparelhos do próprio dono** — que é
     tudo para o que a listagem servia.
     """
-    meus = {d.device_id for d in pairing.list_devices(db, current_user)}
-    return {"agents": [a.as_dict() for a in registry.list() if a.device_id in meus]}
+    meus = [d.device_id for d in pairing.list_devices(db, current_user)]
+    locais = [a.as_dict() for a in registry.list() if a.device_id in meus]
+    return {"agents": fatias.agentes(meus, locais)}
 
 
 async def _mandar_agenda(device_id: str) -> None:
@@ -266,13 +275,21 @@ async def _mandar_agenda(device_id: str) -> None:
     próxima reconexão tenta de novo.
     """
     try:
-        with SessionLocal() as db:
-            device = pairing.get_device(db, device_id)
-            if device is None:
-                return
-            await enviar_agenda(db, device.user_id, device_id)
+        # A leitura numa thread (ver `viewer_ws`): esta roda na entrada de
+        # **todo** computador, e numa chegada em massa são milhares.
+        agenda = await asyncio.to_thread(_agenda_do_banco, device_id)
+        if agenda is not None:
+            await fatias.enviar_ao_agente(device_id, {"type": "set_schedule", "items": agenda})
     except Exception:
         logger.exception("falha ao enviar a agenda para %s", device_id)
+
+
+def _agenda_do_banco(device_id: str) -> list[dict] | None:
+    with SessionLocal() as db:
+        device = pairing.get_device(db, device_id)
+        if device is None:
+            return None
+        return montar_agenda(db, device.user_id, device_id)
 
 
 def _paired_email(device_id: str) -> str | None:
@@ -329,7 +346,7 @@ def _pairing_intro(hello: Hello, email: str | None) -> dict:
     if email is not None:
         return Paired(user_email=email).model_dump()
     with SessionLocal() as db:
-        code = pairing.create_pairing_request(
+        code, resta = pairing.pedido_de_pareamento(
             db,
             hello.device_id,
             hello.hostname,
@@ -337,11 +354,35 @@ def _pairing_intro(hello: Hello, email: str | None) -> dict:
             settings.pairing_ttl_seconds,
             maquina=hello.maquina,
         )
-    return PairCode(code=code, expires_in_seconds=settings.pairing_ttl_seconds).model_dump()
+    return PairCode(code=code, expires_in_seconds=resta).model_dump()
 
 
 class SegredoRecusado(Exception):
     """O agente não provou ser este computador."""
+
+
+#: Quantos agentes podem estar entrando ao mesmo tempo neste processo (entre
+#: o `hello` e o `welcome`). Quem passa disso é recusado na hora
+#: (`CODIGO_OCUPADO`), sem tocar no banco, e tenta de novo com a espera
+#: sorteada do agente.
+#:
+#: Sem o teto, no teste de carga de 14/12 (20.000 computadores chegando juntos
+#: na API em três processos), cada processo aceitava milhares de entradas que
+#: ficavam esperando o banco, enquanto o computador do outro lado desistia em
+#: 20 s e tentava de novo: a memória foi a 2,9 GB por processo com ~1.000
+#: computadores de fato ligados, um processo morreu no teto, e os que já
+#: estavam ligados pararam de receber resposta. Recusar cedo custa uma conexão
+#: curta; aceitar o que não se consegue atender custa o servidor inteiro.
+ENTRADAS_SIMULTANEAS = 500
+_entrando = 0
+
+#: As consultas da entrada rodam aqui, e não no estoque de threads padrão do
+#: `asyncio.to_thread`. No mesmo estoque, uma fila de entradas esperando o
+#: banco segurava também a batida de quem já estava ligado (ela consulta o
+#: banco quando a memória de `vinculos` vence) - e no teste de 14/12 as
+#: batidas chegaram a 200 s de atraso. Separadas, a entrada em massa só
+#: atrasa a entrada.
+_estoque_da_entrada = ThreadPoolExecutor(max_workers=4, thread_name_prefix="entrada")
 
 
 def _entrada_do_agente(hello: Hello) -> tuple[str | None, bool, bool, dict]:
@@ -506,27 +547,47 @@ async def agent_ws(websocket: WebSocket) -> None:
             await websocket.close()
             return
 
+        # Com a API em vários processos, este computador pode não ser deste.
+        # Agente novo não chega aqui (o Caddy usa o `?d=` da URL); o antigo,
+        # sim, e tenta de novo - cada tentativa cai num processo diferente.
+        # Antes de qualquer consulta ao banco: recusar tem de ser barato.
+        if not fatias.minha(message.device_id):
+            await websocket.close(code=CODIGO_OUTRO_PROCESSO)
+            return
+
         device_id = message.device_id
         hostname = message.hostname
         os_name = message.os
         maquina = message.maquina
 
+        # Cheio: recusa antes de qualquer trabalho (ver `ENTRADAS_SIMULTANEAS`).
+        global _entrando
+        if _entrando >= ENTRADAS_SIMULTANEAS:
+            await websocket.close(code=CODIGO_OCUPADO)
+            return
+
         # **Antes** de registrar. Registrar sobrepõe a conexão anterior daquele
         # device_id, então fazer isso antes de conferir o segredo entregaria a
         # arma pela culatra: bastaria um hello inválido para derrubar o agente
         # de verdade, mesmo sendo recusado logo em seguida.
+        _entrando += 1
         try:
-            segredo_emitido, autenticado, pareado, intro = await asyncio.to_thread(
-                _entrada_do_agente, message
+            segredo_emitido, autenticado, pareado, intro = (
+                await asyncio.get_running_loop().run_in_executor(
+                    _estoque_da_entrada, _entrada_do_agente, message
+                )
             )
         except SegredoRecusado as recusa:
             logger.warning("agente recusado (%s): %s", recusa, device_id)
             await websocket.send_json(Error(message=str(recusa)).model_dump())
             await websocket.close(code=4401)
             return
+        finally:
+            _entrando -= 1
 
-        registry.register(message)
+        info = registry.register(message)
         manager.register(device_id, websocket)
+        await fatias.entrou(device_id, info.as_dict())
         logger.info("agente conectado: %s (%s)", device_id, message.hostname)
         await websocket.send_json(
             Welcome(
@@ -758,8 +819,14 @@ async def agent_ws(websocket: WebSocket) -> None:
                 else:
                     viewer.signal(to_viewer(message.model_dump()))
             elif isinstance(message, Hello):
-                # Re-identificação (ex.: após reconexão na mesma sessão).
-                device_id = message.device_id
+                # Re-identificação (ex.: após reconexão na mesma sessão). Só
+                # do mesmo computador: trocar de id no meio da conexão pularia
+                # a conferência do segredo e a do processo dono.
+                if message.device_id != device_id:
+                    await websocket.send_json(
+                        Error(message="hello de outro computador").model_dump()
+                    )
+                    continue
                 hostname = message.hostname
                 os_name = message.os
                 maquina = message.maquina
@@ -781,7 +848,7 @@ async def agent_ws(websocket: WebSocket) -> None:
                 #    usuário poder reparear sem reiniciar o agente.
                 now_paired = await _pareado(device_id)
                 if now_paired and not paired_notified:
-                    email = _paired_email(device_id)
+                    email = await asyncio.to_thread(_paired_email, device_id)
                     # O segredo vai junto do aviso de pareamento: é o instante
                     # em que ele nasce (`pairing.claim` o sorteia), e é a única
                     # vez que o servidor pode entregá-lo. Guardar para depois
@@ -789,7 +856,8 @@ async def agent_ws(websocket: WebSocket) -> None:
                     # que é exatamente a janela de adoção por quem chegar antes.
                     await websocket.send_json(
                         Paired(
-                            user_email=email, secret=_segredo_do_aparelho(device_id)
+                            user_email=email,
+                            secret=await asyncio.to_thread(_segredo_do_aparelho, device_id),
                         ).model_dump()
                     )
                     # O servidor acabou de entregar o segredo por este socket:
@@ -834,6 +902,7 @@ async def agent_ws(websocket: WebSocket) -> None:
     finally:
         if device_id is not None:
             if encerrar_agente(device_id, websocket):
+                await fatias.saiu(device_id)
                 logger.info("agente desconectado: %s", device_id)
             else:
                 logger.info(
@@ -971,6 +1040,14 @@ def _authenticate_viewer(token: str, device_id: str) -> dict | None:
 #: conexão meio-aberta engana os dois.
 SILENCIO_DO_AGENTE = 35
 
+#: O fechamento de quem chegou ao processo que não é o dono do computador (ver
+#: `app.fatias`). Da faixa 4000-4999, que o protocolo WebSocket deixa para as
+#: aplicações.
+CODIGO_OUTRO_PROCESSO = 4409
+#: O fechamento de quem chegou com o processo cheio de entradas (ver
+#: `ENTRADAS_SIMULTANEAS`). O agente tenta de novo, como em qualquer queda.
+CODIGO_OCUPADO = 4429
+
 #: Quanto o `/ws/viewer` espera pela primeira mensagem (o token).
 #:
 #: Sem prazo, uma conexão que nunca se identifica ficava aberta para sempre,
@@ -1044,12 +1121,19 @@ async def viewer_ws(websocket: WebSocket, device_id: str) -> None:
         if not isinstance(auth, dict):
             await websocket.close(code=4401)
             return
-        credencial = _authenticate_viewer(auth.get("token", ""), device_id)
+        # As duas consultas ao banco numa thread, e não no laço principal: no
+        # Postgres, com as conexões ocupadas por logins, uma consulta no laço
+        # esperava até 30 s por uma conexão e o processo inteiro parava junto -
+        # as batidas dos computadores ligados também. No teste de carga de
+        # 14/12, ~17% dos computadores caíram assim com 8.000 telas abrindo.
+        credencial = await asyncio.to_thread(
+            _authenticate_viewer, auth.get("token", ""), device_id
+        )
         if credencial is None:
             await websocket.close(code=4401)  # não autorizado
             return
 
-        controle.identificar(viewer, credencial)
+        await asyncio.to_thread(controle.identificar, viewer, credencial)
         count = viewers.add(device_id, viewer)
         registered = True
         # A barra do computador aparece agora, e não quando o vídeo começar:

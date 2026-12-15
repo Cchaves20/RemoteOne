@@ -112,6 +112,37 @@ def create_pairing_request(
     return code
 
 
+def pedido_de_pareamento(
+    db: Session,
+    device_id: str,
+    hostname: str,
+    os: str,
+    ttl_seconds: int,
+    maquina: str | None = None,
+) -> tuple[str, int]:
+    """O código pendente deste computador, reaproveitado enquanto valer.
+
+    Devolve `(código, segundos que ainda vale)`. É o caminho de **toda**
+    conexão de um computador não pareado, e `create_pairing_request` grava a
+    cada vez: apagar o antigo e inserir um novo. No teste de carga de 14/12,
+    com milhares chegando juntos e a API em três processos, essas gravações
+    disputavam o SQLite ("database is locked") e travaram a entrada de todos.
+    Reaproveitar o código que ainda vale faz a reconexão ser só leitura, e
+    leitura não espera ninguém.
+
+    Um código que já passou da metade da validade é trocado: quem está
+    olhando para a janela do agente precisa de tempo para digitá-lo no app.
+    """
+    agora = datetime.now(UTC)
+    atual = db.scalar(select(PairingRequest).where(PairingRequest.device_id == device_id))
+    if atual is not None:
+        resta = int((_as_aware_utc(atual.expires_at) - agora).total_seconds())
+        if resta > ttl_seconds // 2:
+            return atual.code, resta
+    codigo = create_pairing_request(db, device_id, hostname, os, ttl_seconds, maquina)
+    return codigo, ttl_seconds
+
+
 def claim(db: Session, code: str, user: User) -> Device:
     """Vincula o dispositivo do código à conta do usuário."""
     request = db.scalar(select(PairingRequest).where(PairingRequest.code == code))

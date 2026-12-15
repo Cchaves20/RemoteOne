@@ -19,8 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import fatias
 from app.auth import get_current_user
-from app.connections import manager
 from app.db import get_db
 from app.models import Automation, Device, User, WidgetConfig
 from app.schemas import BotaoDoWidgetOut, WidgetIn, WidgetOut
@@ -104,7 +104,7 @@ def montar(db: Session, user: User) -> WidgetOut:
     return WidgetOut(
         device_id=computador.device_id if computador else None,
         device_name=computador.name if computador else None,
-        online=manager.is_online(computador.device_id) if computador else False,
+        online=fatias.esta_online(computador.device_id) if computador else False,
         botoes=botoes,
         atalhos=atalhos,
     )
@@ -113,7 +113,7 @@ def montar(db: Session, user: User) -> WidgetOut:
 @router.get("/widget", response_model=WidgetOut)
 def ler_widget(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> WidgetOut:
     return montar(db, current_user)
 
@@ -122,7 +122,7 @@ def ler_widget(
 def salvar_widget(
     body: WidgetIn,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> WidgetOut:
     """Guarda a escolha. Tudo o que ela cita precisa ser desta conta."""
     meus = {d.device_id for d in _computadores(db, current_user)}
