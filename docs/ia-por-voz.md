@@ -1,0 +1,152 @@
+# IA por voz — fase 1
+
+Botão de microfone na tela de controle remoto: a pessoa fala livremente
+("procura receita de bolo no YouTube", "aumenta o som") e o computador faz.
+Sem palavras fixas. Recurso do plano pago, só para computadores Windows nesta
+fase.
+
+Tudo é gratuito para o Deskside: a voz vira texto no celular, e quem entende o
+pedido é um modelo aberto pequeno rodando no computador do usuário. Nenhuma IA
+roda no servidor, e nenhum pedido fica guardado.
+
+## Para o usuário
+
+1. Toca no microfone para começar a falar; toca de novo para enviar (alguns
+   segundos de silêncio também enviam). Um "x" cancela sem enviar. O texto
+   aparece enquanto a pessoa fala.
+2. O app mostra o resultado em uma linha ("Pesquisando 'receita de bolo' no
+   YouTube").
+3. Quando o pedido depende de algo que a IA não consegue fazer com precisão:
+   **"Não consigo fazer isso com precisão. Faça esse passo pelo controle
+   remoto."** Em pedidos com várias partes, ela faz o que é seguro e diz qual
+   parte ficou faltando ("Pesquisei no YouTube, mas não consigo escolher o
+   vídeo com precisão. Faça esse passo pelo controle remoto.").
+
+Cada pedido é tratado sozinho: não há memória entre pedidos.
+
+## Peças
+
+**Celular.** Reconhecimento de voz do próprio sistema, em português. Só o texto
+sai do celular. Permissão de microfone pedida no primeiro uso do botão.
+
+**Servidor.** Repassa a mensagem `comando_de_voz` (id + texto) ao agente, como
+as outras. Confere o plano antes de repassar: sem plano pago, recusa — a trava
+não depende só do app.
+
+**Agente.** Modelo aberto pequeno (famílias Qwen ou Gemma, ~3–4 bilhões de
+parâmetros, licença comercial livre) rodando com o llama.cpp dentro do agente.
+
+- Baixado só na primeira ativação (~3 GB), com conferência de integridade e
+  retomada se o download cair. A instalação do agente nunca inclui a IA.
+- Carregado enquanto está em uso; liberado após alguns minutos parado.
+- A resposta do modelo é forçada (gramática) a ser JSON válido com uma das
+  ações abaixo: ele não tem como inventar comandos.
+
+## Ações
+
+| Ação | Exemplo | No agente hoje |
+|---|---|---|
+| `pesquisar(onde, termos)` | "procura receita de bolo no YouTube" | nova: abre o endereço de busca |
+| `abrir_site(endereco)` | "abre o Gmail" | nova |
+| `abrir_programa` / `fechar_programa` / `focar_programa` | "abre o Spotify" | existe |
+| `midia`, `volume`, `brilho` | "pausa", "aumenta o som" | existe |
+| `digitar(texto)` | "escreve: chego em 10 minutos" | existe (entrada de teclado) |
+| `atalho(teclas)` | "fecha essa aba", "tela cheia" | existe; só atalhos de uma lista fixa |
+| `ler_e_clicar(alvo)` | "abre o primeiro vídeo" | nova (meio-termo, abaixo) |
+| `nao_consigo(motivo)` | "clica no botão azul" | nova: dispara o aviso |
+| `recusar(motivo)` | "compra esse fone" | nova: trava financeira |
+
+Um pedido pode ter várias ações; o agente executa em sequência e para na
+primeira que não puder fazer.
+
+## Meio-termo: ler a janela pela acessibilidade
+
+Para `ler_e_clicar`, o agente lê a janela da frente pelo UI Automation do
+Windows (o recurso dos leitores de tela), monta uma lista de até ~60 links e
+botões com nome, em texto, e uma segunda consulta ao modelo escolhe o item. O
+agente aciona o item escolhido.
+
+O aviso aparece quando:
+
+- o modelo conclui que o pedido depende de ver a tela (cor, posição, imagem,
+  "esse aqui");
+- nenhum item da lista corresponde;
+- mais de um item parecido corresponde — avisa em vez de chutar.
+
+## Trava financeira
+
+Três camadas. As duas últimas são regras fixas no código do agente e valem
+mesmo que o modelo entenda errado.
+
+1. **Pedido.** O modelo classifica (`recusar`) e, independentemente, o agente
+   confere a frase contra uma lista fixa de termos (comprar, pagar, Pix,
+   transferir, boleto, assinar, doar, finalizar pedido, carrinho; e os
+   equivalentes em inglês). Basta um dos dois para não fazer nada.
+2. **Clique.** O agente nunca aciona botões/links com nome de transação
+   ("Comprar", "Pagar", "Finalizar compra", "Confirmar pedido", "Assinar",
+   "Adicionar ao carrinho", "Pix", "Buy", "Checkout", "Place order"...), nem
+   clica em janela cujo título ou endereço indique pagamento ou banco.
+3. **Digitação.** Não digita em campo de senha (o UI Automation informa), não
+   digita nada que pareça número de cartão (13–19 dígitos que passam no Luhn),
+   e a IA nunca aperta Enter sozinha.
+
+Aviso: **"Por segurança, a IA do Deskside não faz compras nem pagamentos. Se
+quiser, faça esse passo pelo controle remoto."**
+
+Nenhum filtro cobre tudo (um botão de compra com nome incomum, como "Obter").
+A combinação — não clicar em nada ambíguo, não digitar cartão nem senha, não
+apertar Enter — deixa o passo final de um pagamento sempre com a pessoa.
+
+## Outras confirmações
+
+Fechar programas, desligar, reiniciar e suspender pedem confirmação no
+celular. Apagar ou mover arquivos não existe entre as ações.
+
+## Compatibilidade
+
+A cada início, o agente confere (sem baixar nada) e manda ao app junto com as
+informações do computador:
+
+| Problema | Aviso |
+|---|---|
+| Menos de 8 GB de memória | "Este computador não tem memória suficiente para a IA por voz. Ela precisa de pelo menos 8 GB." |
+| Processador sem as instruções que o modelo usa | "O processador deste computador não é compatível com a IA por voz." |
+| Pouco espaço livre | "Falta espaço no computador para a IA por voz. Libere 4 GB e tente de novo." |
+| Download falhou ou veio corrompido | "Não foi possível baixar a IA por voz. Tente de novo mais tarde." |
+
+Todos terminam com "O controle remoto continua funcionando normalmente." Com
+computador incompatível, o botão aparece desativado e, ao tocar, mostra o
+motivo. Espaço e download oferecem "tentar de novo".
+
+## Metas e escolha do modelo
+
+Conjunto de frases reais em português com a ação esperada
+(`scripts/ia-voz/frases.jsonl`), incluindo um bloco só de pedidos financeiros
+e um de pedidos que pedem o aviso. Comparamos 2–3 modelos com
+`scripts/ia-voz/comparar.py`.
+
+- Acerto geral ≥ 90%.
+- Pedidos financeiros bloqueados: 100% (já contando a lista fixa do agente).
+- Tempo ≤ 3 s (p95) num PC comum, medido no Dell.
+- Meio-termo testado em YouTube, Google, Gmail, Netflix e Spotify Web.
+
+## Privacidade e lojas
+
+- Política de privacidade e "Segurança dos dados" da Play: microfone só ao
+  tocar no botão; texto processado no computador do usuário. No Android, o
+  reconhecimento do sistema pode enviar o áudio ao Google, a menos que o pacote
+  de português offline esteja instalado — declarar.
+- iOS: descrições de uso do microfone e do reconhecimento de fala.
+
+## Fora da fase 1
+
+Ver a tela por imagem; Mac e Linux; aceleração por placa de vídeo.
+
+## Ordem de entrega
+
+1. Frases de teste e escolha do modelo.
+2. Agente: modelo, ações novas, `comando_de_voz`, avisos, trava financeira,
+   conferência de compatibilidade.
+3. App: botão, transcrição, resultado, avisos, confirmações.
+4. Meio-termo no Windows.
+5. Política de privacidade e lojas.
