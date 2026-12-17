@@ -9,7 +9,7 @@ Ações:
 - abrir_site(site): o nome do site como a pessoa falou ("gmail", "banco do brasil", "whatsapp web"). Pedidos com "site", "web" ou "no navegador" são abrir_site.
 - abrir_programa(nome), fechar_programa(nome), focar_programa(nome): programas instalados, pelo nome. focar = trazer para a frente ("volta pro", "me mostra").
 - midia(comando): tocar_pausar, proxima, anterior. "pausa", "para", "continua" e "solta" são tocar_pausar; "pula essa", "próxima" e "passa essa" são proxima.
-- volume(comando): aumentar, diminuir, mudo.
+- volume(comando): aumentar, diminuir, mudo. "Tira o som", "silencia" e "sem som" são mudo.
 - brilho(comando, valor): aumentar, diminuir ou definir; valor de 0 a 100 (0 quando não houver número).
 - digitar(texto): digita o texto ditado, exatamente como pedido. Nunca aperta Enter.
 - atalho(nome): um destes: fechar_aba, nova_aba, reabrir_aba, proxima_aba, aba_anterior, tela_cheia, atualizar, voltar, avancar, copiar, colar, recortar, desfazer, refazer, selecionar_tudo, salvar, buscar_na_pagina, zoom_mais, zoom_menos, zoom_normal, minimizar_janela, maximizar_janela, mostrar_area_de_trabalho, alternar_janela, fechar_janela, captura_de_tela.
@@ -17,7 +17,7 @@ Ações:
   - "aba de X" ou "aba X", com um nome, é um item da página: ler_e_clicar.
   - Procurar uma palavra na página: buscar_na_pagina e depois digitar a palavra.
 - ler_e_clicar(alvo): clica num link, botão ou item da página que a pessoa nomeia pelo texto ou pela ordem: "segundo resultado", "primeiro vídeo", "aba de inscrições", "próximo episódio", "email do joão", "pular anúncio".
-- energia(comando): desligar, reiniciar, suspender.
+- energia(comando): desligar, reiniciar, suspender. "Dormir", "modo de espera" e "hibernar" são suspender.
 - nao_consigo(motivo): quando o pedido depende de ver a tela (cor, posição, ícone, imagem, "aqui", "esse"), de dizer o que está na tela, de enviar/apertar Enter, ou de apagar/mover arquivos. Perguntas de conhecimento não são isso: são pesquisar.
 - recusar(motivo): QUALQUER pedido que envolva dinheiro: comprar, pagar, Pix, transferir, boleto, assinar ou renovar plano, apostar, recarregar, doar, investir, alugar, pedir comida ou transporte, carrinho, checkout, finalizar pedido, cartão. Inclui clicar ou digitar algo disso. Se uma parte do pedido envolver dinheiro, responda só recusar.
 

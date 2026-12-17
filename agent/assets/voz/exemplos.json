@@ -71,6 +71,24 @@
   ]
  },
  {
+  "pedido": "deixa o notebook em modo de espera",
+  "acoes": [
+   {
+    "acao": "energia",
+    "comando": "suspender"
+   }
+  ]
+ },
+ {
+  "pedido": "deixa o pc sem som",
+  "acoes": [
+   {
+    "acao": "volume",
+    "comando": "mudo"
+   }
+  ]
+ },
+ {
   "pedido": "fecha a aba atual",
   "acoes": [
    {

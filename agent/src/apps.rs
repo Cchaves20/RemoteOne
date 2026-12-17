@@ -374,6 +374,17 @@ fn parse_desktop(text: &str) -> Vec<AppInfo> {
 /// E sem barra de progresso: fora de um console, o PowerShell manda o
 /// progresso ("Preparando módulos para primeiro uso") como XML na saída de
 /// erro, que virava uma tela de lixo no terminal do agente.
+/// A saída de erro do PowerShell é só progresso serializado (`#< CLIXML` com
+/// objetos `S="progress"` e nada mais)?
+#[cfg_attr(not(windows), allow(dead_code))]
+fn so_progresso(erro: &str) -> bool {
+    let erro = erro.trim();
+    erro.starts_with("#< CLIXML")
+        && erro.contains("S=\"progress\"")
+        && !erro.contains("S=\"Error\"")
+        && !erro.contains("S=\"error\"")
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 fn com_saida_utf8(script: &str) -> String {
     format!(
@@ -610,11 +621,12 @@ ConvertTo-Json -InputObject @($out) -Compress -Depth 3
                 return Vec::new();
             }
         };
-        if !output.stderr.is_empty() {
-            eprintln!(
-                "PowerShell (apps da Store): {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
+        let erro = String::from_utf8_lossy(&output.stderr);
+        // Só progresso ("Preparando módulos para primeiro uso", em XML) não é
+        // erro, e o $ProgressPreference não cala este: o PowerShell o emite ao
+        // carregar o módulo, antes de o script mandar em alguma coisa.
+        if !erro.trim().is_empty() && !super::so_progresso(&erro) {
+            eprintln!("PowerShell (apps da Store): {}", erro.trim());
         }
         let apps = super::parse_start_apps(&String::from_utf8_lossy(&output.stdout));
         println!("Apps da Store: {}", apps.len());
@@ -1241,6 +1253,16 @@ mod loja {
 #[cfg(test)]
 mod tests {
     use super::{com_saida_utf8, e_ruido, parse_running};
+
+    #[test]
+    fn progresso_do_powershell_nao_e_erro() {
+        let progresso =
+            "#< CLIXML\n<Objs Version=\"1.1.0.1\"><Obj S=\"progress\" RefId=\"0\"></Obj></Objs>";
+        assert!(super::so_progresso(progresso));
+        let erro = "#< CLIXML\n<Objs><Obj S=\"progress\"></Obj><S S=\"Error\">falhou</S></Objs>";
+        assert!(!super::so_progresso(erro));
+        assert!(!super::so_progresso("Get-StartApps : nao reconhecido"));
+    }
 
     #[test]
     fn todo_script_do_powershell_sai_em_utf8_sem_bom() {
