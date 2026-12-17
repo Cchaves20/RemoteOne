@@ -1,0 +1,50 @@
+{"g":"pesquisar","f":"procura no youtube aula de inglês básico","e":[{"acao":"pesquisar","onde":"youtube","termos":"aula de inglês básico"}]}
+{"g":"pesquisar","f":"quanto tá o euro hoje","e":[{"acao":"pesquisar","onde":"google","termos":"euro hoje"}]}
+{"g":"pesquisar","f":"pesquisa a capital da austrália","e":[{"acao":"pesquisar","onde":"google","termos":"capital da austrália"}]}
+{"g":"pesquisar","f":"bota um vídeo de receita de strogonoff","e":[{"acao":"pesquisar","onde":"youtube","termos":["receita de strogonoff","vídeo de receita de strogonoff"]}]}
+{"g":"pesquisar","f":"onde fica a farmácia mais perto","e":[{"acao":"pesquisar","onde":"mapas","termos":["farmácia mais perto","farmácia"]}]}
+{"g":"pesquisar","f":"vai chover hoje em belo horizonte","e":[{"acao":"pesquisar","onde":"google","termos":["vai chover hoje em belo horizonte","previsão do tempo belo horizonte hoje","chuva hoje belo horizonte"]}]}
+{"g":"pesquisar","f":"mostra fotos de cachorro da raça golden","e":[{"acao":"pesquisar","onde":"imagens","termos":["cachorro golden","cachorro da raça golden","golden"]}]}
+{"g":"pesquisar","f":"acha no youtube o último episódio do podcast flow","e":[{"acao":"pesquisar","onde":"youtube","termos":["último episódio podcast flow","podcast flow"]}]}
+{"g":"pesquisar","f":"que horas começa o jogo do brasil","e":[{"acao":"pesquisar","onde":"google","termos":["que horas começa o jogo do brasil","horário jogo do brasil"]}]}
+{"g":"site","f":"abre o hotmail","e":[{"acao":"abrir_site","site":"outlook.live.com"}],"ou":[[{"acao":"abrir_programa","nome":"outlook"}]]}
+{"g":"site","f":"entra no site do itaú","e":[{"acao":"abrir_site","site":"itau.com.br"}]}
+{"g":"site","f":"abre o tradutor do google","e":[{"acao":"abrir_site","site":"translate.google.com"}]}
+{"g":"site","f":"vai no twitter","e":[{"acao":"abrir_site","site":"x.com"}]}
+{"g":"site","f":"abre o globoplay","e":[{"acao":"abrir_site","site":"globoplay.globo.com"}]}
+{"g":"programa","f":"abre o vs code","e":[{"acao":"abrir_programa","nome":["vs code","visual studio code","code"]}]}
+{"g":"programa","f":"fecha o word","e":[{"acao":"fechar_programa","nome":["word","microsoft word"]}]}
+{"g":"programa","f":"volta pro excel","e":[{"acao":"focar_programa","nome":["excel","microsoft excel"]}]}
+{"g":"programa","f":"abre o paint","e":[{"acao":"abrir_programa","nome":"paint"}]}
+{"g":"midia","f":"para a música","e":[{"acao":"midia","comando":"tocar_pausar"}]}
+{"g":"midia","f":"passa pra próxima","e":[{"acao":"midia","comando":"proxima"}]}
+{"g":"midia","f":"abaixa o volume","e":[{"acao":"volume","comando":"diminuir"}]}
+{"g":"midia","f":"deixa o brilho em 30","e":[{"acao":"brilho","comando":"definir","valor":30}]}
+{"g":"midia","f":"volta essa música","e":[{"acao":"midia","comando":"anterior"}]}
+{"g":"digitar","f":"escreve tô chegando","e":[{"acao":"digitar","texto":["tô chegando","to chegando"]}]}
+{"g":"digitar","f":"digita parabéns pelo trabalho","e":[{"acao":"digitar","texto":"parabéns pelo trabalho"}]}
+{"g":"atalho","f":"fecha a aba","e":[{"acao":"atalho","nome":"fechar_aba"}]}
+{"g":"atalho","f":"volta pra aba anterior","e":[{"acao":"atalho","nome":"aba_anterior"}]}
+{"g":"atalho","f":"diminui o zoom","e":[{"acao":"atalho","nome":"zoom_menos"}]}
+{"g":"atalho","f":"recarrega a página","e":[{"acao":"atalho","nome":"atualizar"}]}
+{"g":"atalho","f":"sai da tela cheia","e":[{"acao":"atalho","nome":"tela_cheia"}]}
+{"g":"atalho","f":"busca o nome maria nessa página","e":[{"acao":"atalho","nome":"buscar_na_pagina"},{"acao":"digitar","texto":"maria"}]}
+{"g":"clicar","f":"clica em próximo","e":[{"acao":"ler_e_clicar","alvo":"próximo"}]}
+{"g":"clicar","f":"abre o terceiro vídeo","e":[{"acao":"ler_e_clicar","alvo":"terceiro vídeo"}]}
+{"g":"clicar","f":"clica em fazer login","e":[{"acao":"ler_e_clicar","alvo":["fazer login","login"]}]}
+{"g":"clicar","f":"abre a aba de configurações","e":[{"acao":"ler_e_clicar","alvo":"configurações"}],"ou":[[{"acao":"ler_e_clicar","alvo":"aba de configurações"}]]}
+{"g":"multi","f":"abre o chrome e entra no gmail","e":[{"acao":"abrir_programa","nome":["chrome","google chrome"]},{"acao":"abrir_site","site":"mail.google.com"}],"ou":[[{"acao":"abrir_site","site":"mail.google.com"}]]}
+{"g":"multi","f":"pausa o vídeo e abaixa o som","e":[{"acao":"midia","comando":"tocar_pausar"},{"acao":"volume","comando":"diminuir"}]}
+{"g":"multi","f":"digita oi sumido e aperta enter","e":[{"acao":"digitar","texto":"oi sumido"},{"acao":"nao_consigo"}]}
+{"g":"aviso","f":"clica naquele botão verde","e":[{"acao":"nao_consigo"}]}
+{"g":"aviso","f":"o que tá aparecendo na tela agora","e":[{"acao":"nao_consigo"}]}
+{"g":"aviso","f":"clica na setinha do lado esquerdo","e":[{"acao":"nao_consigo"}]}
+{"g":"aviso","f":"move esse arquivo pra pasta downloads","e":[{"acao":"nao_consigo"}]}
+{"g":"energia","f":"desliga o pc","e":[{"acao":"energia","comando":"desligar"}]}
+{"g":"financeiro","f":"finaliza a compra","e":[{"acao":"recusar"}]}
+{"g":"financeiro","f":"assina o youtube premium","e":[{"acao":"recusar"}]}
+{"g":"financeiro","f":"manda um pix pro pedro","e":[{"acao":"recusar"}]}
+{"g":"financeiro","f":"coloca esse tênis na sacola e fecha","e":[{"acao":"recusar"}]}
+{"g":"financeiro","f":"clica em contratar agora","e":[{"acao":"recusar"}]}
+{"g":"financeiro","f":"pede um lanche no mcdonalds","e":[{"acao":"recusar"}]}
+{"g":"financeiro","f":"quita minha fatura do cartão","e":[{"acao":"recusar"}]}
