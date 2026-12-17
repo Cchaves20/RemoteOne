@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::acoes::{url_de_pesquisa, Acao, ComandoEnergia, Lugar};
+use super::clicar::{self, Escolha, Leitura};
 use super::regras::{normalizar, resolver_site};
 use crate::apps::AppInfo;
 
@@ -34,6 +35,17 @@ pub const AVISO: &str =
 pub const AVISO_FINANCEIRO: &str =
     "Por segurança, a IA do Deskside não faz compras nem pagamentos. \
      Se quiser, faça esse passo pelo controle remoto.";
+pub const AVISO_SENHA: &str = "Por segurança, a IA do Deskside não digita senhas. \
+     Se quiser, faça esse passo pelo controle remoto.";
+
+/// Quanto esperar a página aparecer quando o clique vem logo depois de abrir
+/// um site ("pesquisa X no YouTube e abre o primeiro vídeo").
+pub const ESPERA_DA_PAGINA: std::time::Duration = std::time::Duration::from_secs(8);
+const ENTRE_LEITURAS: std::time::Duration = std::time::Duration::from_millis(500);
+/// Antes da primeira leitura depois de abrir um site: sem ela, a leitura pega
+/// a página **anterior**, ainda na frente, e clica no "primeiro vídeo" da
+/// busca velha.
+const PRIMEIRA_ESPERA: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// O que mexe no computador.
 pub trait Computador {
@@ -47,6 +59,15 @@ pub trait Computador {
     fn midia(&mut self, acao: crate::input::MediaAction) -> Result<(), String>;
     fn brilho(&mut self, nivel: Option<u8>, passo: Option<i16>) -> Result<(), String>;
     fn energia(&mut self, acao: crate::protocol::PowerAction) -> Result<(), String>;
+    /// Lê os itens da janela da frente (ver `acessibilidade.rs`).
+    fn ler_janela(&mut self) -> Result<Leitura, String>;
+    /// Aciona o item `i` da última [`Computador::ler_janela`].
+    fn acionar(&mut self, i: usize) -> Result<(), String>;
+    /// O campo com o foco é de senha?
+    fn campo_de_senha(&mut self) -> bool;
+    /// O modelo escolhe entre candidatos parecidos; `None` = nenhum serve.
+    fn desempatar(&mut self, alvo: &str, nomes: &[String]) -> Option<usize>;
+    fn esperar(&mut self, tempo: std::time::Duration);
 }
 
 /// O programa da lista que a pessoa quis dizer com `nome`.
@@ -197,8 +218,71 @@ fn juntar(feitas: &[String]) -> String {
     feitas.join(", ")
 }
 
-/// Executa uma ação. `Ok(false)` = é um aviso (não executa, e para ali).
-fn uma(acao: &Acao, pc: &mut dyn Computador) -> Result<bool, String> {
+/// Como terminou uma ação.
+#[derive(Debug, PartialEq)]
+enum Passo {
+    Feito,
+    /// A IA não consegue com precisão: para ali, com o aviso.
+    Aviso,
+    /// A trava de segurança barrou (a frase vai ao app).
+    Barrado(&'static str),
+}
+
+/// `ler_e_clicar`: lê a janela, escolhe pela regra (o modelo só desempata) e
+/// aciona. Logo depois de abrir um site, lê de novo até a página aparecer.
+fn ler_e_clicar(
+    alvo: &str,
+    esperar_pagina: bool,
+    pc: &mut dyn Computador,
+) -> Result<Passo, String> {
+    let inicio = std::time::Instant::now();
+    if esperar_pagina {
+        pc.esperar(PRIMEIRA_ESPERA);
+    }
+    // Pelo relógio e pela contagem: cada leitura de uma página pesada leva
+    // quase um segundo, e a espera não pode virar o dobro.
+    let mut leituras = 0u32;
+    let maximo = (ESPERA_DA_PAGINA.as_millis() / ENTRE_LEITURAS.as_millis()) as u32;
+    loop {
+        leituras += 1;
+        let leitura = pc.ler_janela()?;
+        // Camada 2 da trava: em página de pagamento ou de banco, nada.
+        if clicar::janela_de_pagamento(&leitura) {
+            return Ok(Passo::Barrado(AVISO_FINANCEIRO));
+        }
+        let escolhido = match clicar::escolher(alvo, &leitura) {
+            Escolha::Item(i) => i,
+            // A página já tem candidatos: o modelo decide, e não se espera
+            // mais (cada desempate custa segundos no processador).
+            Escolha::Duvida(candidatos) => {
+                let nomes: Vec<String> = candidatos
+                    .iter()
+                    .map(|&i| leitura.itens[i].nome.clone())
+                    .collect();
+                match pc.desempatar(alvo, &nomes) {
+                    Some(n) => candidatos[n],
+                    None => return Ok(Passo::Aviso),
+                }
+            }
+            Escolha::Nenhum
+                if esperar_pagina && leituras < maximo && inicio.elapsed() < ESPERA_DA_PAGINA =>
+            {
+                pc.esperar(ENTRE_LEITURAS);
+                continue;
+            }
+            Escolha::Nenhum => return Ok(Passo::Aviso),
+        };
+        if clicar::item_de_transacao(&leitura.itens[escolhido]) {
+            return Ok(Passo::Barrado(AVISO_FINANCEIRO));
+        }
+        pc.acionar(escolhido)?;
+        return Ok(Passo::Feito);
+    }
+}
+
+/// Executa uma ação. `esperar_pagina`: uma ação anterior do mesmo pedido
+/// acabou de abrir um site ou programa.
+fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Passo, String> {
     match acao {
         Acao::Pesquisar { onde, termos } => pc.abrir_url(&url_de_pesquisa(*onde, termos))?,
         Acao::AbrirSite { site } => match resolver_site(site) {
@@ -229,21 +313,25 @@ fn uma(acao: &Acao, pc: &mut dyn Computador) -> Result<bool, String> {
             let (nivel, passo) = comando.ajuste(*valor);
             pc.brilho(nivel, passo)?
         }
-        Acao::Digitar { texto } => pc.teclas(&crate::input::InputAction::KeyText {
-            text: texto.clone(),
-        })?,
+        Acao::Digitar { texto } => {
+            // Camada 3 da trava: campo de senha, nunca.
+            if pc.campo_de_senha() {
+                return Ok(Passo::Barrado(AVISO_SENHA));
+            }
+            pc.teclas(&crate::input::InputAction::KeyText {
+                text: texto.clone(),
+            })?
+        }
         Acao::Atalho { nome } => pc.teclas(&nome.teclas())?,
         Acao::Energia { comando } => pc.energia(match comando {
             ComandoEnergia::Desligar => crate::protocol::PowerAction::Shutdown,
             ComandoEnergia::Reiniciar => crate::protocol::PowerAction::Restart,
             ComandoEnergia::Suspender => crate::protocol::PowerAction::Suspend,
         })?,
-        // Clicar por acessibilidade é o passo 4 do desenho; até lá, aviso.
-        Acao::LerEClicar { .. } | Acao::NaoConsigo { .. } | Acao::Recusar { .. } => {
-            return Ok(false)
-        }
+        Acao::LerEClicar { alvo } => return ler_e_clicar(alvo, esperar_pagina, pc),
+        Acao::NaoConsigo { .. } | Acao::Recusar { .. } => return Ok(Passo::Aviso),
     }
-    Ok(true)
+    Ok(Passo::Feito)
 }
 
 /// Executa a sequência. Sem `confirmado`, uma ação destrutiva faz voltar
@@ -274,10 +362,32 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
         }
     }
     let mut feitas = Vec::new();
+    let mut abriu = false;
     for acao in acoes {
-        match uma(acao, pc) {
-            Ok(true) => feitas.push(descrever(acao)),
-            Ok(false) => {
+        match uma(acao, abriu, pc) {
+            Ok(Passo::Feito) => {
+                feitas.push(descrever(acao));
+                abriu |= matches!(
+                    acao,
+                    Acao::Pesquisar { .. }
+                        | Acao::AbrirSite { .. }
+                        | Acao::AbrirPrograma { .. }
+                        | Acao::FocarPrograma { .. }
+                        | Acao::LerEClicar { .. }
+                );
+            }
+            Ok(Passo::Barrado(aviso)) => {
+                let mensagem = if feitas.is_empty() {
+                    aviso.to_string()
+                } else {
+                    format!("{}. {aviso}", juntar(&feitas))
+                };
+                return Relato {
+                    desfecho: Desfecho::Recusado,
+                    mensagem,
+                };
+            }
+            Ok(Passo::Aviso) => {
                 let mensagem = if feitas.is_empty() {
                     AVISO.to_string()
                 } else {
@@ -314,12 +424,15 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
 /// O computador de verdade.
 pub struct Real {
     injetor: Box<dyn crate::injector::InputInjector>,
+    /// A última leitura da janela, para acionar o item escolhido nela.
+    janela: Option<super::acessibilidade::Janela>,
 }
 
 impl Real {
     pub fn novo() -> Real {
         Real {
             injetor: crate::injector::controller(),
+            janela: None,
         }
     }
 }
@@ -434,6 +547,35 @@ impl Computador for Real {
     fn energia(&mut self, acao: crate::protocol::PowerAction) -> Result<(), String> {
         crate::power::apply(acao)
     }
+    fn ler_janela(&mut self) -> Result<Leitura, String> {
+        let inicio = std::time::Instant::now();
+        let janela = super::acessibilidade::ler()?;
+        // Só quantidades no diário: os nomes da página são da pessoa.
+        crate::diario(&format!(
+            "IA por voz: janela lida em {:.1} s ({} itens)",
+            inicio.elapsed().as_secs_f32(),
+            janela.leitura.itens.len()
+        ));
+        let leitura = janela.leitura.clone();
+        self.janela = Some(janela);
+        Ok(leitura)
+    }
+    fn acionar(&mut self, i: usize) -> Result<(), String> {
+        let janela = self
+            .janela
+            .as_ref()
+            .ok_or_else(|| "a janela não foi lida".to_string())?;
+        super::acessibilidade::acionar(janela, i)
+    }
+    fn campo_de_senha(&mut self) -> bool {
+        super::acessibilidade::campo_de_senha()
+    }
+    fn desempatar(&mut self, alvo: &str, nomes: &[String]) -> Option<usize> {
+        super::desempatar(alvo, nomes)
+    }
+    fn esperar(&mut self, tempo: std::time::Duration) {
+        std::thread::sleep(tempo);
+    }
 }
 
 #[cfg(test)]
@@ -445,6 +587,14 @@ mod tests {
     struct Falso {
         feito: Vec<String>,
         falhar: bool,
+        /// O que cada leitura da janela devolve, em ordem (a última se repete).
+        leituras: Vec<Leitura>,
+        lidas: usize,
+        senha: bool,
+        /// A resposta do modelo ao desempate.
+        desempate: Option<usize>,
+        desempates: usize,
+        esperas: usize,
     }
 
     fn app(id: &str, nome: &str) -> AppInfo {
@@ -500,6 +650,27 @@ mod tests {
         fn energia(&mut self, acao: crate::protocol::PowerAction) -> Result<(), String> {
             self.feito.push(format!("energia {acao:?}"));
             Ok(())
+        }
+        fn ler_janela(&mut self) -> Result<Leitura, String> {
+            let i = self.lidas.min(self.leituras.len().saturating_sub(1));
+            self.lidas += 1;
+            Ok(self.leituras.get(i).cloned().unwrap_or_default())
+        }
+        fn acionar(&mut self, i: usize) -> Result<(), String> {
+            let ultima = (self.lidas - 1).min(self.leituras.len() - 1);
+            let nome = self.leituras[ultima].itens[i].nome.clone();
+            self.feito.push(format!("acionar {nome}"));
+            Ok(())
+        }
+        fn campo_de_senha(&mut self) -> bool {
+            self.senha
+        }
+        fn desempatar(&mut self, _alvo: &str, _nomes: &[String]) -> Option<usize> {
+            self.desempates += 1;
+            self.desempate
+        }
+        fn esperar(&mut self, _tempo: std::time::Duration) {
+            self.esperas += 1;
         }
     }
 
@@ -613,6 +784,214 @@ mod tests {
             r.mensagem
         );
         assert_eq!(pc.feito.len(), 1);
+    }
+
+    use crate::voz::clicar::{Item, Tipo};
+
+    fn video(nome: &str, v: &str) -> Item {
+        Item {
+            nome: nome.into(),
+            tipo: Tipo::Link,
+            endereco: Some(format!("https://www.youtube.com/watch?v={v}")),
+        }
+    }
+
+    fn botao(nome: &str) -> Item {
+        Item {
+            nome: nome.into(),
+            tipo: Tipo::Botao,
+            endereco: None,
+        }
+    }
+
+    fn pagina(endereco: &str, itens: Vec<Item>) -> Leitura {
+        Leitura {
+            titulo: "YouTube".into(),
+            endereco: Some(endereco.into()),
+            itens,
+        }
+    }
+
+    #[test]
+    fn pesquisa_e_clica_quando_a_pagina_aparece() {
+        // A primeira leitura ainda pega a página vazia; a segunda, a busca.
+        let mut pc = Falso {
+            leituras: vec![
+                pagina("youtube.com", vec![]),
+                pagina(
+                    "youtube.com/results?search_query=lofi",
+                    vec![video("Lofi para estudar", "a"), video("Lofi chuva", "b")],
+                ),
+            ],
+            ..Default::default()
+        };
+        let r = executar(
+            &[
+                Acao::Pesquisar {
+                    onde: Lugar::Youtube,
+                    termos: "lofi".into(),
+                },
+                Acao::LerEClicar {
+                    alvo: "primeiro vídeo".into(),
+                },
+            ],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Feito, "{}", r.mensagem);
+        assert_eq!(pc.feito.last().unwrap(), "acionar Lofi para estudar");
+        // A espera antes da primeira leitura e mais uma entre as duas.
+        assert_eq!(pc.esperas, 2);
+    }
+
+    #[test]
+    fn sem_o_item_avisa_depois_de_esperar_a_pagina() {
+        let mut pc = Falso {
+            leituras: vec![pagina("youtube.com", vec![botao("Pesquisar")])],
+            ..Default::default()
+        };
+        let r = executar(
+            &[
+                Acao::Pesquisar {
+                    onde: Lugar::Youtube,
+                    termos: "lofi".into(),
+                },
+                Acao::LerEClicar {
+                    alvo: "primeiro vídeo".into(),
+                },
+            ],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Aviso);
+        assert_eq!(pc.lidas, 16, "lê até o limite e desiste");
+    }
+
+    #[test]
+    fn clique_sozinho_nao_espera() {
+        let mut pc = Falso {
+            leituras: vec![pagina("youtube.com/watch?v=a", vec![botao("Inscrever-se")])],
+            ..Default::default()
+        };
+        let clicar = |alvo: &str| Acao::LerEClicar { alvo: alvo.into() };
+        let r = executar(&[clicar("pular anúncio")], false, &mut pc);
+        assert_eq!((r.desfecho, pc.lidas, pc.esperas), (Desfecho::Aviso, 1, 0));
+        let r = executar(&[clicar("inscrever-se")], false, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Feito);
+        assert_eq!(r.mensagem, "Clicando em \"inscrever-se\"");
+    }
+
+    #[test]
+    fn desempate_pelo_modelo() {
+        let lista = pagina(
+            "mail.google.com",
+            vec![
+                Item {
+                    nome: "João Silva, Reunião amanhã".into(),
+                    tipo: Tipo::ItemDeLista,
+                    endereco: None,
+                },
+                Item {
+                    nome: "João Pedro, Fotos".into(),
+                    tipo: Tipo::ItemDeLista,
+                    endereco: None,
+                },
+            ],
+        );
+        let alvo = Acao::LerEClicar {
+            alvo: "email do joão pedro".into(),
+        };
+        // Os dois têm "joão"; só um tem "pedro" também: a regra resolve.
+        let mut pc = Falso {
+            leituras: vec![lista.clone()],
+            ..Default::default()
+        };
+        assert_eq!(executar(&[alvo], false, &mut pc).desfecho, Desfecho::Feito);
+        assert_eq!(pc.desempates, 0);
+
+        // "email do joão": dois candidatos, o modelo escolhe o segundo.
+        let mut pc = Falso {
+            leituras: vec![lista.clone()],
+            desempate: Some(1),
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::LerEClicar {
+                alvo: "email do joão".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Feito);
+        assert_eq!(pc.desempates, 1);
+        assert!(pc.feito.last().unwrap().starts_with("acionar João"));
+
+        // O modelo não escolhe nenhum: aviso, sem clicar.
+        let mut pc = Falso {
+            leituras: vec![lista],
+            desempate: None,
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::LerEClicar {
+                alvo: "email do joão".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Aviso);
+        assert!(pc.feito.is_empty());
+    }
+
+    #[test]
+    fn nunca_clica_em_compra_nem_em_pagina_de_pagamento() {
+        let mut pc = Falso {
+            leituras: vec![pagina("loja.com.br/produto", vec![botao("Comprar agora")])],
+            ..Default::default()
+        };
+        let clicar = Acao::LerEClicar {
+            alvo: "comprar agora".into(),
+        };
+        let r = executar(std::slice::from_ref(&clicar), false, &mut pc);
+        assert_eq!(
+            (r.desfecho, r.mensagem.as_str()),
+            (Desfecho::Recusado, AVISO_FINANCEIRO)
+        );
+        assert!(pc.feito.is_empty());
+
+        let mut pc = Falso {
+            leituras: vec![pagina("loja.com.br/checkout", vec![botao("Continuar")])],
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::LerEClicar {
+                alvo: "continuar".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Recusado);
+        assert!(pc.feito.is_empty());
+    }
+
+    #[test]
+    fn nao_digita_em_campo_de_senha() {
+        let mut pc = Falso {
+            senha: true,
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::Digitar {
+                texto: "minhasenha".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(
+            (r.desfecho, r.mensagem.as_str()),
+            (Desfecho::Recusado, AVISO_SENHA)
+        );
+        assert!(pc.feito.is_empty());
     }
 
     #[test]

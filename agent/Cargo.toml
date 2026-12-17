@@ -130,6 +130,9 @@ windows = { version = "0.62", features = [
     "Win32_System_Ole",
     "Win32_System_Variant",
     "Win32_UI_Input_KeyboardAndMouse",
+    # UI Automation: ler e acionar os itens da janela para a IA por voz (ver
+    # `voz/acessibilidade.rs`).
+    "Win32_UI_Accessibility",
     # SHGetKnownFolderPath: onde fica a área de trabalho (ver setup.rs).
     "Win32_UI_Shell",
     # ShellExecuteW (abrir um endereço no navegador padrão, ver

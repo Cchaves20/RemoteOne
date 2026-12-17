@@ -22,6 +22,10 @@ pub struct Servidor {
     porta: u16,
     chave: String,
     pub ultimo_uso: Instant,
+    /// O arquivo com o começo fixo do pedido já processado, quando foi salvo
+    /// ou restaurado (ver `voz::aquecer`). Um pedido diferente (o desempate
+    /// do clique) apaga a vaga, e é deste arquivo que ela volta.
+    pub prefixo: Option<String>,
     #[cfg(windows)]
     _job: Job,
 }
@@ -76,6 +80,7 @@ impl Servidor {
             porta,
             chave,
             ultimo_uso: Instant::now(),
+            prefixo: None,
             #[cfg(windows)]
             _job: job,
         };

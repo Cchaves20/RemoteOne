@@ -12,9 +12,11 @@
 //! sobe o servidor quando há pedido e o derruba depois de alguns minutos
 //! parado ([`servidor`]).
 
+pub mod acessibilidade;
 pub mod acoes;
 pub mod arquivos;
 pub mod baixar;
+pub mod clicar;
 pub mod compat;
 pub mod executar;
 pub mod regras;
@@ -410,6 +412,76 @@ pub fn ler_resposta(texto: &str) -> Result<Vec<Acao>, String> {
     Ok(acoes)
 }
 
+/// O pedido de desempate do clique: o que a pessoa pediu e os candidatos
+/// numerados; a resposta é o número de um deles, ou 0.
+///
+/// Curto de propósito (sem exemplos): é processado inteiro a cada vez, e no
+/// processador cada token de entrada custa ~20 ms.
+pub fn corpo_do_desempate(alvo: &str, nomes: &[String]) -> String {
+    let lista: Vec<String> = nomes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!("{}. {}", i + 1, n.chars().take(120).collect::<String>()))
+        .collect();
+    serde_json::json!({
+        "messages": [
+            {"role": "system", "content":
+                "A pessoa pediu para clicar num item da tela. Escolha na lista o item que ela quis \
+                 dizer e responda o número dele. Responda 0 se nenhum corresponder com clareza."},
+            {"role": "user", "content": format!("Pedido: {alvo}\nItens:\n{}", lista.join("\n"))},
+        ],
+        "temperature": 0,
+        "max_tokens": 20,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "item", "schema": {
+            "type": "object",
+            "properties": {"item": {"type": "integer", "minimum": 0, "maximum": nomes.len()}},
+            "required": ["item"],
+        }}},
+        "chat_template_kwargs": {"enable_thinking": false},
+    })
+    .to_string()
+}
+
+/// O número que o modelo escolheu no desempate (0 = nenhum).
+pub fn ler_numero(texto: &str) -> Option<usize> {
+    let chat: serde_json::Value = serde_json::from_str(texto).ok()?;
+    let conteudo = chat["choices"][0]["message"]["content"].as_str()?;
+    let v: serde_json::Value = serde_json::from_str(conteudo).ok()?;
+    v["item"].as_u64().map(|n| n as usize)
+}
+
+/// Pergunta ao modelo qual dos `nomes` é o item que a pessoa pediu. `None`
+/// quando nenhum serve (ou o modelo não respondeu): aí, o aviso.
+pub fn desempatar(alvo: &str, nomes: &[String]) -> Option<usize> {
+    if nomes.is_empty() {
+        return None;
+    }
+    let corpo = corpo_do_desempate(alvo, nomes);
+    let resposta = {
+        let mut g = carga();
+        garantir_servidor(&mut g).ok()?;
+        let s = g.servidor.as_mut()?;
+        let r = s.conversar(&corpo);
+        // O desempate ocupou a vaga onde ficava o começo fixo do pedido: sem
+        // devolvê-lo, o próximo pedido o processaria de novo (30 s no
+        // processador). Restaurar do disco leva ~0,2 s.
+        if let Some(p) = s.prefixo.clone() {
+            if let Err(e) = s.vaga("restore", &p) {
+                crate::diario(&format!("IA por voz: não devolvi o começo do pedido: {e}"));
+                s.prefixo = None;
+            }
+        }
+        r.ok()?
+    };
+    crate::diario(&format!(
+        "IA por voz: desempate entre {} itens ({})",
+        nomes.len(),
+        tempos(&resposta)
+    ));
+    let n = ler_numero(&resposta)?;
+    (1..=nomes.len()).contains(&n).then(|| n - 1)
+}
+
 /// O que o llama-server mediu num pedido (`timings`), numa linha para o
 /// diário: quanto do começo veio pronto, quanto foi processado e em quanto
 /// tempo.
@@ -468,6 +540,7 @@ fn aquecer(s: &mut Servidor, c: &Caminhos, dispositivo: Option<&str>) {
                     "IA por voz: começo do pedido restaurado em {:.1} s",
                     t.as_secs_f32()
                 ));
+                s.prefixo = Some(arquivo);
                 return;
             }
             Err(e) => {
@@ -491,10 +564,13 @@ fn aquecer(s: &mut Servidor, c: &Caminhos, dispositivo: Option<&str>) {
         }
     }
     match s.vaga("save", &arquivo) {
-        Ok(t) => crate::diario(&format!(
-            "IA por voz: começo do pedido salvo em {:.1} s",
-            t.as_secs_f32()
-        )),
+        Ok(t) => {
+            crate::diario(&format!(
+                "IA por voz: começo do pedido salvo em {:.1} s",
+                t.as_secs_f32()
+            ));
+            s.prefixo = Some(arquivo.clone());
+        }
         Err(e) => crate::diario(&format!("IA por voz: não salvei o começo do pedido: {e}")),
     }
     // Os de versões anteriores das instruções não servem mais (o da placa e o
@@ -710,6 +786,52 @@ pub fn atender(
     }
 }
 
+/// `deskside-agent voz --ler`: mostra o que o clique por voz enxerga na
+/// janela da frente — para conferir, num site, se o item que se quer está na
+/// lista e com que nome. Só no terminal de quem roda; nada sai do computador.
+fn ler_pela_linha_de_comando() -> i32 {
+    println!("Em 5 segundos, leio a janela que estiver na frente. Troque para ela.");
+    std::thread::sleep(Duration::from_secs(5));
+    let inicio = Instant::now();
+    let janela = match acessibilidade::ler() {
+        Ok(j) => j,
+        Err(e) => {
+            eprintln!("Não li a janela: {e}");
+            return 1;
+        }
+    };
+    let l = &janela.leitura;
+    println!(
+        "Lida em {:.1} s: \"{}\"{}",
+        inicio.elapsed().as_secs_f32(),
+        l.titulo,
+        l.endereco
+            .as_deref()
+            .map(|e| format!(" ({e})"))
+            .unwrap_or_default()
+    );
+    if clicar::janela_de_pagamento(l) {
+        println!("Página de pagamento: a IA não clica em nada aqui.");
+    }
+    for (i, item) in l.itens.iter().enumerate() {
+        let trava = if clicar::item_de_transacao(item) {
+            "  [transação: nunca]"
+        } else {
+            ""
+        };
+        println!(
+            "{i:>4}  {:<12} {}{}{trava}",
+            format!("{:?}", item.tipo),
+            item.nome,
+            item.endereco
+                .as_deref()
+                .map(|e| format!("  -> {e}"))
+                .unwrap_or_default()
+        );
+    }
+    0
+}
+
 /// `deskside-agent voz ["pedido"]`: testar a IA por voz sem o app.
 ///
 /// Baixa se faltar, carrega o modelo e atende cada pedido (um por argumento)
@@ -718,6 +840,9 @@ pub fn atender(
 /// Devolve o código de saída.
 pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
     use std::io::Write;
+    if pedidos.first().map(String::as_str) == Some("--ler") {
+        return ler_pela_linha_de_comando();
+    }
     println!("Pasta da IA por voz: {}", pasta().display());
     let mut ultimo = None;
     loop {

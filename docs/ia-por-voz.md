@@ -64,19 +64,40 @@ a pessoa não disse "site", "web" ou "navegador", o agente abre o programa.
 
 ## Meio-termo: ler a janela pela acessibilidade
 
-Para `ler_e_clicar`, o agente lê a janela da frente pelo UI Automation do
-Windows (o recurso dos leitores de tela), monta uma lista de até ~60 links e
-botões com nome, em texto, e uma segunda consulta ao modelo escolhe o item. O
-agente aciona o item escolhido.
+Para `ler_e_clicar` (feito em 17/12; `agent/src/voz/clicar.rs` e
+`acessibilidade.rs`):
+
+1. O agente lê a janela da frente pelo UI Automation do Windows (o recurso
+   dos leitores de tela): links, botões, abas, linhas de lista e itens de
+   menu visíveis, com nome, tipo e, nos links, o endereço; e o endereço da
+   barra do navegador.
+2. **Regra primeiro.** Pelo nome ("inscrever-se", "pular anúncio"; sem
+   acento nem maiúscula, e sem exigir palavras que só dizem o tipo, como
+   "email do João") ou pela ordem ("primeiro vídeo", "segundo resultado").
+   Na ordem, "vídeo" é link com `/watch` e "resultado", no Google, é link
+   para fora do Google; anúncios não contam, e a miniatura e o título do
+   mesmo vídeo contam uma vez.
+3. O modelo só desempata, com no máximo 15 candidatos parecidos e um pedido
+   curto (sem os exemplos). Depois, o começo fixo do pedido principal volta
+   do disco (~0,2 s).
+4. Aciona pelo próprio UI Automation (sem mexer no mouse); se o item não
+   aceitar, o mouse vai ao centro dele e clica.
+5. Logo depois de abrir um site no mesmo pedido, espera 1,5 s e lê de novo a
+   cada meio segundo, por até 8 s, até o item aparecer.
 
 O aviso aparece quando:
 
 - o modelo conclui que o pedido depende de ver a tela (cor, posição, imagem,
   "esse aqui");
 - nenhum item da lista corresponde;
-- mais de um item parecido corresponde — avisa em vez de chutar;
+- mais de um item tem o mesmo nome ("Responder" em cada e-mail), ou o modelo
+  não escolhe nenhum dos candidatos — avisa em vez de chutar;
 - o alvo descreve cor ou posição ("x vermelho", "canto direito") — regra fixa
   do agente, que nem tenta a lista da acessibilidade.
+
+`deskside-agent voz --ler` mostra, no terminal, o que o agente enxerga na
+janela da frente. O que é lido não sai do computador; o diário só registra
+quantos itens e o tempo.
 
 ## Trava financeira
 
@@ -219,8 +240,9 @@ fica salvo); o modelo em si carrega em 4,9 s.
 - Risco não medido: no iPhone, o reconhecimento desativa a sessão de áudio ao
   terminar. Ao fechar o painel, o app reaplica a saída de som do computador;
   falta confirmar num iPhone que o som volta.
-- `ler_e_clicar` ainda responde com o aviso; o clique por acessibilidade é o
-  passo 4.
+- Passo 4 feito no código, falta testar no Windows de verdade: clique pela
+  acessibilidade, com as camadas 2 (nomes de transação e páginas de
+  pagamento ou banco) e 3 (campo de senha) da trava financeira.
 
 ## Ordem de entrega
 
