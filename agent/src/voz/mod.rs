@@ -86,9 +86,19 @@ impl Estado {
     }
 }
 
+/// O download: perguntado a cada vez que o app abre a tela, e por isso numa
+/// trava só sua, que ninguém segura por mais que um instante.
 struct Global {
     baixando: Option<(u64, u64)>,
     falha: Option<String>,
+}
+
+/// O modelo carregado. Fica com uma trava separada da do [`Global`] porque é
+/// segurada por muito tempo: subir o modelo leva de 5 a 40 s, e cada pedido
+/// segura enquanto o modelo responde. Quando era uma trava só, a pergunta
+/// "como está a IA?" esperava o modelo subir, o servidor desistia em 10 s, e
+/// o app escondia o botão justamente enquanto a IA se preparava.
+struct Carga {
     servidor: Option<Servidor>,
     vigia: bool,
 }
@@ -96,12 +106,19 @@ struct Global {
 static GLOBAL: Mutex<Global> = Mutex::new(Global {
     baixando: None,
     falha: None,
-    servidor: None,
-    vigia: false,
 });
 
 fn global() -> std::sync::MutexGuard<'static, Global> {
     GLOBAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+static CARGA: Mutex<Carga> = Mutex::new(Carga {
+    servidor: None,
+    vigia: false,
+});
+
+fn carga() -> std::sync::MutexGuard<'static, Carga> {
+    CARGA.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A pasta da IA.
@@ -493,7 +510,7 @@ fn aquecer(s: &mut Servidor, c: &Caminhos, dispositivo: Option<&str>) {
 }
 
 /// Sobe o servidor (e aquece) se ele não estiver de pé.
-fn garantir_servidor(g: &mut Global) -> Result<(), String> {
+fn garantir_servidor(g: &mut Carga) -> Result<(), String> {
     if g.servidor.as_mut().is_some_and(Servidor::vivo) {
         return Ok(());
     }
@@ -538,7 +555,7 @@ fn garantir_servidor(g: &mut Global) -> Result<(), String> {
     Ok(())
 }
 
-fn iniciar_no_processador(g: &mut Global, c: &Caminhos) -> Result<(), String> {
+fn iniciar_no_processador(g: &mut Carga, c: &Caminhos) -> Result<(), String> {
     let inicio = Instant::now();
     let mut s = Servidor::iniciar(c, None)?;
     crate::diario(&format!(
@@ -564,7 +581,7 @@ pub fn preparar() {
         // A lista de programas instalados leva uns 3 s (menu Iniciar e
         // PowerShell): carregada já, o "abre o Spotify" não espera por ela.
         let programas = std::thread::spawn(executar::instalados_em_cache);
-        let mut g = global();
+        let mut g = carga();
         if let Err(e) = garantir_servidor(&mut g) {
             crate::diario(&format!("IA por voz: não preparei o modelo: {e}"));
         }
@@ -585,7 +602,7 @@ pub fn interpretar(
         return Err(Falha::NaoPronta(estado));
     }
     let resposta = {
-        let mut g = global();
+        let mut g = carga();
         garantir_servidor(&mut g).map_err(Falha::Modelo)?;
         let servidor = g.servidor.as_mut().expect("acabou de subir");
         servidor
@@ -746,7 +763,7 @@ pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
     // Como no `preparar` do app: a lista de programas vem junto.
     let programas = std::thread::spawn(executar::instalados_em_cache);
     {
-        let mut g = global();
+        let mut g = carga();
         if let Err(e) = garantir_servidor(&mut g) {
             eprintln!("Não carreguei o modelo: {e}");
             return 1;
@@ -805,7 +822,7 @@ fn um_pedido_no_terminal(texto: &str, pc: &mut dyn executar::Computador) -> i32 
 fn vigiar() {
     loop {
         std::thread::sleep(Duration::from_secs(30));
-        let mut g = global();
+        let mut g = carga();
         if g.servidor
             .as_ref()
             .is_some_and(|s| s.ultimo_uso.elapsed() >= OCIOSO)
@@ -922,6 +939,21 @@ mod tests {
         std::fs::write(pasta.join("versao"), arquivos::versao()).unwrap();
         assert!(instalada_em(&pasta));
         let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn estado_nao_espera_o_modelo_subir() {
+        // O modelo subindo (ou respondendo) segura a trava da carga por até
+        // 40 s; a pergunta do app tem de responder mesmo assim.
+        let _subindo = carga();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(estado());
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "estado() esperou a trava do modelo"
+        );
     }
 
     #[test]

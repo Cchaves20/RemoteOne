@@ -295,9 +295,33 @@ void main() {
           api: api((_) async => http.Response('', 504)),
           deviceId: 'pc1',
           ehPago: () => true);
+      await voz.carregar(tentativas: 1);
+      await tester.pumpWidget(tela(voz));
+      expect(find.byKey(const Key('voz-botao')), findsNothing);
+    });
+
+    testWidgets('sem resposta na primeira vez, pergunta de novo', (tester) async {
+      var perguntas = 0;
+      final voz = VozDoComputador(
+          api: api((_) async {
+            perguntas++;
+            return perguntas == 1
+                ? http.Response('', 504)
+                : json({
+                    'voz': {'estado': 'pronta'}
+                  });
+          }),
+          deviceId: 'pc1',
+          ehPago: () => false,
+          esperaParaTentarDeNovo: const Duration(milliseconds: 10));
       await voz.carregar();
       await tester.pumpWidget(tela(voz));
       expect(find.byKey(const Key('voz-botao')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump();
+      expect(perguntas, 2);
+      expect(find.byKey(const Key('voz-botao')), findsOneWidget);
+      voz.dispose();
     });
 
     testWidgets('incompatível mostra o motivo e que o controle segue',

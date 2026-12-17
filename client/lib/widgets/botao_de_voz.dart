@@ -32,6 +32,7 @@ class VozDoComputador extends ChangeNotifier {
     required this.deviceId,
     required this.ehPago,
     this.intervalo = const Duration(seconds: 3),
+    this.esperaParaTentarDeNovo = const Duration(seconds: 10),
   });
 
   final ApiClient api;
@@ -45,6 +46,9 @@ class VozDoComputador extends ChangeNotifier {
   /// De quanto em quanto tempo perguntar enquanto baixa.
   final Duration intervalo;
 
+  /// Quanto esperar para perguntar de novo quando o computador não respondeu.
+  final Duration esperaParaTentarDeNovo;
+
   /// `null` enquanto não se sabe, ou quando o agente não conhece a voz (é
   /// anterior a ela) — e então o botão não aparece.
   EstadoDaVoz? estado;
@@ -53,12 +57,21 @@ class VozDoComputador extends ChangeNotifier {
   bool _fechado = false;
 
   /// Pergunta o estado ao computador. Não lança: sem resposta, sem botão.
-  Future<void> carregar() async {
+  ///
+  /// Sem resposta, pergunta de novo algumas vezes antes de desistir: um
+  /// computador ocupado (subindo o modelo, um agente reiniciando) não pode
+  /// sumir com o botão até a pessoa fechar e abrir a tela.
+  Future<void> carregar({int tentativas = 3}) async {
     try {
       mudar(await api.estadoDaVoz(deviceId));
       if (estado?.pronta == true && ehPago()) _preparar();
     } catch (_) {
       // Agente antigo, computador desligado, rede: a tela continua igual.
+      if (tentativas > 1 && !_fechado && estado == null) {
+        _acompanhamento?.cancel();
+        _acompanhamento =
+            Timer(esperaParaTentarDeNovo, () => carregar(tentativas: tentativas - 1));
+      }
     }
   }
 
