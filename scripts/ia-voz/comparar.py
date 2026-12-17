@@ -249,8 +249,10 @@ ESQUEMA_CURTO = {
             {
                 "type": "array",
                 "prefixItems": [{"const": nome}] + [o["properties"][c] for c in _campos(o)],
-                "items": False,
+                # Tamanho fixo por mínimo e máximo: o llama-server não aceita
+                # "items": false ("false schema is not supported").
                 "minItems": 1 + len(_campos(o)),
+                "maxItems": 1 + len(_campos(o)),
             }
             for nome, o in _OPCOES.items()
         ]
