@@ -156,6 +156,18 @@ e um de pedidos que pedem o aviso. Comparamos 2–3 modelos com
 
 Ver a tela por imagem; Mac e Linux; aceleração por placa de vídeo.
 
+## Situação (17/12)
+
+- Passo 1 feito: Qwen3 4B escolhido (números acima).
+- Passo 2 feito no código, falta testar no Windows de verdade: módulo
+  `agent/src/voz/` (regras fixas, compatibilidade, download com retomada e
+  SHA-256, llama-server b13409 num job que morre com o agente, execução das
+  ações, confirmação por código), mensagens `comando_de_voz`/`ativar_voz`/
+  `voz_info`, e as rotas `/api/v1/devices/{id}/voz` no servidor (recurso pago
+  `voz`). Teste sem o app: `deskside-agent voz "pedido"`.
+- `ler_e_clicar` ainda responde com o aviso; o clique por acessibilidade é o
+  passo 4.
+
 ## Ordem de entrega
 
 1. Frases de teste e escolha do modelo.
