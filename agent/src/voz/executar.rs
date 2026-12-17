@@ -347,6 +347,50 @@ pub fn instalados_em_cache() -> Vec<AppInfo> {
     lista
 }
 
+/// Abre o endereço no navegador padrão.
+///
+/// No Windows, pelo `ShellExecuteW` com "open", que é o que o próprio sistema
+/// faz ao clicar num link. Antes era `explorer.exe <endereço>`, e num
+/// computador de verdade isso abriu o **explorador de arquivos** em vez do
+/// YouTube: o Explorer só repassa o endereço ao navegador em certas condições
+/// (sessão, elevação, a instância que já está aberta), e quando não repassa
+/// abre a pasta padrão, sem erro nenhum.
+#[cfg(windows)]
+fn abrir_no_navegador(url: &str) -> Result<(), String> {
+    use windows::core::{w, HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let endereco = HSTRING::from(url);
+    // SAFETY: as duas strings vivem até a chamada voltar, e o resto é nulo.
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &endereco,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // A documentação: acima de 32 é sucesso; o resto é um código de erro.
+    let codigo = r.0 as isize;
+    if codigo > 32 {
+        Ok(())
+    } else {
+        Err(format!("não abri o navegador (erro {codigo})"))
+    }
+}
+
+#[cfg(not(windows))]
+fn abrir_no_navegador(url: &str) -> Result<(), String> {
+    let programa = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(programa)
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("não abri o navegador: {e}"))
+}
+
 impl Computador for Real {
     fn abrir_url(&mut self, url: &str) -> Result<(), String> {
         // Só endereços que nós mesmos montamos: https e já codificados. Vai
@@ -354,18 +398,7 @@ impl Computador for Real {
         if !url.starts_with("https://") || url.contains(char::is_whitespace) {
             return Err("endereço inválido".into());
         }
-        let programa = if cfg!(windows) {
-            "explorer.exe"
-        } else if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        std::process::Command::new(programa)
-            .arg(url)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("não abri o navegador: {e}"))
+        abrir_no_navegador(url)
     }
     fn instalados(&mut self) -> Vec<AppInfo> {
         instalados_em_cache()

@@ -132,6 +132,9 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     # SHGetKnownFolderPath: onde fica a área de trabalho (ver setup.rs).
     "Win32_UI_Shell",
+    # ShellExecuteW (abrir um endereço no navegador padrão, ver
+    # `voz/executar.rs`) usa o SW_SHOWNORMAL daqui.
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 # O Mac. As mesmas bibliotecas do Windows onde elas cobrem os dois sistemas
