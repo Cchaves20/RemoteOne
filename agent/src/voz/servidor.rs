@@ -28,7 +28,9 @@ pub struct Servidor {
 
 impl Servidor {
     /// Sobe o servidor e espera o modelo carregar.
-    pub fn iniciar(c: &Caminhos) -> Result<Servidor, String> {
+    /// `dispositivo`: a placa de vídeo que roda o modelo (`Vulkan1`), ou
+    /// `None` para o processador (ver [`escolher_dispositivo`]).
+    pub fn iniciar(c: &Caminhos, dispositivo: Option<&str>) -> Result<Servidor, String> {
         let (exe, modelo, registro) = (&c.exe, &c.modelo, &c.registro);
         let _ = std::fs::create_dir_all(&c.cache);
         let porta = porta_livre()?;
@@ -47,6 +49,13 @@ impl Servidor {
             .args(["-np", "1"])
             .arg("--slot-save-path")
             .arg(&c.cache)
+            // Na placa escolhida, o modelo inteiro; sem placa, nada nela —
+            // "none" impede o llama-server de espalhar o modelo pelo vídeo
+            // integrado, que costuma ser mais lento que o processador.
+            .args(match dispositivo {
+                Some(d) => ["--device", d, "-ngl", "99"],
+                None => ["--device", "none", "-ngl", "0"],
+            })
             .current_dir(exe.parent().unwrap_or(Path::new(".")))
             .stdin(Stdio::null())
             .stdout(log)
@@ -153,6 +162,57 @@ impl Drop for Servidor {
         let _ = self.filho.kill();
         let _ = self.filho.wait();
     }
+}
+
+/// Memória livre mínima na placa: modelo (2,5 GB) + o resto (~1 GB).
+pub const MEMORIA_DE_VIDEO_MINIMA_MIB: u64 = 3_500;
+
+/// A placa de vídeo para o modelo, pela saída de `llama-server
+/// --list-devices`: a dedicada com mais memória livre, se couber o modelo.
+///
+/// Vídeo integrado da Intel fica de fora: divide a memória com o processador
+/// e, no teste do Dell, não havia número que o justificasse. Também ficam de
+/// fora os adaptadores de software (sem placa de verdade).
+pub fn escolher_dispositivo(lista: &str) -> Option<String> {
+    lista
+        .lines()
+        .filter_map(|linha| {
+            let (id, resto) = linha.trim().split_once(": ")?;
+            if !id.starts_with("Vulkan") || id.contains(' ') {
+                return None;
+            }
+            let (nome, numeros) = resto.rsplit_once(" (")?;
+            let livre = numeros
+                .split(", ")
+                .nth(1)?
+                .strip_suffix(" MiB free)")?
+                .trim()
+                .parse::<u64>()
+                .ok()?;
+            let n = nome.to_lowercase();
+            let fora = ["intel", "microsoft basic", "llvmpipe", "swiftshader"];
+            (!fora.iter().any(|f| n.contains(f)) && livre >= MEMORIA_DE_VIDEO_MINIMA_MIB)
+                .then(|| (id.to_string(), livre))
+        })
+        .max_by_key(|(_, livre)| *livre)
+        .map(|(id, _)| id)
+}
+
+/// Roda `llama-server --list-devices` (inicia o Vulkan, ~1 s) e escolhe.
+pub fn dispositivo(exe: &Path) -> Option<String> {
+    let mut comando = Command::new(exe);
+    comando
+        .arg("--list-devices")
+        .current_dir(exe.parent().unwrap_or(Path::new(".")))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        comando.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let saida = comando.output().ok()?;
+    escolher_dispositivo(&String::from_utf8_lossy(&saida.stdout))
 }
 
 fn porta_livre() -> Result<u16, String> {
@@ -294,6 +354,29 @@ impl Drop for Job {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn escolhe_a_placa_dedicada() {
+        // A saída do Dell (Intel integrada + RTX 2060).
+        let dell = "Available devices:\n  Vulkan0: Intel(R) UHD Graphics 630 (8098 MiB, 7437 MiB free)\n  Vulkan1: NVIDIA GeForce RTX 2060 (6182 MiB, 5275 MiB free)\n";
+        assert_eq!(escolher_dispositivo(dell).as_deref(), Some("Vulkan1"));
+    }
+
+    #[test]
+    fn sem_placa_dedicada_fica_no_processador() {
+        let so_intel = "Available devices:\n  Vulkan0: Intel(R) Iris(R) Xe Graphics (16000 MiB, 15000 MiB free)\n";
+        assert_eq!(escolher_dispositivo(so_intel), None);
+        assert_eq!(escolher_dispositivo("Available devices:\n"), None);
+        assert_eq!(escolher_dispositivo(""), None);
+    }
+
+    #[test]
+    fn placa_sem_memoria_livre_fica_de_fora() {
+        let cheia = "  Vulkan0: NVIDIA GeForce GTX 1050 (2048 MiB, 1800 MiB free)\n  Vulkan1: AMD Radeon RX 6600 (8176 MiB, 7900 MiB free)\n";
+        assert_eq!(escolher_dispositivo(cheia).as_deref(), Some("Vulkan1"));
+        let pouca = "  Vulkan0: NVIDIA GeForce GTX 1050 (2048 MiB, 1800 MiB free)\n";
+        assert_eq!(escolher_dispositivo(pouca), None);
+    }
 
     #[test]
     fn http_local_le_o_corpo_pelo_tamanho() {

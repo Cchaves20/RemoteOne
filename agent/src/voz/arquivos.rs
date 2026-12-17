@@ -4,12 +4,14 @@
 
 use super::baixar::Arquivo;
 
-/// llama.cpp b13409, CPU x64 para Windows. O zip traz uma DLL por família de
-/// processador (`ggml-cpu-*.dll`) e o `llama-server.exe` escolhe a melhor.
+/// llama.cpp b13418, Vulkan x64 para Windows. Roda na placa de vídeo quando
+/// há uma dedicada (ver `servidor::escolher_dispositivo`) e, sem ela, no
+/// processador: o zip traz também uma DLL por família de processador
+/// (`ggml-cpu-*.dll`), e o `llama-server.exe` escolhe a melhor.
 pub const SERVIDOR: Arquivo = Arquivo {
-    url: "https://github.com/ggml-org/llama.cpp/releases/download/b13409/llama-b13409-bin-win-cpu-x64.zip",
-    tamanho: 27_546_324,
-    sha256: "ad24386308a83f5c28ecb31343afad4c801374958711b6633c139774f0dee8db",
+    url: "https://github.com/ggml-org/llama.cpp/releases/download/b13418/llama-b13418-bin-win-vulkan-x64.zip",
+    tamanho: 30_913_214,
+    sha256: "a11727d76da7202156f9f06b46a06b043d09c6071465c590301c45f25cb8ea0a",
 };
 
 /// Qwen3 4B Instruct 2507, Q4_K_M (Apache 2.0), numa revisão fixa do repositório.

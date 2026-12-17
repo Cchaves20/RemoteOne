@@ -303,7 +303,19 @@ pub fn tempos(resposta: &str) -> String {
 
 /// O arquivo do começo fixo já processado: muda quando as instruções, os
 /// exemplos, o esquema ou o modelo mudam.
-fn arquivo_do_prefixo() -> String {
+fn arquivo_do_prefixo(dispositivo: Option<&str>) -> String {
+    format!(
+        "{}{}.bin",
+        comeco_do_arquivo_do_prefixo(),
+        // Processado na placa ou no processador: um arquivo para cada, porque
+        // a placa (e a escolha) pode mudar entre um início e outro.
+        dispositivo.unwrap_or("processador").to_lowercase()
+    )
+}
+
+/// `prefixo-<resumo das instruções e do modelo>-`: o que é comum aos arquivos
+/// da versão atual, com placa ou sem.
+fn comeco_do_arquivo_do_prefixo() -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(corpo_do_pedido("").as_bytes());
@@ -314,15 +326,15 @@ fn arquivo_do_prefixo() -> String {
         .take(8)
         .map(|b| format!("{b:02x}"))
         .collect();
-    format!("prefixo-{resumo}.bin")
+    format!("prefixo-{resumo}-")
 }
 
 /// Deixa o começo fixo do pedido (instruções e exemplos, ~1.500 tokens) já
 /// processado na vaga do servidor. Processar isso leva dezenas de segundos num
 /// processador comum; restaurar do disco leva um. Por isso: na primeira vez
 /// processa e salva; nas outras, restaura.
-fn aquecer(s: &mut Servidor, c: &Caminhos) {
-    let arquivo = arquivo_do_prefixo();
+fn aquecer(s: &mut Servidor, c: &Caminhos, dispositivo: Option<&str>) {
+    let arquivo = arquivo_do_prefixo(dispositivo);
     if c.cache.join(&arquivo).exists() {
         match s.vaga("restore", &arquivo) {
             Ok(t) => {
@@ -359,11 +371,12 @@ fn aquecer(s: &mut Servidor, c: &Caminhos) {
         )),
         Err(e) => crate::diario(&format!("IA por voz: não salvei o começo do pedido: {e}")),
     }
-    // Os de versões anteriores das instruções não servem mais.
+    // Os de versões anteriores das instruções não servem mais (o da placa e o
+    // do processador da versão atual ficam).
     if let Ok(lista) = std::fs::read_dir(&c.cache) {
         for e in lista.flatten() {
             let nome = e.file_name().to_string_lossy().into_owned();
-            if nome.starts_with("prefixo-") && nome != arquivo {
+            if nome.starts_with("prefixo-") && !nome.starts_with(&comeco_do_arquivo_do_prefixo()) {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -378,12 +391,43 @@ fn garantir_servidor(g: &mut Global) -> Result<(), String> {
     g.servidor = None;
     let c = Caminhos::em(&pasta());
     let inicio = Instant::now();
-    let mut s = Servidor::iniciar(&c)?;
+    let dispositivo = servidor::dispositivo(&c.exe);
+    let mut s = match Servidor::iniciar(&c, dispositivo.as_deref()) {
+        Ok(s) => s,
+        // A placa não deu (driver, memória): o processador sempre dá.
+        Err(e) if dispositivo.is_some() => {
+            crate::diario(&format!(
+                "IA por voz: a placa de vídeo falhou ({e}); usando o processador"
+            ));
+            return iniciar_no_processador(g, &c);
+        }
+        Err(e) => return Err(e),
+    };
     crate::diario(&format!(
-        "IA por voz: modelo carregado em {:.1} s",
+        "IA por voz: modelo carregado em {:.1} s, {}",
+        inicio.elapsed().as_secs_f32(),
+        match &dispositivo {
+            Some(d) => format!("na placa de vídeo ({d})"),
+            None => "no processador".into(),
+        }
+    ));
+    aquecer(&mut s, &c, dispositivo.as_deref());
+    g.servidor = Some(s);
+    if !g.vigia {
+        g.vigia = true;
+        std::thread::spawn(vigiar);
+    }
+    Ok(())
+}
+
+fn iniciar_no_processador(g: &mut Global, c: &Caminhos) -> Result<(), String> {
+    let inicio = Instant::now();
+    let mut s = Servidor::iniciar(c, None)?;
+    crate::diario(&format!(
+        "IA por voz: modelo carregado em {:.1} s, no processador",
         inicio.elapsed().as_secs_f32()
     ));
-    aquecer(&mut s, &c);
+    aquecer(&mut s, c, None);
     g.servidor = Some(s);
     if !g.vigia {
         g.vigia = true;
@@ -399,10 +443,14 @@ pub fn preparar() {
         return;
     }
     std::thread::spawn(|| {
+        // A lista de programas instalados leva uns 3 s (menu Iniciar e
+        // PowerShell): carregada já, o "abre o Spotify" não espera por ela.
+        let programas = std::thread::spawn(executar::instalados_em_cache);
         let mut g = global();
         if let Err(e) = garantir_servidor(&mut g) {
             crate::diario(&format!("IA por voz: não preparei o modelo: {e}"));
         }
+        let _ = programas.join();
     });
 }
 
@@ -577,6 +625,8 @@ pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
     // cada um é o que a pessoa sentiria no app.
     println!("Carregando o modelo...");
     let inicio = Instant::now();
+    // Como no `preparar` do app: a lista de programas vem junto.
+    let programas = std::thread::spawn(executar::instalados_em_cache);
     {
         let mut g = global();
         if let Err(e) = garantir_servidor(&mut g) {
@@ -584,6 +634,7 @@ pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
             return 1;
         }
     }
+    let _ = programas.join();
     println!("Modelo pronto em {:.1} s.", inicio.elapsed().as_secs_f32());
     if !pedidos.is_empty() {
         let mut saida = 0;
@@ -752,9 +803,10 @@ mod tests {
 
     #[test]
     fn arquivo_do_prefixo_e_estavel() {
-        let a = arquivo_do_prefixo();
-        assert_eq!(a, arquivo_do_prefixo());
+        let a = arquivo_do_prefixo(None);
+        assert_eq!(a, arquivo_do_prefixo(None));
         assert!(a.starts_with("prefixo-") && a.ends_with(".bin"));
+        assert_ne!(a, arquivo_do_prefixo(Some("Vulkan1")));
     }
 
     #[test]

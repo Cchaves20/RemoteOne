@@ -154,7 +154,20 @@ e um de pedidos que pedem o aviso. Comparamos 2–3 modelos com
 
 ## Fora da fase 1
 
-Ver a tela por imagem; Mac e Linux; aceleração por placa de vídeo.
+Ver a tela por imagem; Mac e Linux.
+
+## Placa de vídeo (incluída em 17/12)
+
+No Dell, só no processador cada pedido levou 5 a 8 s (o processador gera 4–5
+tokens/s); com a RTX 2060, 0,6 s. O agente baixa o `llama-server` Vulkan e
+escolhe a placa dedicada (NVIDIA/AMD) com mais memória livre, se couber o
+modelo (3,5 GB livres). Sem ela — ou se ela falhar ao carregar — roda no
+processador. O vídeo integrado da Intel fica de fora até ser medido.
+
+O começo fixo do pedido (~1.500 tokens) é processado uma vez e salvo em disco
+(`<pasta da IA>/cache`, ~220 MB por dispositivo); nas outras vezes é
+restaurado em ~0,2 s. A lista de programas instalados é carregada junto com o
+modelo, ao preparar.
 
 ## Situação (17/12)
 

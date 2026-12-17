@@ -198,6 +198,14 @@ pub fn baixar(
     conectar: &Conector,
     progresso: &mut dyn FnMut(u64, u64),
 ) -> Result<(), String> {
+    // Já está no lugar e confere (o modelo, quando só o servidor mudou de
+    // versão): nada a baixar.
+    if std::fs::metadata(destino).is_ok_and(|m| m.len() == arquivo.tamanho)
+        && crate::atualizacao::resumo_de_arquivo(destino).is_ok_and(|r| r == arquivo.sha256)
+    {
+        progresso(arquivo.tamanho, arquivo.tamanho);
+        return Ok(());
+    }
     let parcial = destino.with_extension(match destino.extension() {
         Some(ext) => format!("{}.parcial", ext.to_string_lossy()),
         None => "parcial".into(),
@@ -463,6 +471,28 @@ mod tests {
             pedidos.iter().any(|p| p.contains("Range: bytes=100000-")),
             "a segunda devia pedir só o resto: {pedidos:?}"
         );
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn arquivo_que_ja_confere_nao_e_baixado_de_novo() {
+        let (dados, resumo) = conteudo();
+        let pasta = std::env::temp_dir().join(format!("voz-baixar-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let destino = pasta.join("modelo.gguf");
+        std::fs::write(&destino, &dados).unwrap();
+        // Nenhum servidor: se tentasse baixar, falharia.
+        baixar(
+            Arquivo {
+                url: "http://127.0.0.1:1/nada",
+                tamanho: dados.len() as u64,
+                sha256: resumo,
+            },
+            &destino,
+            &conectar,
+            &mut |_, _| {},
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(pasta);
     }
 
