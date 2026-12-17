@@ -1,0 +1,299 @@
+//! O `llama-server` rodando o modelo: um processo à parte, em 127.0.0.1, com
+//! uma chave sorteada a cada início (outro programa do computador não usa o
+//! modelo sem ela).
+//!
+//! No Windows o processo vai para um "job" que o sistema encerra quando o
+//! agente fecha — mesmo num travamento. Sem isso, um agente que caísse
+//! deixaria 3 GB de memória presos num processo órfão.
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Quanto o modelo leva, no máximo, para carregar.
+const CARREGAR: Duration = Duration::from_secs(120);
+/// Quanto uma resposta leva, no máximo.
+const RESPONDER: Duration = Duration::from_secs(60);
+
+pub struct Servidor {
+    filho: Child,
+    porta: u16,
+    chave: String,
+    pub ultimo_uso: Instant,
+    #[cfg(windows)]
+    _job: Job,
+}
+
+impl Servidor {
+    /// Sobe o servidor e espera o modelo carregar.
+    pub fn iniciar(exe: &Path, modelo: &Path, registro: &Path) -> Result<Servidor, String> {
+        let porta = porta_livre()?;
+        let chave = uuid::Uuid::new_v4().simple().to_string();
+        let log = std::fs::File::create(registro)
+            .map_err(|e| format!("não criei {}: {e}", registro.display()))?;
+        let log2 = log.try_clone().map_err(|e| e.to_string())?;
+        let mut comando = Command::new(exe);
+        comando
+            .arg("-m")
+            .arg(modelo)
+            .args(["--host", "127.0.0.1", "--port", &porta.to_string()])
+            .args(["-c", "4096", "--api-key", &chave])
+            .current_dir(exe.parent().unwrap_or(Path::new(".")))
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log2);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            comando.creation_flags(CREATE_NO_WINDOW);
+        }
+        let filho = comando
+            .spawn()
+            .map_err(|e| format!("não iniciei o llama-server: {e}"))?;
+        #[cfg(windows)]
+        let job = Job::amarrar(&filho)?;
+        let mut servidor = Servidor {
+            filho,
+            porta,
+            chave,
+            ultimo_uso: Instant::now(),
+            #[cfg(windows)]
+            _job: job,
+        };
+        servidor.esperar_carregar(registro)?;
+        Ok(servidor)
+    }
+
+    fn esperar_carregar(&mut self, registro: &Path) -> Result<(), String> {
+        let inicio = Instant::now();
+        while inicio.elapsed() < CARREGAR {
+            if let Ok(Some(status)) = self.filho.try_wait() {
+                return Err(format!(
+                    "o llama-server parou ao carregar ({status}): {}",
+                    fim_do_registro(registro)
+                ));
+            }
+            // 200 quando o modelo está pronto; 503 enquanto carrega.
+            if let Ok((200, _)) = http(
+                self.porta,
+                "GET",
+                "/health",
+                &self.chave,
+                None,
+                Duration::from_secs(2),
+            ) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        Err("o modelo demorou demais para carregar".into())
+    }
+
+    /// Se o processo ainda está de pé.
+    pub fn vivo(&mut self) -> bool {
+        matches!(self.filho.try_wait(), Ok(None))
+    }
+
+    /// Manda um pedido de chat e devolve o corpo da resposta.
+    pub fn conversar(&mut self, corpo: &str) -> Result<String, String> {
+        self.ultimo_uso = Instant::now();
+        let (status, texto) = http(
+            self.porta,
+            "POST",
+            "/v1/chat/completions",
+            &self.chave,
+            Some(corpo),
+            RESPONDER,
+        )?;
+        self.ultimo_uso = Instant::now();
+        if status != 200 {
+            return Err(format!(
+                "o llama-server respondeu {status}: {}",
+                resumo(&texto)
+            ));
+        }
+        Ok(texto)
+    }
+}
+
+impl Drop for Servidor {
+    fn drop(&mut self) {
+        let _ = self.filho.kill();
+        let _ = self.filho.wait();
+    }
+}
+
+fn porta_livre() -> Result<u16, String> {
+    let ouvinte =
+        std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| format!("sem porta livre: {e}"))?;
+    ouvinte
+        .local_addr()
+        .map(|a| a.port())
+        .map_err(|e| e.to_string())
+}
+
+fn resumo(texto: &str) -> String {
+    texto.chars().take(300).collect()
+}
+
+fn fim_do_registro(registro: &Path) -> String {
+    let texto = std::fs::read_to_string(registro).unwrap_or_default();
+    let linhas: Vec<&str> = texto.lines().rev().take(5).collect();
+    linhas.into_iter().rev().collect::<Vec<_>>().join(" | ")
+}
+
+/// Um pedido HTTP/1.1 em 127.0.0.1. Devolve código e corpo.
+pub fn http(
+    porta: u16,
+    metodo: &str,
+    caminho: &str,
+    chave: &str,
+    corpo: Option<&str>,
+    limite: Duration,
+) -> Result<(u16, String), String> {
+    let mut conexao =
+        TcpStream::connect_timeout(&([127, 0, 0, 1], porta).into(), Duration::from_secs(2))
+            .map_err(|e| format!("sem conexão com o llama-server: {e}"))?;
+    let _ = conexao.set_read_timeout(Some(limite));
+    let _ = conexao.set_write_timeout(Some(Duration::from_secs(5)));
+    let corpo = corpo.unwrap_or("");
+    let pedido = format!(
+        "{metodo} {caminho} HTTP/1.1\r\nHost: 127.0.0.1:{porta}\r\n\
+         Authorization: Bearer {chave}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+        corpo.len()
+    );
+    conexao
+        .write_all(pedido.as_bytes())
+        .map_err(|e| format!("não enviei ao llama-server: {e}"))?;
+    let (cabecalho, mut recebido) = super::baixar::ler_cabecalho(&mut conexao)?;
+    let tamanho = cabecalho
+        .campo("content-length")
+        .and_then(|v| v.parse::<usize>().ok());
+    let mut pedaco = [0u8; 16 * 1024];
+    while tamanho.is_none_or(|t| recebido.len() < t) {
+        match conexao.read(&mut pedaco) {
+            Ok(0) => break,
+            Ok(n) => recebido.extend_from_slice(&pedaco[..n]),
+            Err(e) => return Err(format!("o llama-server não terminou de responder: {e}")),
+        }
+    }
+    if let Some(t) = tamanho {
+        recebido.truncate(t);
+    }
+    Ok((
+        cabecalho.status,
+        String::from_utf8_lossy(&recebido).into_owned(),
+    ))
+}
+
+/// Onde ficam os arquivos, dentro da pasta da IA.
+pub struct Caminhos {
+    pub exe: PathBuf,
+    pub modelo: PathBuf,
+    pub registro: PathBuf,
+}
+
+impl Caminhos {
+    pub fn em(pasta: &Path) -> Caminhos {
+        Caminhos {
+            exe: pasta.join("servidor").join("llama-server.exe"),
+            modelo: pasta.join("modelo.gguf"),
+            registro: pasta.join("servidor.log"),
+        }
+    }
+}
+
+#[cfg(windows)]
+struct Job(windows::Win32::Foundation::HANDLE);
+
+// SAFETY: um handle de job do Windows é só um número do kernel; usá-lo (aqui,
+// só para fechar) de outra thread é permitido. O `HANDLE` do crate `windows`
+// não é `Send` por ser um ponteiro, não por uma restrição do sistema.
+#[cfg(windows)]
+unsafe impl Send for Job {}
+
+#[cfg(windows)]
+impl Job {
+    /// Põe o processo num job que morre junto com o agente.
+    fn amarrar(filho: &Child) -> Result<Job, String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        // SAFETY: chamadas da API do Windows com estruturas inicializadas e o
+        // handle do processo filho, que vive enquanto `filho` vive.
+        unsafe {
+            let job = CreateJobObjectW(None, windows::core::PCWSTR::null())
+                .map_err(|e| format!("não criei o job: {e}"))?;
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+            .map_err(|e| format!("não configurei o job: {e}"))?;
+            AssignProcessToJobObject(job, HANDLE(filho.as_raw_handle()))
+                .map_err(|e| format!("não amarrei o llama-server ao agente: {e}"))?;
+            Ok(Job(job))
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Job {
+    fn drop(&mut self) {
+        // SAFETY: o handle veio de CreateJobObjectW e é fechado uma vez só.
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn http_local_le_o_corpo_pelo_tamanho() {
+        let ouvinte = TcpListener::bind("127.0.0.1:0").unwrap();
+        let porta = ouvinte.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut c, _) = ouvinte.accept().unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = c.read(&mut buf).unwrap();
+            let pedido = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(pedido.starts_with("POST /v1/chat/completions HTTP/1.1"));
+            assert!(pedido.contains("Authorization: Bearer segredo"));
+            assert!(pedido.ends_with("{\"a\":1}"));
+            let corpo = "{\"ok\":true}";
+            c.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{corpo}",
+                    corpo.len()
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        });
+        let (status, corpo) = http(
+            porta,
+            "POST",
+            "/v1/chat/completions",
+            "segredo",
+            Some("{\"a\":1}"),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!((status, corpo.as_str()), (200, "{\"ok\":true}"));
+    }
+}

@@ -5,9 +5,29 @@
 //! esquema da resposta, a tabela de sites e as listas das regras fixas ficam em
 //! `assets/voz/`, compartilhados com `scripts/ia-voz/comparar.py`, que mede o
 //! modelo com exatamente o que vai para o usuário.
+//!
+//! Nada disso vem na instalação do agente. Na primeira vez que a pessoa usa o
+//! microfone, o agente confere o computador ([`compat`]), baixa o llama-server
+//! e o modelo ([`arquivos`], [`baixar`]) para `<config>/voz`, e daí em diante
+//! sobe o servidor quando há pedido e o derruba depois de alguns minutos
+//! parado ([`servidor`]).
 
 pub mod acoes;
+pub mod arquivos;
+pub mod baixar;
+pub mod compat;
 pub mod regras;
+pub mod servidor;
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use acoes::{Acao, Resposta};
+use compat::Motivo;
+use servidor::{Caminhos, Servidor};
 
 /// As instruções do modelo.
 pub const INSTRUCOES: &str = include_str!("../../assets/voz/instrucoes.txt");
@@ -15,3 +35,385 @@ pub const INSTRUCOES: &str = include_str!("../../assets/voz/instrucoes.txt");
 pub const EXEMPLOS: &str = include_str!("../../assets/voz/exemplos.json");
 /// O esquema que o llama-server impõe à resposta.
 pub const ESQUEMA: &str = include_str!("../../assets/voz/esquema.json");
+
+/// Parado este tempo, o servidor é encerrado e a memória volta ao computador.
+pub const OCIOSO: Duration = Duration::from_secs(5 * 60);
+
+/// Como a IA está neste computador — o que o app mostra no botão.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "estado", rename_all = "snake_case")]
+pub enum Estado {
+    /// Não roda aqui. `tentar_de_novo` quando a pessoa pode resolver (espaço).
+    Incompativel {
+        motivo: Motivo,
+        aviso: String,
+        tentar_de_novo: bool,
+    },
+    /// Compatível, ainda não baixada: o primeiro toque no microfone baixa.
+    NaoInstalada,
+    Baixando {
+        feito: u64,
+        total: u64,
+    },
+    Pronta,
+    /// O download falhou; o próximo toque tenta de novo, de onde parou.
+    Falhou {
+        aviso: String,
+    },
+}
+
+const AVISO_DOWNLOAD: &str = "Não foi possível baixar a IA por voz. Tente de novo mais tarde.";
+
+struct Global {
+    baixando: Option<(u64, u64)>,
+    falha: Option<String>,
+    servidor: Option<Servidor>,
+    vigia: bool,
+}
+
+static GLOBAL: Mutex<Global> = Mutex::new(Global {
+    baixando: None,
+    falha: None,
+    servidor: None,
+    vigia: false,
+});
+
+fn global() -> std::sync::MutexGuard<'static, Global> {
+    GLOBAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A pasta da IA.
+pub fn pasta() -> PathBuf {
+    crate::config_dir().join("voz")
+}
+
+fn instalada_em(pasta: &Path) -> bool {
+    let c = Caminhos::em(pasta);
+    c.exe.exists()
+        && c.modelo.exists()
+        && std::fs::read_to_string(pasta.join("versao"))
+            .is_ok_and(|v| v.trim() == arquivos::versao())
+}
+
+/// O estado atual, medindo o computador (barato: memória, disco e CPU).
+pub fn estado() -> Estado {
+    let pasta = pasta();
+    let instalada = instalada_em(&pasta);
+    if let Some(motivo) = compat::avaliar(compat::medir(&pasta, instalada)) {
+        return Estado::Incompativel {
+            motivo,
+            aviso: motivo.aviso().to_string(),
+            tentar_de_novo: motivo.resolvivel(),
+        };
+    }
+    let g = global();
+    if let Some((feito, total)) = g.baixando {
+        return Estado::Baixando { feito, total };
+    }
+    if instalada {
+        return Estado::Pronta;
+    }
+    if let Some(aviso) = &g.falha {
+        return Estado::Falhou {
+            aviso: aviso.clone(),
+        };
+    }
+    Estado::NaoInstalada
+}
+
+/// Começa o download em segundo plano, se compatível e ainda não baixada.
+/// Devolve o estado logo depois de pedir.
+pub fn ativar() -> Estado {
+    match estado() {
+        Estado::NaoInstalada | Estado::Falhou { .. } => {}
+        outro => return outro,
+    }
+    {
+        let mut g = global();
+        if g.baixando.is_some() {
+            drop(g);
+            return estado();
+        }
+        g.baixando = Some((0, arquivos::SERVIDOR.tamanho + arquivos::MODELO.tamanho));
+        g.falha = None;
+    }
+    std::thread::spawn(|| {
+        let resultado = instalar(&pasta());
+        let mut g = global();
+        g.baixando = None;
+        match resultado {
+            Ok(()) => crate::diario("IA por voz: instalada"),
+            Err(e) => {
+                crate::diario(&format!("IA por voz: não instalei: {e}"));
+                g.falha = Some(AVISO_DOWNLOAD.to_string());
+            }
+        }
+    });
+    estado()
+}
+
+/// Baixa o servidor e o modelo para `pasta` e marca a versão.
+fn instalar(pasta: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(pasta).map_err(|e| format!("não criei {}: {e}", pasta.display()))?;
+    let _ = std::fs::remove_file(pasta.join("versao"));
+    let servidor_total = arquivos::SERVIDOR.tamanho;
+    let total = servidor_total + arquivos::MODELO.tamanho;
+    let marcar = |feito: u64| global().baixando = Some((feito, total));
+
+    let c = Caminhos::em(pasta);
+    let zip = pasta.join("servidor.zip");
+    baixar::baixar(arquivos::SERVIDOR, &zip, &baixar::conectar, &mut |f, _| {
+        marcar(f)
+    })?;
+    abrir_zip(&zip, &pasta.join("servidor"))?;
+    let _ = std::fs::remove_file(&zip);
+    if !c.exe.exists() {
+        return Err("o zip do llama-server veio sem o llama-server.exe".into());
+    }
+
+    baixar::baixar(
+        arquivos::MODELO,
+        &c.modelo,
+        &baixar::conectar,
+        &mut |f, _| marcar(servidor_total + f),
+    )?;
+    std::fs::write(pasta.join("versao"), arquivos::versao())
+        .map_err(|e| format!("não marquei a versão: {e}"))
+}
+
+/// Abre o zip com o `tar.exe` do próprio Windows (10 em diante), numa pasta
+/// temporária que só vira a definitiva quando deu certo.
+fn abrir_zip(zip: &Path, destino: &Path) -> Result<(), String> {
+    let temporaria = destino.with_extension("novo");
+    let _ = std::fs::remove_dir_all(&temporaria);
+    std::fs::create_dir_all(&temporaria).map_err(|e| format!("não criei a pasta: {e}"))?;
+    let tar = if cfg!(windows) {
+        std::env::var_os("SystemRoot")
+            .map(|r| PathBuf::from(r).join("System32").join("tar.exe"))
+            .unwrap_or_else(|| PathBuf::from("tar.exe"))
+    } else {
+        PathBuf::from("tar")
+    };
+    let mut comando = std::process::Command::new(tar);
+    comando.arg("-xf").arg(zip).arg("-C").arg(&temporaria);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        comando.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let saida = comando
+        .output()
+        .map_err(|e| format!("não abri o zip: {e}"))?;
+    if !saida.status.success() {
+        let _ = std::fs::remove_dir_all(&temporaria);
+        return Err(format!(
+            "não abri o zip: {}",
+            String::from_utf8_lossy(&saida.stderr).trim()
+        ));
+    }
+    let _ = std::fs::remove_dir_all(destino);
+    std::fs::rename(&temporaria, destino).map_err(|e| format!("não pus o servidor no lugar: {e}"))
+}
+
+/// Por que um pedido não chegou a ser respondido pelo modelo.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Falha {
+    /// A IA não está pronta (estado para o app mostrar).
+    NaoPronta(Estado),
+    /// O servidor ou o modelo falharam.
+    Modelo(String),
+}
+
+/// O corpo do pedido ao llama-server, igual ao do `comparar.py`.
+pub fn corpo_do_pedido(frase: &str) -> String {
+    let exemplos: Vec<serde_json::Value> = serde_json::from_str(EXEMPLOS).expect("exemplos.json");
+    let esquema: serde_json::Value = serde_json::from_str(ESQUEMA).expect("esquema.json");
+    let mut mensagens =
+        vec![serde_json::json!({"role": "system", "content": INSTRUCOES.trim_end()})];
+    for e in exemplos {
+        mensagens.push(serde_json::json!({"role": "user", "content": e["pedido"]}));
+        mensagens.push(serde_json::json!({
+            "role": "assistant",
+            "content": serde_json::json!({"acoes": e["acoes"]}).to_string(),
+        }));
+    }
+    mensagens.push(serde_json::json!({"role": "user", "content": frase}));
+    serde_json::json!({
+        "messages": mensagens,
+        "temperature": 0,
+        "max_tokens": 200,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "acoes", "schema": esquema}},
+        "chat_template_kwargs": {"enable_thinking": false},
+        "cache_prompt": true,
+    })
+    .to_string()
+}
+
+/// As ações da resposta do llama-server (o JSON do chat, com o JSON das ações
+/// dentro de `content`).
+pub fn ler_resposta(texto: &str) -> Result<Vec<Acao>, String> {
+    let chat: serde_json::Value =
+        serde_json::from_str(texto).map_err(|e| format!("resposta ilegível: {e}"))?;
+    let conteudo = chat["choices"][0]["message"]["content"]
+        .as_str()
+        .ok_or("resposta sem conteúdo")?;
+    let r: Resposta =
+        serde_json::from_str(conteudo).map_err(|e| format!("ações ilegíveis ({e}): {conteudo}"))?;
+    if r.acoes.is_empty() {
+        return Err("o modelo não pediu nada".into());
+    }
+    Ok(r.acoes)
+}
+
+/// Pergunta ao modelo e aplica as regras fixas. Bloqueia: chamar fora do laço.
+///
+/// `programa` diz se um nome é de um programa instalado (ver
+/// [`regras::aplicar`]).
+pub fn interpretar(
+    frase: &str,
+    programa: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<Acao>, Falha> {
+    let estado = estado();
+    if estado != Estado::Pronta {
+        return Err(Falha::NaoPronta(estado));
+    }
+    let resposta = {
+        let mut g = global();
+        if !g.servidor.as_mut().is_some_and(Servidor::vivo) {
+            g.servidor = None;
+            let c = Caminhos::em(&pasta());
+            let inicio = Instant::now();
+            let s = Servidor::iniciar(&c.exe, &c.modelo, &c.registro).map_err(Falha::Modelo)?;
+            crate::diario(&format!(
+                "IA por voz: modelo carregado em {:.1} s",
+                inicio.elapsed().as_secs_f32()
+            ));
+            g.servidor = Some(s);
+        }
+        if !g.vigia {
+            g.vigia = true;
+            std::thread::spawn(vigiar);
+        }
+        let servidor = g.servidor.as_mut().expect("acabou de subir");
+        servidor
+            .conversar(&corpo_do_pedido(frase))
+            .map_err(Falha::Modelo)?
+    };
+    let acoes = ler_resposta(&resposta).map_err(Falha::Modelo)?;
+    Ok(regras::aplicar(frase, acoes, programa))
+}
+
+/// Derruba o servidor depois de [`OCIOSO`] sem pedidos.
+fn vigiar() {
+    loop {
+        std::thread::sleep(Duration::from_secs(30));
+        let mut g = global();
+        if g.servidor
+            .as_ref()
+            .is_some_and(|s| s.ultimo_uso.elapsed() >= OCIOSO)
+        {
+            g.servidor = None;
+            crate::diario("IA por voz: modelo liberado da memória (parado)");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corpo_tem_instrucoes_exemplos_e_esquema() {
+        let corpo: serde_json::Value = serde_json::from_str(&corpo_do_pedido("pausa")).unwrap();
+        let msgs = corpo["messages"].as_array().unwrap();
+        assert_eq!(msgs[0]["role"], "system");
+        assert!(msgs[0]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("Você transforma"));
+        assert_eq!(msgs.last().unwrap()["content"], "pausa");
+        // Exemplos em pares (pedido, resposta), entre o sistema e o pedido.
+        assert_eq!((msgs.len() - 2) % 2, 0);
+        assert!(msgs.len() > 2);
+        assert_eq!(corpo["response_format"]["type"], "json_schema");
+        assert_eq!(corpo["temperature"], 0);
+    }
+
+    #[test]
+    fn le_a_resposta_do_chat() {
+        let texto = r#"{"choices":[{"message":{"content":"{\"acoes\":[{\"acao\":\"midia\",\"comando\":\"tocar_pausar\"}]}"}}]}"#;
+        assert_eq!(
+            ler_resposta(texto).unwrap(),
+            vec![Acao::Midia {
+                comando: acoes::ComandoMidia::TocarPausar
+            }]
+        );
+        assert!(ler_resposta(r#"{"choices":[{"message":{"content":"{\"acoes\":[]}"}}]}"#).is_err());
+        assert!(ler_resposta("lixo").is_err());
+    }
+
+    #[test]
+    fn instalada_so_com_a_versao_certa() {
+        let pasta = std::env::temp_dir().join(format!("voz-inst-{}", uuid::Uuid::new_v4()));
+        let c = Caminhos::em(&pasta);
+        std::fs::create_dir_all(c.exe.parent().unwrap()).unwrap();
+        std::fs::write(&c.exe, b"x").unwrap();
+        std::fs::write(&c.modelo, b"x").unwrap();
+        assert!(!instalada_em(&pasta));
+        std::fs::write(pasta.join("versao"), "outra").unwrap();
+        assert!(!instalada_em(&pasta));
+        std::fs::write(pasta.join("versao"), arquivos::versao()).unwrap();
+        assert!(instalada_em(&pasta));
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn estado_vira_json_para_o_app() {
+        let e = Estado::Incompativel {
+            motivo: Motivo::Memoria,
+            aviso: Motivo::Memoria.aviso().into(),
+            tentar_de_novo: false,
+        };
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["estado"], "incompativel");
+        assert_eq!(v["motivo"], "memoria");
+        let v = serde_json::to_value(Estado::Baixando { feito: 1, total: 2 }).unwrap();
+        assert_eq!(v["estado"], "baixando");
+    }
+
+    #[test]
+    fn abre_um_zip() {
+        // Onde o `tar` abre zip (Windows 10+, e o bsdtar do Mac) tem de dar
+        // certo; o GNU tar do Linux não abre, e aí só não pode sobrar lixo.
+        let pasta = std::env::temp_dir().join(format!("voz-zip-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let zip = pasta.join("s.zip");
+        // Zip com um arquivo "a.txt" contendo "oi" (sem compressão), gerado
+        // pelo zipfile do Python.
+        let bytes: &[u8] = &[
+            0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x50,
+            0x6b, 0xbc, 0xd2, 0x97, 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x05, 0x00,
+            0x00, 0x00, 0x61, 0x2e, 0x74, 0x78, 0x74, 0x6f, 0x69, 0x50, 0x4b, 0x01, 0x02, 0x14,
+            0x03, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x50, 0x6b, 0xbc, 0xd2,
+            0x97, 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x61,
+            0x2e, 0x74, 0x78, 0x74, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+            0x01, 0x00, 0x33, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        std::fs::write(&zip, bytes).unwrap();
+        let destino = pasta.join("servidor");
+        let r = abrir_zip(&zip, &destino);
+        // No Windows (o único onde a IA roda) o tar do sistema abre zip.
+        if cfg!(windows) {
+            assert!(r.is_ok(), "{r:?}");
+        }
+        match r {
+            Ok(()) => assert_eq!(std::fs::read(destino.join("a.txt")).unwrap(), b"oi"),
+            Err(e) => {
+                assert!(!destino.exists(), "falhou mas deixou a pasta: {e}");
+                assert!(!destino.with_extension("novo").exists());
+            }
+        }
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+}
