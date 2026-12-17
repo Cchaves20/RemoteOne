@@ -391,7 +391,13 @@ fn garantir_servidor(g: &mut Global) -> Result<(), String> {
     g.servidor = None;
     let c = Caminhos::em(&pasta());
     let inicio = Instant::now();
-    let dispositivo = servidor::dispositivo(&c.exe);
+    // `DESKSIDE_VOZ_PROCESSADOR=1` força o processador: é como se mede, numa
+    // máquina com placa, o que sente quem não tem.
+    let dispositivo = if std::env::var_os("DESKSIDE_VOZ_PROCESSADOR").is_some() {
+        None
+    } else {
+        servidor::dispositivo(&c.exe)
+    };
     let mut s = match Servidor::iniciar(&c, dispositivo.as_deref()) {
         Ok(s) => s,
         // A placa não deu (driver, memória): o processador sempre dá.

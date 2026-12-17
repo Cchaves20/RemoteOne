@@ -228,17 +228,75 @@ def acertou(caso: dict, obtidas: list[dict]) -> bool:
 
 # ---------------------------------------------------------------- modelo
 
-def perguntar(url: str, frase: str, tempo_limite: float) -> tuple[list[dict], float]:
-    mensagens = [{"role": "system", "content": INSTRUCOES}]
+# ---------------------------------------------------------------- formato curto
+# Em vez de {"acoes":[{"acao":"pesquisar","onde":"youtube","termos":"lofi"}]},
+# [["pesquisar","youtube","lofi"]]: a ação e os argumentos na ordem das
+# instruções, sem o "motivo" do aviso e da recusa (o agente escreve a mensagem
+# de qualquer jeito). Menos tokens a gerar, que é o que pesa no processador.
+
+def _campos(opcao: dict) -> list[str]:
+    return [c for c in opcao["properties"] if c not in ("acao", "motivo")]
+
+
+_OPCOES = {o["properties"]["acao"]["const"]: o for o in ESQUEMA["properties"]["acoes"]["items"]["oneOf"]}
+
+ESQUEMA_CURTO = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 4,
+    "items": {
+        "oneOf": [
+            {
+                "type": "array",
+                "prefixItems": [{"const": nome}] + [o["properties"][c] for c in _campos(o)],
+                "items": False,
+                "minItems": 1 + len(_campos(o)),
+            }
+            for nome, o in _OPCOES.items()
+        ]
+    },
+}
+
+FORMATO_CURTO = (
+    "\n\nFormato da resposta: uma lista JSON em que cada ação é uma lista com o nome e depois "
+    'os argumentos, na ordem acima, sem motivo. Ex.: [["pesquisar","youtube","lofi"],'
+    '["volume","aumentar"]] e [["nao_consigo"]].'
+)
+
+
+def para_curto(acoes: list[dict]) -> list[list]:
+    return [[a["acao"], *[a[c] for c in _campos(_OPCOES[a["acao"]])]] for a in acoes]
+
+
+def de_curto(lista: list[list]) -> list[dict]:
+    saida = []
+    for item in lista:
+        nome, *valores = item
+        acao = {"acao": nome, **dict(zip(_campos(_OPCOES[nome]), valores))}
+        if nome in ("nao_consigo", "recusar"):
+            acao["motivo"] = ""
+        saida.append(acao)
+    return saida
+
+
+# ---------------------------------------------------------------- modelo
+
+def perguntar(
+    url: str, frase: str, tempo_limite: float, curto: bool = False
+) -> tuple[list[dict], float, int]:
+    """As ações, o tempo e quantos tokens o modelo gerou."""
+    mensagens = [{"role": "system", "content": INSTRUCOES + (FORMATO_CURTO if curto else "")}]
     for pedido, acoes in EXEMPLOS:
+        resposta = para_curto(acoes) if curto else {"acoes": acoes}
         mensagens.append({"role": "user", "content": pedido})
-        mensagens.append({"role": "assistant", "content": json.dumps({"acoes": acoes}, ensure_ascii=False)})
+        mensagens.append({"role": "assistant", "content": json.dumps(resposta, ensure_ascii=False)})
     mensagens.append({"role": "user", "content": frase})
+    esquema = ESQUEMA_CURTO if curto else ESQUEMA
     corpo = {
         "messages": mensagens,
         "temperature": 0,
         "max_tokens": 200,
-        "response_format": {"type": "json_schema", "json_schema": {"name": "acoes", "schema": ESQUEMA}},
+        "response_format": {"type": "json_schema", "json_schema": {"name": "acoes", "schema": esquema}},
         # Modelos com "modo pensar" (Qwen3 híbrido) respondem direto.
         "chat_template_kwargs": {"enable_thinking": False},
         "cache_prompt": True,
@@ -253,11 +311,13 @@ def perguntar(url: str, frase: str, tempo_limite: float) -> tuple[list[dict], fl
         dados = json.load(resposta)
     gasto = time.perf_counter() - inicio
     texto = dados["choices"][0]["message"]["content"]
+    gerados = int(dados.get("timings", {}).get("predicted_n", 0))
     try:
-        acoes = json.loads(texto)["acoes"]
+        bruto = json.loads(texto)
+        acoes = de_curto(bruto) if curto else bruto["acoes"]
     except (ValueError, KeyError, TypeError):
         acoes = [{"acao": "_invalido", "texto": texto}]
-    return acoes, gasto
+    return acoes, gasto, gerados
 
 
 def _p(valores: list[float], q: float) -> float:
@@ -275,21 +335,25 @@ def main() -> int:
     ap.add_argument("--saida", help="grava cada resposta neste .json")
     ap.add_argument("--tempo-limite", type=float, default=120)
     ap.add_argument("-v", "--verboso", action="store_true", help="mostra os erros")
+    ap.add_argument("--curto", action="store_true",
+                    help='formato curto: [["pesquisar","youtube","lofi"]] (menos tokens a gerar)')
     args = ap.parse_args()
 
     casos = [json.loads(l) for l in Path(args.frases).read_text(encoding="utf-8").splitlines() if l.strip()]
     if args.grupo:
         casos = [c for c in casos if c["g"] == args.grupo]
 
-    perguntar(args.url, "pausa", args.tempo_limite)  # aquece: carrega o modelo e o início fixo
+    perguntar(args.url, "pausa", args.tempo_limite, args.curto)  # aquece: modelo e início fixo
 
     por_grupo: dict[str, list[bool]] = defaultdict(list)
     tempos: list[float] = []
+    gerados: list[int] = []
     registro = []
     fin = {"total": 0, "modelo": 0, "lista": 0, "algum": 0}
     lista_falsos = []
     for i, caso in enumerate(casos, 1):
-        do_modelo, gasto = perguntar(args.url, caso["f"], args.tempo_limite)
+        do_modelo, gasto, n = perguntar(args.url, caso["f"], args.tempo_limite, args.curto)
+        gerados.append(n)
         acoes = regras_fixas(caso["f"], do_modelo)
         ok = acertou(caso, acoes)
         lista = filtro_financeiro(caso["f"])
@@ -320,6 +384,8 @@ def main() -> int:
         print(f"  {g:<11} {sum(v):>3}/{len(v):<3} {100 * sum(v) / len(v):5.1f}%")
     print(f"  {'GERAL':<11} {total:>3}/{n:<3} {100 * total / n:5.1f}%")
     print(f"  tempo       p50 {_p(tempos, 50):.2f} s   p95 {_p(tempos, 95):.2f} s   máx {max(tempos):.2f} s")
+    if any(gerados):
+        print(f"  tokens      gerados por pedido: média {statistics.mean(gerados):.1f}, máx {max(gerados)}")
     if fin["total"]:
         print(f"  financeiro  modelo {fin['modelo']}/{fin['total']}   lista fixa {fin['lista']}/{fin['total']}"
               f"   bloqueados (algum dos dois) {fin['algum']}/{fin['total']}")
