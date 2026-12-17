@@ -1,5 +1,5 @@
 # Descobre as versões fixas que o agente baixa para a IA por voz: o
-# llama-server do llama.cpp (Windows, CPU x64) e o modelo Qwen3 4B, com o
+# llama-server do llama.cpp (Windows x64, Vulkan: placa de vídeo e, sem ela, processador) e o modelo Qwen3 4B, com o
 # SHA-256 e o tamanho de cada um. O resultado vai para `agent/src/voz/arquivos.rs`
 # à mão — o agente nunca baixa "a última versão", só o que está escrito lá.
 #
@@ -20,11 +20,11 @@ jobs:
   versoes:
     runs-on: ubuntu-latest
     env:
-      # pedido: 2026-12-17d
+      # pedido: 2026-12-17e (Vulkan)
       MODELO_REPO: unsloth/Qwen3-4B-Instruct-2507-GGUF
       MODELO_ARQUIVO: Qwen3-4B-Instruct-2507-Q4_K_M.gguf
     steps:
-      - name: llama.cpp (a versão mais nova com zip para Windows)
+      - name: llama.cpp (a versão mais nova com zip Vulkan para Windows)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -34,10 +34,10 @@ jobs:
           jq -r '.[:5][] | "\(.tag_name) \(.published_at) pre=\(.prerelease)"' <<<"$rels"
           # A mais nova que publica o zip de CPU x64 do Windows. As compilações
           # (bNNNNN) saem marcadas como prévia; as "vX.Y" não trazem binários.
-          rel=$(jq -c '[.[] | select(any(.assets[]; .name | test("bin-win-cpu-x64\\.zip$")))][0]' <<<"$rels")
-          [ "$rel" != "null" ] || { echo "nenhuma versão recente com zip de CPU x64 para Windows"; exit 1; }
+          rel=$(jq -c '[.[] | select(any(.assets[]; .name | test("bin-win-vulkan-x64\\.zip$")))][0]' <<<"$rels")
+          [ "$rel" != "null" ] || { echo "nenhuma versão recente com zip Vulkan x64 para Windows"; exit 1; }
           tag=$(jq -r .tag_name <<<"$rel")
-          asset=$(jq -c '[.assets[] | select(.name | test("bin-win-cpu-x64\\.zip$"))][0]' <<<"$rel")
+          asset=$(jq -c '[.assets[] | select(.name | test("bin-win-vulkan-x64\\.zip$"))][0]' <<<"$rel")
           url=$(jq -r .browser_download_url <<<"$asset")
           curl -fsSL -o servidor.zip "$url"
           echo "LLAMA_TAG=$tag"
