@@ -90,7 +90,7 @@ enum Cmd {
     Licencas,
     /// Testa a IA por voz pelo terminal (baixa se faltar; com pedido, executa).
     Voz {
-        texto: Option<String>,
+        pedidos: Vec<String>,
     },
     Help,
 }
@@ -119,8 +119,9 @@ fn parse_args(args: &[String]) -> Cmd {
         Some("uninstall") | Some("remove") => Cmd::Uninstall,
         Some("status") => Cmd::Status,
         Some("licencas") | Some("licenses") => Cmd::Licencas,
+        // Cada argumento é um pedido: `voz "pausa" "abre o spotify"`.
         Some("voz") => Cmd::Voz {
-            texto: (args.len() > 1).then(|| args[1..].join(" ")),
+            pedidos: args[1..].to_vec(),
         },
         Some("run") => Cmd::Run {
             atualizado: false,
@@ -159,9 +160,9 @@ Deskside Agent — controla este computador pelo celular.
   deskside-agent uninstall          desfaz a instalação
   deskside-agent status             onde está instalado e para onde aponta
   deskside-agent licencas           licenças das bibliotecas de terceiros
-  deskside-agent voz [\"pedido\"]     testa a IA por voz (Windows): baixa se
-                                     faltar e executa o pedido; sem pedido,
-                                     pergunta um atrás do outro
+  deskside-agent voz [\"pedido\"...]  testa a IA por voz (Windows): baixa se
+                                     faltar e executa os pedidos, um por
+                                     argumento; sem pedido, pergunta
 
 A URL é a do backend (ex.: wss://seu-servidor/ws/agent). Sem ela, vale a que
 já estiver configurada e, na primeira instalação, o servidor do Deskside -
@@ -374,8 +375,8 @@ fn main() {
             let _ = saida.write_all(include_bytes!("../LICENCA-OPENH264-CISCO.txt"));
             return;
         }
-        Cmd::Voz { texto } => {
-            std::process::exit(deskside_agent::voz::pela_linha_de_comando(texto.as_deref()));
+        Cmd::Voz { pedidos } => {
+            std::process::exit(deskside_agent::voz::pela_linha_de_comando(&pedidos));
         }
         Cmd::AplicarAtualizacao { pid } => {
             // Antes da guarda de instância e de tudo o mais: o ajudante não é

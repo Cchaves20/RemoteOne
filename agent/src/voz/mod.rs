@@ -529,11 +529,11 @@ pub fn atender(
 
 /// `deskside-agent voz ["pedido"]`: testar a IA por voz sem o app.
 ///
-/// Baixa se faltar. Com pedido, interpreta com o modelo de verdade, executa e
-/// pergunta no terminal quando a ação pede confirmação. Sem pedido, carrega o
-/// modelo e pede um atrás do outro (Enter vazio sai). Devolve o código de
-/// saída.
-pub fn pela_linha_de_comando(texto: Option<&str>) -> i32 {
+/// Baixa se faltar, carrega o modelo e atende cada pedido (um por argumento)
+/// com o modelo de verdade, perguntando no terminal quando a ação pede
+/// confirmação. Sem pedido, pergunta um atrás do outro (Enter vazio sai).
+/// Devolve o código de saída.
+pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
     use std::io::Write;
     println!("Pasta da IA por voz: {}", pasta().display());
     let mut ultimo = None;
@@ -573,11 +573,8 @@ pub fn pela_linha_de_comando(texto: Option<&str>) -> i32 {
     }
     println!("IA por voz pronta.");
     let mut pc = executar::Real::novo();
-    if let Some(texto) = texto {
-        return um_pedido_no_terminal(texto, &mut pc);
-    }
-    // Sem pedido: um atrás do outro, com o modelo carregado entre eles — o
-    // tempo de cada um é o que a pessoa sentiria no app.
+    // O modelo sobe uma vez e fica carregado entre os pedidos: o tempo de
+    // cada um é o que a pessoa sentiria no app.
     println!("Carregando o modelo...");
     let inicio = Instant::now();
     {
@@ -588,6 +585,14 @@ pub fn pela_linha_de_comando(texto: Option<&str>) -> i32 {
         }
     }
     println!("Modelo pronto em {:.1} s.", inicio.elapsed().as_secs_f32());
+    if !pedidos.is_empty() {
+        let mut saida = 0;
+        for pedido in pedidos {
+            println!("\n> {pedido}");
+            saida = saida.max(um_pedido_no_terminal(pedido, &mut pc));
+        }
+        return saida;
+    }
     loop {
         print!("\nPedido (Enter vazio para sair): ");
         let _ = std::io::stdout().flush();
