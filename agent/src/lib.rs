@@ -56,6 +56,7 @@ pub mod setup;
 pub mod system_info;
 #[cfg(target_os = "linux")]
 pub mod teclado_linux;
+pub mod voz;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 pub mod webrtc;

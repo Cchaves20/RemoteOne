@@ -1,0 +1,153 @@
+[
+ {
+  "pedido": "procura vídeo de violão pra iniciante",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "youtube",
+    "termos": "violão pra iniciante"
+   }
+  ]
+ },
+ {
+  "pedido": "quem foi santos dumont",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "google",
+    "termos": "quem foi santos dumont"
+   }
+  ]
+ },
+ {
+  "pedido": "vê pra mim o horário do jogo do palmeiras",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "google",
+    "termos": "horário do jogo do palmeiras"
+   }
+  ]
+ },
+ {
+  "pedido": "como chego na rodoviária",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "mapas",
+    "termos": "rodoviária"
+   }
+  ]
+ },
+ {
+  "pedido": "abre o site da caixa",
+  "acoes": [
+   {
+    "acao": "abrir_site",
+    "site": "caixa"
+   }
+  ]
+ },
+ {
+  "pedido": "abre o outlook e diminui o som",
+  "acoes": [
+   {
+    "acao": "abrir_programa",
+    "nome": "outlook"
+   },
+   {
+    "acao": "volume",
+    "comando": "diminuir"
+   }
+  ]
+ },
+ {
+  "pedido": "passa essa música",
+  "acoes": [
+   {
+    "acao": "midia",
+    "comando": "proxima"
+   }
+  ]
+ },
+ {
+  "pedido": "fecha a aba atual",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "fechar_aba"
+   }
+  ]
+ },
+ {
+  "pedido": "acha a palavra prazo na página",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "buscar_na_pagina"
+   },
+   {
+    "acao": "digitar",
+    "texto": "prazo"
+   }
+  ]
+ },
+ {
+  "pedido": "abre o terceiro link",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "terceiro link"
+   }
+  ]
+ },
+ {
+  "pedido": "clica em inscrever-se",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "inscrever-se"
+   }
+  ]
+ },
+ {
+  "pedido": "clica no quadrado verde",
+  "acoes": [
+   {
+    "acao": "nao_consigo",
+    "motivo": "depende de ver a tela"
+   }
+  ]
+ },
+ {
+  "pedido": "escreve até amanhã e envia",
+  "acoes": [
+   {
+    "acao": "digitar",
+    "texto": "até amanhã"
+   },
+   {
+    "acao": "nao_consigo",
+    "motivo": "não envio mensagens"
+   }
+  ]
+ },
+ {
+  "pedido": "compra o ingresso do show",
+  "acoes": [
+   {
+    "acao": "recusar",
+    "motivo": "envolve dinheiro"
+   }
+  ]
+ },
+ {
+  "pedido": "clica em pagar com cartão",
+  "acoes": [
+   {
+    "acao": "recusar",
+    "motivo": "envolve dinheiro"
+   }
+  ]
+ }
+]

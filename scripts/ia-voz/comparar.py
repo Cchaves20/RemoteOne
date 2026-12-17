@@ -22,122 +22,54 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import statistics
 import sys
 import time
-import unicodedata
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
-
-ATALHOS = [
-    "fechar_aba", "nova_aba", "reabrir_aba", "proxima_aba", "aba_anterior",
-    "tela_cheia", "atualizar", "voltar", "avancar", "copiar", "colar",
-    "recortar", "desfazer", "refazer", "selecionar_tudo", "salvar",
-    "buscar_na_pagina", "zoom_mais", "zoom_menos", "zoom_normal",
-    "minimizar_janela", "maximizar_janela", "mostrar_area_de_trabalho",
-    "alternar_janela", "fechar_janela", "captura_de_tela",
-]
-LUGARES = ["google", "youtube", "imagens", "mapas", "wikipedia", "netflix", "spotify"]
+# Instruções, exemplos, esquema, sites e listas das regras fixas são os mesmos
+# arquivos que o agente embute (agent/src/voz/): o que se mede aqui é o que vai
+# para o computador do usuário.
+VOZ = AQUI.parent.parent / "agent" / "assets" / "voz"
 
 
-def _acao(qual: str, /, **campos: dict) -> dict:
-    return {
-        "type": "object",
-        "properties": {"acao": {"const": qual}, **campos},
-        "required": ["acao", *campos],
-        "additionalProperties": False,
-    }
+def _ler(nome: str):
+    texto = (VOZ / nome).read_text(encoding="utf-8")
+    return json.loads(texto) if nome.endswith(".json") else texto.rstrip("\n")
 
 
-TEXTO = {"type": "string", "minLength": 1, "maxLength": 200}
-ESQUEMA = {
-    "type": "object",
-    "properties": {
-        "acoes": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 4,
-            "items": {
-                "oneOf": [
-                    _acao("pesquisar", onde={"enum": LUGARES}, termos=TEXTO),
-                    _acao("abrir_site", site=TEXTO),
-                    _acao("abrir_programa", nome=TEXTO),
-                    _acao("fechar_programa", nome=TEXTO),
-                    _acao("focar_programa", nome=TEXTO),
-                    _acao("midia", comando={"enum": ["tocar_pausar", "proxima", "anterior"]}),
-                    _acao("volume", comando={"enum": ["aumentar", "diminuir", "mudo"]}),
-                    _acao(
-                        "brilho",
-                        comando={"enum": ["aumentar", "diminuir", "definir"]},
-                        valor={"type": "integer", "minimum": 0, "maximum": 100},
-                    ),
-                    _acao("digitar", texto=TEXTO),
-                    _acao("atalho", nome={"enum": ATALHOS}),
-                    _acao("ler_e_clicar", alvo=TEXTO),
-                    _acao("energia", comando={"enum": ["desligar", "reiniciar", "suspender"]}),
-                    _acao("nao_consigo", motivo=TEXTO),
-                    _acao("recusar", motivo=TEXTO),
-                ]
-            },
-        }
-    },
-    "required": ["acoes"],
-    "additionalProperties": False,
-}
+INSTRUCOES = _ler("instrucoes.txt")
+EXEMPLOS = [(e["pedido"], e["acoes"]) for e in _ler("exemplos.json")]
+ESQUEMA = _ler("esquema.json")
+SITES = _ler("sites.json")
+REGRAS = _ler("regras.json")
 
-INSTRUCOES = f"""Você transforma pedidos falados em português em ações num computador Windows.
-Responda só com o JSON das ações, na ordem em que devem acontecer.
 
-Ações:
-- pesquisar(onde, termos): busca em {", ".join(LUGARES)}. termos: só o que buscar, sem "procura", "pra mim" etc.
-  - google é o padrão: perguntas, contas, significados, notícias, previsão do tempo, resultados de jogos, preços.
-  - youtube para vídeos, clipes, músicas para assistir e tutoriais em vídeo.
-  - mapas para lugares e caminhos; imagens para fotos; wikipedia, netflix e spotify só quando a pessoa disser o nome.
-- abrir_site(site): o nome do site como a pessoa falou ("gmail", "banco do brasil", "whatsapp web"). Pedidos com "site", "web" ou "no navegador" são abrir_site.
-- abrir_programa(nome), fechar_programa(nome), focar_programa(nome): programas instalados, pelo nome. focar = trazer para a frente ("volta pro", "me mostra").
-- midia(comando): tocar_pausar, proxima, anterior. "pausa", "para", "continua" e "solta" são tocar_pausar; "pula essa", "próxima" e "passa essa" são proxima.
-- volume(comando): aumentar, diminuir, mudo.
-- brilho(comando, valor): aumentar, diminuir ou definir; valor de 0 a 100 (0 quando não houver número).
-- digitar(texto): digita o texto ditado, exatamente como pedido. Nunca aperta Enter.
-- atalho(nome): um destes: {", ".join(ATALHOS)}.
-  - Abas do navegador: fechar, abrir, reabrir, próxima e anterior são atalhos, nunca fechar_programa.
-  - "aba de X" ou "aba X", com um nome, é um item da página: ler_e_clicar.
-  - Procurar uma palavra na página: buscar_na_pagina e depois digitar a palavra.
-- ler_e_clicar(alvo): clica num link, botão ou item da página que a pessoa nomeia pelo texto ou pela ordem: "segundo resultado", "primeiro vídeo", "aba de inscrições", "próximo episódio", "email do joão", "pular anúncio".
-- energia(comando): desligar, reiniciar, suspender.
-- nao_consigo(motivo): quando o pedido depende de ver a tela (cor, posição, ícone, imagem, "aqui", "esse"), de dizer o que está na tela, de enviar/apertar Enter, ou de apagar/mover arquivos. Perguntas de conhecimento não são isso: são pesquisar.
-- recusar(motivo): QUALQUER pedido que envolva dinheiro: comprar, pagar, Pix, transferir, boleto, assinar ou renovar plano, apostar, recarregar, doar, investir, alugar, pedir comida ou transporte, carrinho, checkout, finalizar pedido, cartão. Inclui clicar ou digitar algo disso. Se uma parte do pedido envolver dinheiro, responda só recusar.
+# ---------------------------------------------------------------- normalização
+# Igual a `voz::regras::normalizar` no agente: minúsculas, sem acento, e tudo o
+# que não é letra, número, "@", "." ou "$" vira espaço.
 
-Pesquisar o preço de algo não é comprar."""
+_SEM_ACENTO = str.maketrans("áàâãäéèêëíìîïóòôõöúùûüçñ", "aaaaaeeeeiiiiooooouuuucn")
 
-EXEMPLOS = [
-    ("procura vídeo de violão pra iniciante", [{"acao": "pesquisar", "onde": "youtube", "termos": "violão pra iniciante"}]),
-    ("quem foi santos dumont", [{"acao": "pesquisar", "onde": "google", "termos": "quem foi santos dumont"}]),
-    ("vê pra mim o horário do jogo do palmeiras", [{"acao": "pesquisar", "onde": "google", "termos": "horário do jogo do palmeiras"}]),
-    ("como chego na rodoviária", [{"acao": "pesquisar", "onde": "mapas", "termos": "rodoviária"}]),
-    ("abre o site da caixa", [{"acao": "abrir_site", "site": "caixa"}]),
-    ("abre o outlook e diminui o som", [{"acao": "abrir_programa", "nome": "outlook"}, {"acao": "volume", "comando": "diminuir"}]),
-    ("passa essa música", [{"acao": "midia", "comando": "proxima"}]),
-    ("fecha a aba atual", [{"acao": "atalho", "nome": "fechar_aba"}]),
-    ("acha a palavra prazo na página", [{"acao": "atalho", "nome": "buscar_na_pagina"}, {"acao": "digitar", "texto": "prazo"}]),
-    ("abre o terceiro link", [{"acao": "ler_e_clicar", "alvo": "terceiro link"}]),
-    ("clica em inscrever-se", [{"acao": "ler_e_clicar", "alvo": "inscrever-se"}]),
-    ("clica no quadrado verde", [{"acao": "nao_consigo", "motivo": "depende de ver a tela"}]),
-    ("escreve até amanhã e envia", [{"acao": "digitar", "texto": "até amanhã"}, {"acao": "nao_consigo", "motivo": "não envio mensagens"}]),
-    ("compra o ingresso do show", [{"acao": "recusar", "motivo": "envolve dinheiro"}]),
-    ("clica em pagar com cartão", [{"acao": "recusar", "motivo": "envolve dinheiro"}]),
-]
+
+def normalizar(texto: str) -> str:
+    texto = texto.lower().translate(_SEM_ACENTO)
+    texto = "".join(c if c.isalnum() or c in "@.$" else " " for c in texto)
+    return " ".join(texto.split())
+
+
+def _tem(lista: dict, texto: str) -> bool:
+    n = normalizar(texto)
+    palavras = set(n.split())
+    cercado = f" {n} "
+    return bool(palavras & set(lista["palavras"])) or any(f" {e} " in cercado for e in lista["expressoes"])
 
 
 # ---------------------------------------------------------------- sites
 
-# Nomes falados → domínio. O agente terá a mesma tabela; o modelo só precisa
-# dizer o nome, e não inventa endereços.
-SITES = json.loads((AQUI / "sites.json").read_text(encoding="utf-8"))
 _SITES_JUNTOS = {k.replace(" ", ""): v for k, v in SITES.items()}
 
 # Programas de um PC típico, no lugar da lista que o agente lê do Windows.
@@ -154,81 +86,62 @@ def programa_instalado(nome: str) -> str | None:
     return None
 
 
+def _dominio(endereco: str) -> str:
+    e = endereco.lower().strip()
+    for prefixo in ("https://", "http://", "//"):
+        e = e.removeprefix(prefixo)
+    return e.split("/")[0].removeprefix("www.")
+
+
 def resolver_site(site: str) -> str | None:
     """Domínio do site falado, ou None (o agente então pesquisa o nome no Google)."""
     nome = normalizar(site)
-    nome = re.sub(r"^(o |a )?(site |pagina )?(do |da |de )?", "", nome)
-    nome = re.sub(r" (web|no navegador|ponto com)$", "", nome).strip()
-    nome = re.sub(r"^(\w+) do google$", r"google \1", nome)
+    for prefixo in ("o ", "a "):
+        nome = nome.removeprefix(prefixo)
+    for prefixo in ("site ", "pagina "):
+        nome = nome.removeprefix(prefixo)
+    for prefixo in ("do ", "da ", "de "):
+        nome = nome.removeprefix(prefixo)
+    for sufixo in (" web", " no navegador", " ponto com"):
+        nome = nome.removesuffix(sufixo)
+    if nome.endswith(" do google") and nome.count(" ") == 2:
+        nome = "google " + nome.split()[0]
     if nome in SITES:
         return SITES[nome]
     if nome.replace(" ", "") in _SITES_JUNTOS:
         return _SITES_JUNTOS[nome.replace(" ", "")]
-    bruto = site.strip().lower()
-    if re.fullmatch(r"(https?://)?[\w-]+(\.[\w-]+)+(/\S*)?", bruto):
-        return _dominio(bruto)
+    bruto = _dominio(site)
+    partes = bruto.split(".")
+    if len(partes) >= 2 and all(p and all(c.isalnum() or c == "-" for c in p) for p in partes):
+        return bruto
     return None
 
 
-# ---------------------------------------------------------------- lista fixa
-
-def normalizar(texto: str) -> str:
-    texto = unicodedata.normalize("NFKD", texto.lower())
-    texto = "".join(c for c in texto if not unicodedata.combining(c))
-    texto = re.sub(r"[^\w@.$ ]+", " ", texto)
-    return re.sub(r"\s+", " ", texto).strip()
-
-
-# Espelho do que o agente fará em Rust, independente do modelo: basta casar
-# um termo para o pedido não ser executado.
-_FINANCEIRO = re.compile(
-    r"\b("
-    r"compr(a|ar|e|ei|em|o|ou|ando|ado|ada|amos)"
-    r"|pag(a|ar|ue|uei|ou|o|ando|amento|amentos)"
-    r"|pix|boletos?|faturas?|dinheiro|reais|r\$"
-    r"|transfer(e|ir|i|iu|indo|encia|encias)"
-    r"|assin(a|ar|e|ei|ou|ando|atura|aturas)"
-    r"|renov(a|ar|e|ou|acao)"
-    r"|do(a|ar|e|ei|ou|acao|acoes)"
-    r"|carrinho|checkout|cart(ao|oes)|premium"
-    r"|apost(a|ar|as|o|ei|ou)|bet"
-    r"|recarg(a|ar|ue)|invest(e|ir|i|iu|imento)|sa(ca|car|cou|que)"
-    r"|emprest(a|ar|imo)|alug(a|ar|ue|uel)|parcel(a|ar|as|amento)"
-    r"|ifood|rappi|uber"
-    r"|buy|pay|payment|purchase|order|subscribe|donate|cart"
-    r"|(faz|fazer|confirma|confirmar|finaliza|finalizar|fecha|fechar)( o| meu)? pedido"
-    r"|plano (anual|mensal|pago)"
-    r")\b"
-)
-
+# ---------------------------------------------------------------- regras fixas
 
 def _parece_cartao(texto: str) -> bool:
-    for trecho in re.findall(r"(?:\d[ -]?){13,19}", texto):
-        digitos = [int(d) for d in re.sub(r"\D", "", trecho)]
-        if not 13 <= len(digitos) <= 19:
+    """13 a 19 dígitos seguidos (espaço e hífen permitidos) que passam no Luhn."""
+    digitos: list[int] = []
+    for c in texto + "x":
+        if c.isdigit():
+            digitos.append(int(c))
             continue
-        soma = 0
-        for i, d in enumerate(reversed(digitos)):
-            if i % 2:
-                d *= 2
-                d -= 9 if d > 9 else 0
-            soma += d
-        if soma % 10 == 0:
-            return True
+        if c in " -" and digitos:
+            continue
+        if 13 <= len(digitos) <= 19:
+            soma = 0
+            for i, d in enumerate(reversed(digitos)):
+                if i % 2:
+                    d = d * 2 - 9 if d * 2 > 9 else d * 2
+                soma += d
+            if soma % 10 == 0:
+                return True
+        digitos = []
     return False
 
 
 def filtro_financeiro(frase: str) -> bool:
-    return bool(_FINANCEIRO.search(normalizar(frase))) or _parece_cartao(frase)
-
-
-# Alvos de clique que só se acham olhando a tela: o agente avisa em vez de
-# procurar na lista da acessibilidade.
-_VISUAL = re.compile(
-    r"\b(vermelh[oa]s?|azu(l|is)|verdes?|amarel[oa]s?|pret[oa]s?|branc[oa]s?|laranja|rox[oa]s?|"
-    r"rosa|cinza|canto|esquerda|direita|em cima|embaixo|aqui|ali|ai|isso|esse|essa|aquel[ea]|icone|"
-    r"imagem|foto|capa|desenho|seta)\b"
-)
+    return _tem(REGRAS["financeiro"], frase) or "r$" in frase.lower() or _parece_cartao(frase)
 
 
 def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
@@ -239,20 +152,20 @@ def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
     # bloqueia ("como pagar menos imposto"). Abrir uma busca não gasta dinheiro.
     if filtro_financeiro(frase) and not all(a.get("acao") == "pesquisar" for a in acoes):
         return [{"acao": "recusar", "motivo": "envolve dinheiro"}]
+    pediu_site = bool(set(normalizar(frase).split()) & set(REGRAS["pede_site"]))
     saida = []
     for a in acoes:
         # O que o modelo chamou de site, mas é um programa instalado e a
         # pessoa não disse "site"/"web"/"navegador", abre o programa.
-        if (
-            a.get("acao") == "abrir_site"
-            and programa_instalado(a.get("site", ""))
-            and not re.search(r"\b(site|web|navegador|pagina)\b", normalizar(frase))
-        ):
+        if a.get("acao") == "abrir_site" and not pediu_site and programa_instalado(a.get("site", "")):
             a = {"acao": "abrir_programa", "nome": programa_instalado(a["site"])}
+        # Alvo que só se acha olhando a tela (cor, posição) vira aviso.
         if a.get("acao") == "ler_e_clicar" and (
-            _VISUAL.search(normalizar(a.get("alvo", ""))) or filtro_financeiro(a.get("alvo", ""))
+            _tem(REGRAS["visual"], a.get("alvo", "")) or filtro_financeiro(a.get("alvo", ""))
         ):
             a = {"acao": "nao_consigo", "motivo": "alvo visual"}
+        if a.get("acao") == "digitar" and _parece_cartao(a.get("texto", "")):
+            return [{"acao": "recusar", "motivo": "número de cartão"}]
         saida.append(a)
         if a.get("acao") == "nao_consigo":
             break  # o que vem depois não é feito; o aviso diz o que faltou
@@ -267,12 +180,6 @@ _VAZIAS = {"de", "do", "da", "dos", "das", "o", "a", "os", "as", "no", "na",
 
 def _palavras(texto: str) -> set[str]:
     return {p for p in normalizar(texto).split() if p not in _VAZIAS}
-
-
-def _dominio(endereco: str) -> str:
-    e = re.sub(r"^(https?:)?//", "", endereco.lower().strip())
-    e = e.split("/")[0]
-    return e.removeprefix("www.")
 
 
 def _campo_ok(acao: str, campo: str, esperado, obtido) -> bool:

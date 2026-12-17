@@ -1,0 +1,321 @@
+{
+ "type": "object",
+ "properties": {
+  "acoes": {
+   "type": "array",
+   "minItems": 1,
+   "maxItems": 4,
+   "items": {
+    "oneOf": [
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "pesquisar"
+       },
+       "onde": {
+        "enum": [
+         "google",
+         "youtube",
+         "imagens",
+         "mapas",
+         "wikipedia",
+         "netflix",
+         "spotify"
+        ]
+       },
+       "termos": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "onde",
+       "termos"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "abrir_site"
+       },
+       "site": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "site"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "abrir_programa"
+       },
+       "nome": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "nome"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "fechar_programa"
+       },
+       "nome": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "nome"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "focar_programa"
+       },
+       "nome": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "nome"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "midia"
+       },
+       "comando": {
+        "enum": [
+         "tocar_pausar",
+         "proxima",
+         "anterior"
+        ]
+       }
+      },
+      "required": [
+       "acao",
+       "comando"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "volume"
+       },
+       "comando": {
+        "enum": [
+         "aumentar",
+         "diminuir",
+         "mudo"
+        ]
+       }
+      },
+      "required": [
+       "acao",
+       "comando"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "brilho"
+       },
+       "comando": {
+        "enum": [
+         "aumentar",
+         "diminuir",
+         "definir"
+        ]
+       },
+       "valor": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+       }
+      },
+      "required": [
+       "acao",
+       "comando",
+       "valor"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "digitar"
+       },
+       "texto": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "texto"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "atalho"
+       },
+       "nome": {
+        "enum": [
+         "fechar_aba",
+         "nova_aba",
+         "reabrir_aba",
+         "proxima_aba",
+         "aba_anterior",
+         "tela_cheia",
+         "atualizar",
+         "voltar",
+         "avancar",
+         "copiar",
+         "colar",
+         "recortar",
+         "desfazer",
+         "refazer",
+         "selecionar_tudo",
+         "salvar",
+         "buscar_na_pagina",
+         "zoom_mais",
+         "zoom_menos",
+         "zoom_normal",
+         "minimizar_janela",
+         "maximizar_janela",
+         "mostrar_area_de_trabalho",
+         "alternar_janela",
+         "fechar_janela",
+         "captura_de_tela"
+        ]
+       }
+      },
+      "required": [
+       "acao",
+       "nome"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "ler_e_clicar"
+       },
+       "alvo": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "alvo"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "energia"
+       },
+       "comando": {
+        "enum": [
+         "desligar",
+         "reiniciar",
+         "suspender"
+        ]
+       }
+      },
+      "required": [
+       "acao",
+       "comando"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "nao_consigo"
+       },
+       "motivo": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "motivo"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "recusar"
+       },
+       "motivo": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "motivo"
+      ],
+      "additionalProperties": false
+     }
+    ]
+   }
+  }
+ },
+ "required": [
+  "acoes"
+ ],
+ "additionalProperties": false
+}

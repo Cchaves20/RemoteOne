@@ -1,0 +1,374 @@
+//! As ações que a IA por voz pode pedir, e o que cada uma vira no computador.
+//!
+//! O formato é o do esquema em `assets/voz/esquema.json`: o llama-server só
+//! deixa o modelo responder dentro dele, então tudo o que chega aqui já é uma
+//! destas variantes. A lista é fechada de propósito — o modelo não tem como
+//! pedir nada que não esteja nela.
+
+use serde::{Deserialize, Serialize};
+
+use crate::input::{InputAction, MediaAction, Modifier, SpecialKey};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "acao", rename_all = "snake_case")]
+pub enum Acao {
+    Pesquisar { onde: Lugar, termos: String },
+    AbrirSite { site: String },
+    AbrirPrograma { nome: String },
+    FecharPrograma { nome: String },
+    FocarPrograma { nome: String },
+    Midia { comando: ComandoMidia },
+    Volume { comando: ComandoVolume },
+    Brilho { comando: ComandoBrilho, valor: u8 },
+    Digitar { texto: String },
+    Atalho { nome: Atalho },
+    LerEClicar { alvo: String },
+    Energia { comando: ComandoEnergia },
+    NaoConsigo { motivo: String },
+    Recusar { motivo: String },
+}
+
+/// A resposta inteira do modelo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Resposta {
+    pub acoes: Vec<Acao>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lugar {
+    Google,
+    Youtube,
+    Imagens,
+    Mapas,
+    Wikipedia,
+    Netflix,
+    Spotify,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComandoMidia {
+    TocarPausar,
+    Proxima,
+    Anterior,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComandoVolume {
+    Aumentar,
+    Diminuir,
+    Mudo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComandoBrilho {
+    Aumentar,
+    Diminuir,
+    Definir,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComandoEnergia {
+    Desligar,
+    Reiniciar,
+    Suspender,
+}
+
+/// Os atalhos que a IA pode apertar. Enter não está aqui de propósito: a IA
+/// nunca envia nem confirma nada sozinha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Atalho {
+    FecharAba,
+    NovaAba,
+    ReabrirAba,
+    ProximaAba,
+    AbaAnterior,
+    TelaCheia,
+    Atualizar,
+    Voltar,
+    Avancar,
+    Copiar,
+    Colar,
+    Recortar,
+    Desfazer,
+    Refazer,
+    SelecionarTudo,
+    Salvar,
+    BuscarNaPagina,
+    ZoomMais,
+    ZoomMenos,
+    ZoomNormal,
+    MinimizarJanela,
+    MaximizarJanela,
+    MostrarAreaDeTrabalho,
+    AlternarJanela,
+    FecharJanela,
+    CapturaDeTela,
+}
+
+impl Atalho {
+    /// As teclas do atalho no Windows.
+    pub fn teclas(self) -> InputAction {
+        use Modifier::{Alt, Ctrl, Meta, Shift};
+        let combo = |modifiers: &[Modifier], key: &str| InputAction::KeyCombo {
+            modifiers: modifiers.to_vec(),
+            key: key.to_string(),
+        };
+        match self {
+            Atalho::FecharAba => combo(&[Ctrl], "w"),
+            Atalho::NovaAba => combo(&[Ctrl], "t"),
+            Atalho::ReabrirAba => combo(&[Ctrl, Shift], "t"),
+            Atalho::ProximaAba => combo(&[Ctrl], "tab"),
+            Atalho::AbaAnterior => combo(&[Ctrl, Shift], "tab"),
+            Atalho::TelaCheia => InputAction::KeyPress {
+                key: SpecialKey::F11,
+            },
+            Atalho::Atualizar => InputAction::KeyPress {
+                key: SpecialKey::F5,
+            },
+            Atalho::Voltar => combo(&[Alt], "left"),
+            Atalho::Avancar => combo(&[Alt], "right"),
+            Atalho::Copiar => combo(&[Ctrl], "c"),
+            Atalho::Colar => combo(&[Ctrl], "v"),
+            Atalho::Recortar => combo(&[Ctrl], "x"),
+            Atalho::Desfazer => combo(&[Ctrl], "z"),
+            Atalho::Refazer => combo(&[Ctrl], "y"),
+            Atalho::SelecionarTudo => combo(&[Ctrl], "a"),
+            Atalho::Salvar => combo(&[Ctrl], "s"),
+            Atalho::BuscarNaPagina => combo(&[Ctrl], "f"),
+            Atalho::ZoomMais => combo(&[Ctrl], "="),
+            Atalho::ZoomMenos => combo(&[Ctrl], "-"),
+            Atalho::ZoomNormal => combo(&[Ctrl], "0"),
+            Atalho::MinimizarJanela => combo(&[Meta], "down"),
+            Atalho::MaximizarJanela => combo(&[Meta], "up"),
+            Atalho::MostrarAreaDeTrabalho => combo(&[Meta], "d"),
+            Atalho::AlternarJanela => combo(&[Alt], "tab"),
+            Atalho::FecharJanela => combo(&[Alt], "f4"),
+            Atalho::CapturaDeTela => combo(&[Meta, Shift], "s"),
+        }
+    }
+
+    /// Se o atalho pode perder trabalho e por isso o app confirma antes.
+    pub fn destrutivo(self) -> bool {
+        matches!(self, Atalho::FecharJanela)
+    }
+}
+
+impl ComandoMidia {
+    pub fn tecla(self) -> MediaAction {
+        match self {
+            ComandoMidia::TocarPausar => MediaAction::PlayPause,
+            ComandoMidia::Proxima => MediaAction::Next,
+            ComandoMidia::Anterior => MediaAction::Previous,
+        }
+    }
+}
+
+impl ComandoVolume {
+    pub fn tecla(self) -> MediaAction {
+        match self {
+            ComandoVolume::Aumentar => MediaAction::VolumeUp,
+            ComandoVolume::Diminuir => MediaAction::VolumeDown,
+            ComandoVolume::Mudo => MediaAction::Mute,
+        }
+    }
+}
+
+impl ComandoBrilho {
+    /// `(nível, passo)` no formato de `brightness::ajustar`.
+    pub fn ajuste(self, valor: u8) -> (Option<u8>, Option<i16>) {
+        match self {
+            ComandoBrilho::Aumentar => (None, Some(20)),
+            ComandoBrilho::Diminuir => (None, Some(-20)),
+            ComandoBrilho::Definir => (Some(valor.min(100)), None),
+        }
+    }
+}
+
+impl Acao {
+    /// Se esta ação pede confirmação no celular antes de acontecer.
+    pub fn destrutiva(&self) -> bool {
+        match self {
+            Acao::FecharPrograma { .. } | Acao::Energia { .. } => true,
+            Acao::Atalho { nome } => nome.destrutivo(),
+            _ => false,
+        }
+    }
+}
+
+/// O endereço de busca de cada lugar.
+pub fn url_de_pesquisa(onde: Lugar, termos: &str) -> String {
+    let q = codificar(termos.trim());
+    match onde {
+        Lugar::Google => format!("https://www.google.com/search?q={q}"),
+        Lugar::Imagens => format!("https://www.google.com/search?tbm=isch&q={q}"),
+        Lugar::Youtube => format!("https://www.youtube.com/results?search_query={q}"),
+        Lugar::Mapas => format!("https://www.google.com/maps/search/{q}"),
+        Lugar::Wikipedia => format!("https://pt.wikipedia.org/w/index.php?search={q}"),
+        Lugar::Netflix => format!("https://www.netflix.com/search?q={q}"),
+        Lugar::Spotify => format!("https://open.spotify.com/search/{q}"),
+    }
+}
+
+/// Codificação de URL (RFC 3986): só o que não é reservado passa como está.
+pub fn codificar(texto: &str) -> String {
+    let mut saida = String::with_capacity(texto.len() * 3);
+    for b in texto.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                saida.push(b as char)
+            }
+            _ => saida.push_str(&format!("%{b:02X}")),
+        }
+    }
+    saida
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_a_resposta_no_formato_do_esquema() {
+        let texto = r#"{"acoes":[{"acao":"pesquisar","onde":"youtube","termos":"lofi"},
+            {"acao":"brilho","comando":"definir","valor":50},
+            {"acao":"atalho","nome":"fechar_aba"},
+            {"acao":"nao_consigo","motivo":"x"}]}"#;
+        let r: Resposta = serde_json::from_str(texto).unwrap();
+        assert_eq!(
+            r.acoes,
+            vec![
+                Acao::Pesquisar {
+                    onde: Lugar::Youtube,
+                    termos: "lofi".into()
+                },
+                Acao::Brilho {
+                    comando: ComandoBrilho::Definir,
+                    valor: 50
+                },
+                Acao::Atalho {
+                    nome: Atalho::FecharAba
+                },
+                Acao::NaoConsigo { motivo: "x".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn acao_fora_da_lista_e_recusada() {
+        let texto = r#"{"acoes":[{"acao":"apagar_arquivo","caminho":"C:\\"}]}"#;
+        assert!(serde_json::from_str::<Resposta>(texto).is_err());
+    }
+
+    #[test]
+    fn o_esquema_e_as_variantes_batem() {
+        // Toda ação e todo atalho do esquema precisam existir aqui, e vice-versa:
+        // o esquema é o que o modelo pode dizer, e o enum é o que o agente sabe
+        // fazer.
+        let esquema: serde_json::Value =
+            serde_json::from_str(include_str!("../../assets/voz/esquema.json")).unwrap();
+        let opcoes = esquema["properties"]["acoes"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let mut nomes: Vec<&str> = opcoes
+            .iter()
+            .map(|o| o["properties"]["acao"]["const"].as_str().unwrap())
+            .collect();
+        nomes.sort();
+        let mut esperados = vec![
+            "pesquisar",
+            "abrir_site",
+            "abrir_programa",
+            "fechar_programa",
+            "focar_programa",
+            "midia",
+            "volume",
+            "brilho",
+            "digitar",
+            "atalho",
+            "ler_e_clicar",
+            "energia",
+            "nao_consigo",
+            "recusar",
+        ];
+        esperados.sort();
+        assert_eq!(nomes, esperados);
+
+        let atalho = opcoes
+            .iter()
+            .find(|o| o["properties"]["acao"]["const"] == "atalho")
+            .unwrap();
+        for nome in atalho["properties"]["nome"]["enum"].as_array().unwrap() {
+            let a: Atalho = serde_json::from_value(nome.clone())
+                .unwrap_or_else(|_| panic!("atalho do esquema sem variante: {nome}"));
+            assert_eq!(serde_json::to_value(a).unwrap(), *nome);
+        }
+    }
+
+    #[test]
+    fn enter_nao_e_atalho() {
+        assert!(serde_json::from_str::<Atalho>(r#""enter""#).is_err());
+        assert!(serde_json::from_str::<Atalho>(r#""enviar""#).is_err());
+    }
+
+    #[test]
+    fn todo_atalho_vira_teclas_conhecidas() {
+        let esquema: serde_json::Value =
+            serde_json::from_str(include_str!("../../assets/voz/esquema.json")).unwrap();
+        let opcoes = esquema["properties"]["acoes"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let atalho = opcoes
+            .iter()
+            .find(|o| o["properties"]["acao"]["const"] == "atalho")
+            .unwrap();
+        for nome in atalho["properties"]["nome"]["enum"].as_array().unwrap() {
+            let a: Atalho = serde_json::from_value(nome.clone()).unwrap();
+            if let InputAction::KeyCombo { key, .. } = a.teclas() {
+                assert!(
+                    key.chars().count() == 1 || SpecialKey::from_name(&key).is_some(),
+                    "{nome}: tecla {key:?} desconhecida"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn urls_de_pesquisa() {
+        assert_eq!(
+            url_de_pesquisa(Lugar::Youtube, "receita de pão"),
+            "https://www.youtube.com/results?search_query=receita%20de%20p%C3%A3o"
+        );
+        assert_eq!(
+            url_de_pesquisa(Lugar::Google, "15% de 340 & mais"),
+            "https://www.google.com/search?q=15%25%20de%20340%20%26%20mais"
+        );
+        assert_eq!(
+            url_de_pesquisa(Lugar::Mapas, "av paulista"),
+            "https://www.google.com/maps/search/av%20paulista"
+        );
+    }
+
+    #[test]
+    fn so_fechar_e_energia_pedem_confirmacao() {
+        assert!(Acao::FecharPrograma { nome: "x".into() }.destrutiva());
+        assert!(Acao::Energia {
+            comando: ComandoEnergia::Desligar
+        }
+        .destrutiva());
+        assert!(Acao::Atalho {
+            nome: Atalho::FecharJanela
+        }
+        .destrutiva());
+        assert!(!Acao::Atalho {
+            nome: Atalho::FecharAba
+        }
+        .destrutiva());
+        assert!(!Acao::AbrirPrograma { nome: "x".into() }.destrutiva());
+    }
+}
