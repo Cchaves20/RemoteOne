@@ -183,6 +183,15 @@ O começo fixo do pedido (~1.500 tokens) é processado uma vez e salvo em disco
 restaurado em ~0,2 s. A lista de programas instalados é carregada junto com o
 modelo, ao preparar.
 
+## Windows ARM64 (incluído em 17/12)
+
+Notebooks com Snapdragon (como o MateBook de teste) rodam a IA só no
+processador, com o llama.cpp b13418 para ARM64 (`bin-win-cpu-arm64`, mesma
+compilação do x64). A conferência pede o produto escalar do ARMv8.2
+(dotprod), o equivalente do AVX2 no x64. Velocidade ainda não medida: medir
+no MateBook com `deskside-agent voz "pedido"` antes de liberar. O llama.cpp
+também publica Vulkan e OpenCL (Adreno) para ARM64, a medir depois.
+
 ## Situação (17/12)
 
 - Passo 1 feito: Qwen3 4B escolhido (números acima).

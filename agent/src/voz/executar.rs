@@ -383,7 +383,11 @@ fn abrir_no_navegador(url: &str) -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn abrir_no_navegador(url: &str) -> Result<(), String> {
-    let programa = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let programa = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
     std::process::Command::new(programa)
         .arg(url)
         .spawn()

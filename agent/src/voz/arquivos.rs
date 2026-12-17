@@ -8,10 +8,21 @@ use super::baixar::Arquivo;
 /// há uma dedicada (ver `servidor::escolher_dispositivo`) e, sem ela, no
 /// processador: o zip traz também uma DLL por família de processador
 /// (`ggml-cpu-*.dll`), e o `llama-server.exe` escolhe a melhor.
+#[cfg(not(target_arch = "aarch64"))]
 pub const SERVIDOR: Arquivo = Arquivo {
     url: "https://github.com/ggml-org/llama.cpp/releases/download/b13418/llama-b13418-bin-win-vulkan-x64.zip",
     tamanho: 30_913_214,
     sha256: "a11727d76da7202156f9f06b46a06b043d09c6071465c590301c45f25cb8ea0a",
+};
+
+/// llama.cpp b13418 para Windows ARM64 (Snapdragon), só processador. A
+/// mesma compilação do x64. Há também Vulkan e OpenCL (Adreno) para ARM64;
+/// ficam para quando houver como medir a placa de um Snapdragon.
+#[cfg(target_arch = "aarch64")]
+pub const SERVIDOR: Arquivo = Arquivo {
+    url: "https://github.com/ggml-org/llama.cpp/releases/download/b13418/llama-b13418-bin-win-cpu-arm64.zip",
+    tamanho: 15_429_236,
+    sha256: "9ecd19f1a734625b3832ba5cb5b553c2de76adb89897604b3de33c16d7254290",
 };
 
 /// Qwen3 4B Instruct 2507, Q4_K_M (Apache 2.0), numa revisão fixa do repositório.

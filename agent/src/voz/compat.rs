@@ -12,7 +12,7 @@ pub const ESPACO_MINIMO: u64 = 4 * 1024 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Motivo {
-    /// Fase 1 é só Windows.
+    /// Fase 1 é só Windows, em x64 ou ARM64.
     Sistema,
     Memoria,
     Processador,
@@ -46,9 +46,12 @@ impl Motivo {
 /// O que foi medido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Medida {
-    pub windows_x64: bool,
+    /// Windows x64 ou ARM64: os dois para que há llama-server fixado.
+    pub windows: bool,
     pub memoria: u64,
-    pub avx2: bool,
+    /// As instruções de que o llama.cpp precisa para ser rápido: AVX2 no
+    /// x64; no ARM64, o produto escalar (dotprod) dos Snapdragon.
+    pub instrucoes: bool,
     pub livre: u64,
     /// O modelo e o servidor já estão na pasta (aí espaço não importa).
     pub instalada: bool,
@@ -56,15 +59,15 @@ pub struct Medida {
 
 /// O primeiro motivo que impede, ou `None`.
 pub fn avaliar(m: Medida) -> Option<Motivo> {
-    if !m.windows_x64 {
+    if !m.windows {
         return Some(Motivo::Sistema);
     }
     if m.memoria < MEMORIA_MINIMA {
         return Some(Motivo::Memoria);
     }
-    // Sem AVX2 o llama.cpp ainda roda, mas cada pedido levaria vários
+    // Sem elas o llama.cpp ainda roda, mas cada pedido levaria vários
     // segundos: melhor dizer que não dá do que entregar algo travado.
-    if !m.avx2 {
+    if !m.instrucoes {
         return Some(Motivo::Processador);
     }
     if !m.instalada && m.livre < ESPACO_MINIMO {
@@ -89,20 +92,30 @@ pub fn medir(pasta: &std::path::Path, instalada: bool) -> Medida {
         .max_by_key(|d| d.mount_point().as_os_str().len())
         .map_or(0, |d| d.available_space());
     Medida {
-        windows_x64: cfg!(all(windows, target_arch = "x86_64")),
+        windows: cfg!(all(
+            windows,
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )),
         memoria: sistema.as_ref().map_or(0, |s| s.total_memory()),
-        avx2: tem_avx2(),
+        instrucoes: tem_instrucoes(),
         livre,
         instalada,
     }
 }
 
-fn tem_avx2() -> bool {
+fn tem_instrucoes() -> bool {
     #[cfg(target_arch = "x86_64")]
     {
         std::arch::is_x86_feature_detected!("avx2")
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    // O dotprod (ARMv8.2) é o que deixa a multiplicação de pesos quantizados
+    // rápida no ARM. Todo Snapdragon de notebook Windows desde o 8cx tem; no
+    // Windows o Rust pergunta ao sistema (`IsProcessorFeaturePresent`).
+    #[cfg(target_arch = "aarch64")]
+    {
+        std::arch::is_aarch64_feature_detected!("dotprod")
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         false
     }
@@ -116,9 +129,9 @@ mod tests {
 
     fn boa() -> Medida {
         Medida {
-            windows_x64: true,
+            windows: true,
             memoria: 16 * GB,
-            avx2: true,
+            instrucoes: true,
             livre: 100 * GB,
             instalada: false,
         }
@@ -145,9 +158,9 @@ mod tests {
     }
 
     #[test]
-    fn processador_sem_avx2() {
+    fn processador_sem_as_instrucoes() {
         let m = Medida {
-            avx2: false,
+            instrucoes: false,
             ..boa()
         };
         assert_eq!(avaliar(m), Some(Motivo::Processador));
@@ -168,7 +181,7 @@ mod tests {
     #[test]
     fn fora_do_windows_nao() {
         let m = Medida {
-            windows_x64: false,
+            windows: false,
             ..boa()
         };
         assert_eq!(avaliar(m), Some(Motivo::Sistema));

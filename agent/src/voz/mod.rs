@@ -501,8 +501,11 @@ fn garantir_servidor(g: &mut Global) -> Result<(), String> {
     let c = Caminhos::em(&pasta());
     let inicio = Instant::now();
     // `DESKSIDE_VOZ_PROCESSADOR=1` força o processador: é como se mede, numa
-    // máquina com placa, o que sente quem não tem.
-    let dispositivo = if std::env::var_os("DESKSIDE_VOZ_PROCESSADOR").is_some() {
+    // máquina com placa, o que sente quem não tem. No ARM64 o servidor fixado
+    // é só de processador (ver `arquivos::SERVIDOR`): nem pergunta.
+    let dispositivo = if cfg!(target_arch = "aarch64")
+        || std::env::var_os("DESKSIDE_VOZ_PROCESSADOR").is_some()
+    {
         None
     } else {
         servidor::dispositivo(&c.exe)
