@@ -1233,6 +1233,44 @@ pub async fn run(
                                     }
                                 });
                             }
+                            Some(Action::ComandoDeVoz {
+                                request_id,
+                                texto,
+                                confirmar,
+                            }) => {
+                                // O modelo leva de 1 s a uns 20 s (na primeira
+                                // vez ele carrega): longe do laço, como a
+                                // automação, para a tela não parar junto.
+                                let resposta = resposta_tx.clone();
+                                tokio::spawn(async move {
+                                    let r = tokio::task::spawn_blocking(move || {
+                                        let mut pc = crate::voz::executar::Real::novo();
+                                        crate::voz::atender(&texto, confirmar.as_deref(), &mut pc)
+                                    })
+                                    .await;
+                                    let r = r.unwrap_or_else(|e| crate::voz::Resultado {
+                                        desfecho: crate::voz::executar::Desfecho::Erro,
+                                        mensagem: format!("A IA por voz parou: {e}"),
+                                        confirmacao: None,
+                                        voz: None,
+                                    });
+                                    if let Ok(texto) = serde_json::to_string(&ClientMessage::ResultadoDeVoz {
+                                        request_id,
+                                        desfecho: r.desfecho,
+                                        mensagem: r.mensagem,
+                                        confirmacao: r.confirmacao,
+                                        voz: r.voz,
+                                    }) {
+                                        let _ = resposta.send(texto);
+                                    }
+                                });
+                            }
+                            Some(Action::AtivarVoz { request_id }) => {
+                                responder_estado_da_voz(request_id, true, resposta_tx.clone());
+                            }
+                            Some(Action::VozInfo { request_id }) => {
+                                responder_estado_da_voz(request_id, false, resposta_tx.clone());
+                            }
                             Some(Action::Brightness {
                                 request_id,
                                 level,
@@ -1996,6 +2034,32 @@ fn esquecer_aviso(estado: &crate::gui::Compartilhado, id: &str) {
 ///
 /// Roda numa thread de bloqueio, então pode dormir e pode chamar PowerShell à
 /// vontade: quem a chama já saiu do laço da conexão.
+/// Mede (e, com `ativar`, começa a baixar) a IA por voz e responde o estado.
+/// Medir lê memória, disco e processador: fora do laço.
+fn responder_estado_da_voz(
+    request_id: String,
+    ativar: bool,
+    resposta: tokio::sync::mpsc::UnboundedSender<String>,
+) {
+    tokio::spawn(async move {
+        let voz = tokio::task::spawn_blocking(move || {
+            if ativar {
+                crate::voz::ativar()
+            } else {
+                crate::voz::estado()
+            }
+        })
+        .await;
+        if let Ok(voz) = voz {
+            if let Ok(texto) =
+                serde_json::to_string(&ClientMessage::EstadoDaVoz { request_id, voz })
+            {
+                let _ = resposta.send(texto);
+            }
+        }
+    });
+}
+
 fn executar_passo(acao: &crate::automacao::Acao) -> crate::automacao::Desfecho {
     use crate::automacao::{Acao, Desfecho};
     match acao {
@@ -2217,6 +2281,20 @@ enum Action {
     /// Desistir de uma transferência nos dois sentidos.
     CancelTransfer {
         transfer_id: String,
+    },
+    /// Pedido de voz (ou confirmação): modelo e ações, fora do laço.
+    ComandoDeVoz {
+        request_id: String,
+        texto: String,
+        confirmar: Option<String>,
+    },
+    /// Baixar a IA por voz (em segundo plano) e responder o estado.
+    AtivarVoz {
+        request_id: String,
+    },
+    /// Responder o estado da IA por voz.
+    VozInfo {
+        request_id: String,
     },
     /// Listar aplicativos e responder ao backend.
     ListApps {
@@ -2484,6 +2562,23 @@ fn handle_server_text(
         }
         Ok(ServerMessage::SetSchedule { items }) => {
             return Some(Action::SetSchedule { items });
+        }
+        Ok(ServerMessage::ComandoDeVoz {
+            request_id,
+            texto,
+            confirmar,
+        }) => {
+            return Some(Action::ComandoDeVoz {
+                request_id,
+                texto,
+                confirmar,
+            });
+        }
+        Ok(ServerMessage::AtivarVoz { request_id }) => {
+            return Some(Action::AtivarVoz { request_id });
+        }
+        Ok(ServerMessage::VozInfo { request_id }) => {
+            return Some(Action::VozInfo { request_id });
         }
         Ok(ServerMessage::Presentation { on, auto }) => {
             return Some(Action::Presentation { on, auto });

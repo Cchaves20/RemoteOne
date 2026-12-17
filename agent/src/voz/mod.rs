@@ -16,6 +16,7 @@ pub mod acoes;
 pub mod arquivos;
 pub mod baixar;
 pub mod compat;
+pub mod executar;
 pub mod regras;
 pub mod servidor;
 
@@ -23,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use acoes::{Acao, Resposta};
 use compat::Motivo;
@@ -40,7 +41,7 @@ pub const ESQUEMA: &str = include_str!("../../assets/voz/esquema.json");
 pub const OCIOSO: Duration = Duration::from_secs(5 * 60);
 
 /// Como a IA está neste computador — o que o app mostra no botão.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "estado", rename_all = "snake_case")]
 pub enum Estado {
     /// Não roda aqui. `tentar_de_novo` quando a pessoa pode resolver (espaço).
@@ -63,6 +64,24 @@ pub enum Estado {
 }
 
 const AVISO_DOWNLOAD: &str = "Não foi possível baixar a IA por voz. Tente de novo mais tarde.";
+const CONTINUA: &str = "O controle remoto continua funcionando normalmente.";
+
+impl Estado {
+    /// A linha que o app mostra quando um pedido chega e a IA não está pronta.
+    pub fn mensagem(&self) -> String {
+        match self {
+            Estado::Incompativel { aviso, .. } | Estado::Falhou { aviso } => {
+                format!("{aviso} {CONTINUA}")
+            }
+            Estado::NaoInstalada => "A IA por voz ainda não foi baixada neste computador.".into(),
+            Estado::Baixando { feito, total } => format!(
+                "Baixando a IA por voz ({}%).",
+                if *total == 0 { 0 } else { feito * 100 / total }
+            ),
+            Estado::Pronta => String::new(),
+        }
+    }
+}
 
 struct Global {
     baixando: Option<(u64, u64)>,
@@ -303,6 +322,102 @@ pub fn interpretar(
     Ok(regras::aplicar(frase, acoes, programa))
 }
 
+/// A resposta a um pedido de voz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resultado {
+    pub desfecho: executar::Desfecho,
+    pub mensagem: String,
+    /// Quando o desfecho é `Confirmar`: o código que o app manda de volta para
+    /// executar exatamente o que foi mostrado.
+    pub confirmacao: Option<String>,
+    /// Quando a IA não estava pronta.
+    pub voz: Option<Estado>,
+}
+
+/// Planos à espera de confirmação: (código, quando, ações).
+static A_CONFIRMAR: Mutex<Vec<(String, Instant, Vec<Acao>)>> = Mutex::new(Vec::new());
+/// Quanto tempo uma confirmação vale.
+const CONFIRMAR_EM: Duration = Duration::from_secs(120);
+
+fn guardar_para_confirmar(acoes: Vec<Acao>) -> String {
+    let codigo = uuid::Uuid::new_v4().simple().to_string();
+    let mut lista = A_CONFIRMAR.lock().unwrap_or_else(|e| e.into_inner());
+    lista.retain(|(_, quando, _)| quando.elapsed() < CONFIRMAR_EM);
+    lista.push((codigo.clone(), Instant::now(), acoes));
+    if lista.len() > 5 {
+        lista.remove(0);
+    }
+    codigo
+}
+
+fn tirar_para_executar(codigo: &str) -> Option<Vec<Acao>> {
+    let mut lista = A_CONFIRMAR.lock().unwrap_or_else(|e| e.into_inner());
+    let i = lista
+        .iter()
+        .position(|(c, quando, _)| c == codigo && quando.elapsed() < CONFIRMAR_EM)?;
+    Some(lista.remove(i).2)
+}
+
+/// Atende um pedido do celular: `texto` falado, ou `confirmar` com o código
+/// de um plano mostrado antes. Bloqueia (modelo e ações): chamar fora do laço.
+pub fn atender(
+    texto: &str,
+    confirmar: Option<&str>,
+    pc: &mut dyn executar::Computador,
+) -> Resultado {
+    let simples = |desfecho, mensagem: &str| Resultado {
+        desfecho,
+        mensagem: mensagem.to_string(),
+        confirmacao: None,
+        voz: None,
+    };
+    if let Some(codigo) = confirmar {
+        return match tirar_para_executar(codigo) {
+            Some(acoes) => {
+                let r = executar::executar(&acoes, true, pc);
+                simples(r.desfecho, &r.mensagem)
+            }
+            None => simples(executar::Desfecho::Erro, "O pedido expirou. Fale de novo."),
+        };
+    }
+    let texto = texto.trim();
+    if texto.is_empty() {
+        return simples(executar::Desfecho::Erro, "Não ouvi nada. Fale de novo.");
+    }
+    let instalados = std::cell::RefCell::new(None::<Vec<crate::apps::AppInfo>>);
+    let programa = |nome: &str| {
+        let mut cache = instalados.borrow_mut();
+        let lista = cache.get_or_insert_with(executar::instalados_em_cache);
+        executar::achar(nome, lista).map(|a| a.name.clone())
+    };
+    match interpretar(texto, programa) {
+        Err(Falha::NaoPronta(estado)) => Resultado {
+            desfecho: executar::Desfecho::NaoPronta,
+            mensagem: estado.mensagem(),
+            confirmacao: None,
+            voz: Some(estado),
+        },
+        Err(Falha::Modelo(e)) => {
+            crate::diario(&format!("IA por voz: o modelo falhou: {e}"));
+            simples(
+                executar::Desfecho::Erro,
+                "A IA por voz não conseguiu responder agora. Tente de novo.",
+            )
+        }
+        Ok(acoes) => {
+            let r = executar::executar(&acoes, false, pc);
+            let confirmacao = (r.desfecho == executar::Desfecho::Confirmar)
+                .then(|| guardar_para_confirmar(acoes));
+            Resultado {
+                desfecho: r.desfecho,
+                mensagem: r.mensagem,
+                confirmacao,
+                voz: None,
+            }
+        }
+    }
+}
+
 /// Derruba o servidor depois de [`OCIOSO`] sem pedidos.
 fn vigiar() {
     loop {
@@ -365,6 +480,65 @@ mod tests {
         std::fs::write(pasta.join("versao"), arquivos::versao()).unwrap();
         assert!(instalada_em(&pasta));
         let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn confirmacao_vale_uma_vez_e_so_para_o_codigo_certo() {
+        let acoes = vec![Acao::Midia {
+            comando: acoes::ComandoMidia::Proxima,
+        }];
+        let codigo = guardar_para_confirmar(acoes.clone());
+        assert_eq!(tirar_para_executar("outro"), None);
+        assert_eq!(tirar_para_executar(&codigo), Some(acoes));
+        assert_eq!(tirar_para_executar(&codigo), None);
+    }
+
+    #[test]
+    fn resposta_no_formato_que_o_servidor_le() {
+        // O servidor (backend/app/protocol.py, ResultadoDeVoz) aceita só estes
+        // desfechos e lê `voz` como objeto.
+        let texto = serde_json::to_string(&crate::protocol::ClientMessage::ResultadoDeVoz {
+            request_id: "r1".into(),
+            desfecho: executar::Desfecho::NaoPronta,
+            mensagem: "Baixando a IA por voz (25%).".into(),
+            confirmacao: None,
+            voz: Some(Estado::Baixando { feito: 1, total: 4 }),
+        })
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&texto).unwrap();
+        assert_eq!(v["type"], "resultado_de_voz");
+        assert_eq!(v["desfecho"], "nao_pronta");
+        assert_eq!(v["voz"]["estado"], "baixando");
+        assert!(v.get("confirmacao").is_none());
+        for d in [
+            executar::Desfecho::Feito,
+            executar::Desfecho::Confirmar,
+            executar::Desfecho::Aviso,
+            executar::Desfecho::Recusado,
+            executar::Desfecho::Erro,
+        ] {
+            let nome = serde_json::to_value(d).unwrap();
+            assert!(
+                ["feito", "confirmar", "aviso", "recusado", "erro"]
+                    .contains(&nome.as_str().unwrap()),
+                "{nome}"
+            );
+        }
+    }
+
+    #[test]
+    fn mensagens_de_nao_pronta() {
+        assert_eq!(
+            Estado::Baixando { feito: 1, total: 4 }.mensagem(),
+            "Baixando a IA por voz (25%)."
+        );
+        let m = Estado::Incompativel {
+            motivo: Motivo::Processador,
+            aviso: Motivo::Processador.aviso().into(),
+            tentar_de_novo: false,
+        }
+        .mensagem();
+        assert!(m.ends_with("O controle remoto continua funcionando normalmente."));
     }
 
     #[test]

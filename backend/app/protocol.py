@@ -404,6 +404,33 @@ class AvisoDaTela(BaseModel):
     mensagem: str = Field(max_length=500)
 
 
+class ResultadoDeVoz(BaseModel):
+    """Resposta do agente a um `comando_de_voz`: o que a IA fez, numa linha.
+
+    `desfecho` diz ao app como mostrar (feito, confirmar, aviso, recusado,
+    erro, nao_pronta); `mensagem` é o texto pronto, escrito no agente, que é
+    quem sabe o que fez. Com `confirmar`, `confirmacao` é o código que o app
+    devolve para executar exatamente o plano mostrado.
+    """
+
+    type: Literal["resultado_de_voz"] = "resultado_de_voz"
+    request_id: str
+    desfecho: Literal["feito", "confirmar", "aviso", "recusado", "erro", "nao_pronta"]
+    mensagem: str = Field(max_length=1000)
+    confirmacao: str | None = Field(default=None, max_length=64)
+    voz: dict | None = None
+
+
+class EstadoDaVoz(BaseModel):
+    """Resposta do agente a `ativar_voz` e `voz_info`: o estado da IA por voz
+    naquele computador (incompativel, nao_instalada, baixando, pronta, falhou),
+    com o aviso pronto quando há."""
+
+    type: Literal["estado_da_voz"] = "estado_da_voz"
+    request_id: str
+    voz: dict
+
+
 ClientMessage = Annotated[
     Hello
     | Heartbeat
@@ -422,6 +449,8 @@ ClientMessage = Annotated[
     | BrightnessState
     | LaunchManyResult
     | AutomationResult
+    | ResultadoDeVoz
+    | EstadoDaVoz
     | FileList
     | FileChunk
     | FileDone

@@ -191,6 +191,23 @@ pub enum ClientMessage {
         request_id: String,
         results: Vec<crate::automacao::ResultadoPasso>,
     },
+    /// Resposta a um `comando_de_voz`: o que a IA fez, numa linha para o app.
+    ResultadoDeVoz {
+        request_id: String,
+        desfecho: crate::voz::executar::Desfecho,
+        mensagem: String,
+        /// Com `desfecho: confirmar`, o código para confirmar o plano mostrado.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmacao: Option<String>,
+        /// Com `desfecho: nao_pronta`, o estado da IA neste computador.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        voz: Option<crate::voz::Estado>,
+    },
+    /// Resposta a `ativar_voz` e `voz_info`: o estado da IA neste computador.
+    EstadoDaVoz {
+        request_id: String,
+        voz: crate::voz::Estado,
+    },
     /// Resposta a um `brightness`: o brilho depois do ajuste.
     ///
     /// Tem resposta, e as teclas de mídia não têm, porque as duas coisas falham
@@ -411,6 +428,24 @@ pub enum ServerMessage {
     /// Pergunta como está o modo apresentação. O agente responde com
     /// `presentation_state` carregando o mesmo `request_id`.
     PresentationInfo {
+        request_id: String,
+    },
+    /// Um pedido falado para a IA por voz, ou a confirmação de um plano que
+    /// ela mostrou (`confirmar` com o código; aí `texto` é ignorado).
+    ComandoDeVoz {
+        request_id: String,
+        #[serde(default)]
+        texto: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmar: Option<String>,
+    },
+    /// Baixa a IA por voz, se compatível e ainda não baixada. Responde na hora
+    /// com o estado (o download segue em segundo plano).
+    AtivarVoz {
+        request_id: String,
+    },
+    /// O estado da IA por voz neste computador.
+    VozInfo {
         request_id: String,
     },
     /// Roda uma automação: a sequência inteira numa mensagem só.

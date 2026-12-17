@@ -38,6 +38,7 @@ from app.protocol import (
     ClipboardImageSet,
     EncerrarControle,
     Error,
+    EstadoDaVoz,
     FileChunk,
     FileDone,
     FileList,
@@ -49,6 +50,7 @@ from app.protocol import (
     PairCode,
     Paired,
     PresentationState,
+    ResultadoDeVoz,
     SystemStats,
     Unpair,
     Unpaired,
@@ -68,6 +70,7 @@ from app.signaling import (
     to_viewer,
 )
 from app.transfers import transfers
+from app.voz import router as voz_router
 from app.widget import router as widget_router
 
 logger = logging.getLogger("deskside")
@@ -153,6 +156,7 @@ app.include_router(profiles_router)
 app.include_router(automations_router)
 app.include_router(widget_router)
 app.include_router(compras_router)
+app.include_router(voz_router)
 # Anota no diário as requisições HTTP que passam de 1 s (ver app/cronometro.py).
 app.add_middleware(Cronometro)
 
@@ -783,6 +787,11 @@ async def agent_ws(websocket: WebSocket) -> None:
                 pending.resolve(
                     message.request_id,
                     {"results": [r.model_dump() for r in message.results]},
+                )
+            elif isinstance(message, (ResultadoDeVoz, EstadoDaVoz)):
+                pending.resolve(
+                    message.request_id,
+                    message.model_dump(exclude={"type", "request_id"}),
                 )
             elif isinstance(message, PresentationState):
                 pending.resolve(

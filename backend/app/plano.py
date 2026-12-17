@@ -77,6 +77,9 @@ class Recurso(StrEnum):
     AUDIO = "audio"
     PERFIS = "perfis"
     MONITORES = "monitores"
+    #: A IA por voz. Roda no computador da pessoa (custo nosso zero), mas é o
+    #: recurso mais "uau" do produto — e é por isso que é pago.
+    VOZ = "voz"
 
 
 def _aware(quando: datetime) -> datetime:
@@ -190,6 +193,7 @@ NOMES = {
     Recurso.AUDIO: "som do computador",
     Recurso.PERFIS: "perfis de controle",
     Recurso.MONITORES: "escolher o monitor",
+    Recurso.VOZ: "a IA por voz",
 }
 
 
