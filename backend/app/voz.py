@@ -10,6 +10,7 @@ fatia do computador:
 - `GET .../voz`: o estado da IA naquele computador. Sem cobrança: é o que o
   app usa para desenhar o botão, inclusive o convite para assinar.
 - `POST .../voz/ativar`: baixa a IA (2,5 GB, em segundo plano no computador).
+- `POST .../voz/preparar`: carrega o modelo antes do primeiro pedido.
 - `POST .../voz`: um pedido falado, ou a confirmação de um plano mostrado.
 """
 
@@ -98,6 +99,25 @@ async def ativar_voz(
     _exigir_voz(db, device_id, current_user)
     resposta = await _perguntar(device_id, {"type": "ativar_voz"}, _ESTADO_SEGUNDOS)
     return EstadoDaVozOut(**resposta)
+
+
+@router.post("/devices/{device_id}/voz/preparar", status_code=status.HTTP_204_NO_CONTENT)
+async def preparar_voz(
+    device_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> None:
+    """Carrega o modelo no computador antes do primeiro pedido.
+
+    O app manda ao abrir a tela de controle: subir o modelo leva alguns
+    segundos, e é melhor gastá-los enquanto a pessoa ainda olha a tela do que
+    depois que ela falou. Sem resposta do agente.
+    """
+    _exigir_voz(db, device_id, current_user)
+    if not await manager.send_to_agent(device_id, {"type": "preparar_voz"}):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agente offline"
+        )
 
 
 @router.post("/devices/{device_id}/voz", response_model=ResultadoDeVozOut)

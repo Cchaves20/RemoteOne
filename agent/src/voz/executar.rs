@@ -83,6 +83,35 @@ pub fn achar<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo> {
         .or_else(|| melhor(&|p| p.len() >= 3 && cercado(&n).contains(&cercado(p))))
 }
 
+/// O programa **aberto** que a pessoa quis dizer. A lista de abertos vem pelo
+/// nome do processo (`notepad`, `winword`), então "bloco de notas" passa pela
+/// tabela `assets/voz/programas.json` antes da busca comum.
+pub fn achar_aberto<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static TABELA: OnceLock<HashMap<String, serde_json::Value>> = OnceLock::new();
+    let tabela = TABELA.get_or_init(|| {
+        serde_json::from_str(include_str!("../../assets/voz/programas.json"))
+            .expect("assets/voz/programas.json inválido")
+    });
+    let mut n = normalizar(nome);
+    for artigo in ["o ", "a "] {
+        if let Some(resto) = n.strip_prefix(artigo) {
+            n = resto.to_string();
+        }
+    }
+    if let Some(processos) = tabela.get(&n).and_then(|v| v.as_array()) {
+        let processos: Vec<&str> = processos.iter().filter_map(|p| p.as_str()).collect();
+        if let Some(a) = lista
+            .iter()
+            .find(|a| processos.contains(&normalizar(&a.name).as_str()))
+        {
+            return Some(a);
+        }
+    }
+    achar(nome, lista)
+}
+
 fn nome_do_lugar(onde: Lugar) -> &'static str {
     match onde {
         Lugar::Google => "no Google",
@@ -184,12 +213,14 @@ fn uma(acao: &Acao, pc: &mut dyn Computador) -> Result<bool, String> {
         }
         Acao::FecharPrograma { nome } => {
             let lista = pc.abertos();
-            let app = achar(nome, &lista).ok_or_else(|| format!("{nome} não está aberto"))?;
+            let app =
+                achar_aberto(nome, &lista).ok_or_else(|| format!("{nome} não está aberto"))?;
             pc.fechar(&app.id)?
         }
         Acao::FocarPrograma { nome } => {
             let lista = pc.abertos();
-            let app = achar(nome, &lista).ok_or_else(|| format!("{nome} não está aberto"))?;
+            let app =
+                achar_aberto(nome, &lista).ok_or_else(|| format!("{nome} não está aberto"))?;
             pc.focar(&app.id)?
         }
         Acao::Midia { comando } => pc.midia(comando.tecla())?,
@@ -447,6 +478,35 @@ mod tests {
         assert_eq!(achar("o spotify aí", &lista).unwrap().id, "3");
         assert!(achar("excel", &lista).is_none());
         assert!(achar("o", &lista).is_none());
+    }
+
+    #[test]
+    fn acha_o_aberto_pelo_nome_do_processo() {
+        let abertos = vec![
+            app("10", "notepad"),
+            app("11", "WINWORD"),
+            app("12", "chrome"),
+        ];
+        assert_eq!(achar_aberto("bloco de notas", &abertos).unwrap().id, "10");
+        assert_eq!(achar_aberto("o Word", &abertos).unwrap().id, "11");
+        assert_eq!(achar_aberto("google chrome", &abertos).unwrap().id, "12");
+        assert!(achar_aberto("excel", &abertos).is_none());
+    }
+
+    #[test]
+    fn a_tabela_de_programas_e_valida() {
+        let t: serde_json::Value =
+            serde_json::from_str(include_str!("../../assets/voz/programas.json")).unwrap();
+        for (nome, processos) in t.as_object().unwrap() {
+            if nome.starts_with('_') {
+                continue;
+            }
+            assert_eq!(&normalizar(nome), nome, "chave não normalizada: {nome}");
+            assert!(
+                !processos.as_array().unwrap().is_empty(),
+                "{nome} sem processo"
+            );
+        }
     }
 
     #[test]

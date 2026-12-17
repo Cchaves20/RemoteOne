@@ -2580,6 +2580,10 @@ fn handle_server_text(
         Ok(ServerMessage::VozInfo { request_id }) => {
             return Some(Action::VozInfo { request_id });
         }
+        Ok(ServerMessage::PrepararVoz) => {
+            // Medir o computador e subir o modelo bloqueiam: fora do laço.
+            std::thread::spawn(crate::voz::preparar);
+        }
         Ok(ServerMessage::Presentation { on, auto }) => {
             return Some(Action::Presentation { on, auto });
         }

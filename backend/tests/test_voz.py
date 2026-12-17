@@ -203,3 +203,21 @@ def test_computador_desligado():
     _computador(uid, "dev-voz-9")
     resp = client.post("/api/v1/devices/dev-voz-9/voz", json={"texto": "pausa"}, headers=headers)
     assert resp.status_code == 503
+
+
+def test_preparar_avisa_o_computador_e_e_pago():
+    headers, uid = _conta("voz10@example.com")
+    _computador(uid, "dev-voz-10")
+    agente = Agente()
+    resp = _com_agente(
+        "dev-voz-10",
+        agente,
+        lambda: client.post("/api/v1/devices/dev-voz-10/voz/preparar", headers=headers),
+    )
+    assert resp.status_code == 204, resp.text
+    assert agente.enviados == [{"type": "preparar_voz"}]
+
+    gratis, uid2 = _conta("voz11@example.com", gratis=True)
+    _computador(uid2, "dev-voz-11")
+    resp = client.post("/api/v1/devices/dev-voz-11/voz/preparar", headers=gratis)
+    assert resp.status_code == 402

@@ -28,7 +28,9 @@ pub struct Servidor {
 
 impl Servidor {
     /// Sobe o servidor e espera o modelo carregar.
-    pub fn iniciar(exe: &Path, modelo: &Path, registro: &Path) -> Result<Servidor, String> {
+    pub fn iniciar(c: &Caminhos) -> Result<Servidor, String> {
+        let (exe, modelo, registro) = (&c.exe, &c.modelo, &c.registro);
+        let _ = std::fs::create_dir_all(&c.cache);
         let porta = porta_livre()?;
         let chave = uuid::Uuid::new_v4().simple().to_string();
         let log = std::fs::File::create(registro)
@@ -40,6 +42,11 @@ impl Servidor {
             .arg(modelo)
             .args(["--host", "127.0.0.1", "--port", &porta.to_string()])
             .args(["-c", "4096", "--api-key", &chave])
+            // Uma vaga só: é ela que guarda o começo fixo do pedido entre um
+            // pedido e outro (e é a que se salva e restaura do disco).
+            .args(["-np", "1"])
+            .arg("--slot-save-path")
+            .arg(&c.cache)
             .current_dir(exe.parent().unwrap_or(Path::new(".")))
             .stdin(Stdio::null())
             .stdout(log)
@@ -95,6 +102,28 @@ impl Servidor {
     /// Se o processo ainda está de pé.
     pub fn vivo(&mut self) -> bool {
         matches!(self.filho.try_wait(), Ok(None))
+    }
+
+    /// Salva (`save`) ou restaura (`restore`) a vaga 0 num arquivo da pasta de
+    /// cache. Devolve quanto levou.
+    pub fn vaga(&mut self, acao: &str, arquivo: &str) -> Result<Duration, String> {
+        let inicio = Instant::now();
+        let corpo = serde_json::json!({ "filename": arquivo }).to_string();
+        let (status, texto) = http(
+            self.porta,
+            "POST",
+            &format!("/slots/0?action={acao}"),
+            &self.chave,
+            Some(&corpo),
+            RESPONDER,
+        )?;
+        if status != 200 {
+            return Err(format!(
+                "{acao} da vaga respondeu {status}: {}",
+                resumo(&texto)
+            ));
+        }
+        Ok(inicio.elapsed())
     }
 
     /// Manda um pedido de chat e devolve o corpo da resposta.
@@ -195,6 +224,8 @@ pub struct Caminhos {
     pub exe: PathBuf,
     pub modelo: PathBuf,
     pub registro: PathBuf,
+    /// Onde fica o começo fixo do pedido já processado (ver `voz::aquecer`).
+    pub cache: PathBuf,
 }
 
 impl Caminhos {
@@ -203,6 +234,7 @@ impl Caminhos {
             exe: pasta.join("servidor").join("llama-server.exe"),
             modelo: pasta.join("modelo.gguf"),
             registro: pasta.join("servidor.log"),
+            cache: pasta.join("cache"),
         }
     }
 }

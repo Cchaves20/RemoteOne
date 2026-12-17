@@ -284,6 +284,128 @@ pub fn ler_resposta(texto: &str) -> Result<Vec<Acao>, String> {
     Ok(r.acoes)
 }
 
+/// O que o llama-server mediu num pedido (`timings`), numa linha para o
+/// diário: quanto do começo veio pronto, quanto foi processado e em quanto
+/// tempo.
+pub fn tempos(resposta: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(resposta).unwrap_or_default();
+    let t = &v["timings"];
+    let n = |k: &str| t[k].as_f64().unwrap_or(0.0);
+    format!(
+        "{:.0} tokens prontos, {:.0} processados em {:.1} s, {:.0} gerados em {:.1} s",
+        n("cache_n"),
+        n("prompt_n"),
+        n("prompt_ms") / 1000.0,
+        n("predicted_n"),
+        n("predicted_ms") / 1000.0
+    )
+}
+
+/// O arquivo do começo fixo já processado: muda quando as instruções, os
+/// exemplos, o esquema ou o modelo mudam.
+fn arquivo_do_prefixo() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(corpo_do_pedido("").as_bytes());
+    h.update(arquivos::versao().as_bytes());
+    let resumo: String = h
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("prefixo-{resumo}.bin")
+}
+
+/// Deixa o começo fixo do pedido (instruções e exemplos, ~1.500 tokens) já
+/// processado na vaga do servidor. Processar isso leva dezenas de segundos num
+/// processador comum; restaurar do disco leva um. Por isso: na primeira vez
+/// processa e salva; nas outras, restaura.
+fn aquecer(s: &mut Servidor, c: &Caminhos) {
+    let arquivo = arquivo_do_prefixo();
+    if c.cache.join(&arquivo).exists() {
+        match s.vaga("restore", &arquivo) {
+            Ok(t) => {
+                crate::diario(&format!(
+                    "IA por voz: começo do pedido restaurado em {:.1} s",
+                    t.as_secs_f32()
+                ));
+                return;
+            }
+            Err(e) => {
+                crate::diario(&format!(
+                    "IA por voz: não restaurei o começo do pedido: {e}"
+                ));
+                let _ = std::fs::remove_file(c.cache.join(&arquivo));
+            }
+        }
+    }
+    let inicio = Instant::now();
+    match s.conversar(&corpo_do_pedido("pausa")) {
+        Ok(r) => crate::diario(&format!(
+            "IA por voz: começo do pedido processado em {:.1} s ({})",
+            inicio.elapsed().as_secs_f32(),
+            tempos(&r)
+        )),
+        Err(e) => {
+            crate::diario(&format!("IA por voz: não aqueci o modelo: {e}"));
+            return;
+        }
+    }
+    match s.vaga("save", &arquivo) {
+        Ok(t) => crate::diario(&format!(
+            "IA por voz: começo do pedido salvo em {:.1} s",
+            t.as_secs_f32()
+        )),
+        Err(e) => crate::diario(&format!("IA por voz: não salvei o começo do pedido: {e}")),
+    }
+    // Os de versões anteriores das instruções não servem mais.
+    if let Ok(lista) = std::fs::read_dir(&c.cache) {
+        for e in lista.flatten() {
+            let nome = e.file_name().to_string_lossy().into_owned();
+            if nome.starts_with("prefixo-") && nome != arquivo {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+/// Sobe o servidor (e aquece) se ele não estiver de pé.
+fn garantir_servidor(g: &mut Global) -> Result<(), String> {
+    if g.servidor.as_mut().is_some_and(Servidor::vivo) {
+        return Ok(());
+    }
+    g.servidor = None;
+    let c = Caminhos::em(&pasta());
+    let inicio = Instant::now();
+    let mut s = Servidor::iniciar(&c)?;
+    crate::diario(&format!(
+        "IA por voz: modelo carregado em {:.1} s",
+        inicio.elapsed().as_secs_f32()
+    ));
+    aquecer(&mut s, &c);
+    g.servidor = Some(s);
+    if !g.vigia {
+        g.vigia = true;
+        std::thread::spawn(vigiar);
+    }
+    Ok(())
+}
+
+/// Carrega o modelo em segundo plano, se a IA estiver pronta: o app pede
+/// isto ao abrir a tela de controle, para o primeiro pedido não esperar.
+pub fn preparar() {
+    if estado() != Estado::Pronta {
+        return;
+    }
+    std::thread::spawn(|| {
+        let mut g = global();
+        if let Err(e) = garantir_servidor(&mut g) {
+            crate::diario(&format!("IA por voz: não preparei o modelo: {e}"));
+        }
+    });
+}
+
 /// Pergunta ao modelo e aplica as regras fixas. Bloqueia: chamar fora do laço.
 ///
 /// `programa` diz se um nome é de um programa instalado (ver
@@ -298,26 +420,13 @@ pub fn interpretar(
     }
     let resposta = {
         let mut g = global();
-        if !g.servidor.as_mut().is_some_and(Servidor::vivo) {
-            g.servidor = None;
-            let c = Caminhos::em(&pasta());
-            let inicio = Instant::now();
-            let s = Servidor::iniciar(&c.exe, &c.modelo, &c.registro).map_err(Falha::Modelo)?;
-            crate::diario(&format!(
-                "IA por voz: modelo carregado em {:.1} s",
-                inicio.elapsed().as_secs_f32()
-            ));
-            g.servidor = Some(s);
-        }
-        if !g.vigia {
-            g.vigia = true;
-            std::thread::spawn(vigiar);
-        }
+        garantir_servidor(&mut g).map_err(Falha::Modelo)?;
         let servidor = g.servidor.as_mut().expect("acabou de subir");
         servidor
             .conversar(&corpo_do_pedido(frase))
             .map_err(Falha::Modelo)?
     };
+    crate::diario(&format!("IA por voz: pedido ({})", tempos(&resposta)));
     let acoes = ler_resposta(&resposta).map_err(Falha::Modelo)?;
     Ok(regras::aplicar(frase, acoes, programa))
 }
@@ -420,9 +529,10 @@ pub fn atender(
 
 /// `deskside-agent voz ["pedido"]`: testar a IA por voz sem o app.
 ///
-/// Sem pedido, mostra o estado e baixa se faltar. Com pedido, baixa se faltar,
-/// interpreta com o modelo de verdade, executa, e pergunta no terminal quando a
-/// ação pede confirmação. Devolve o código de saída.
+/// Baixa se faltar. Com pedido, interpreta com o modelo de verdade, executa e
+/// pergunta no terminal quando a ação pede confirmação. Sem pedido, carrega o
+/// modelo e pede um atrás do outro (Enter vazio sai). Devolve o código de
+/// saída.
 pub fn pela_linha_de_comando(texto: Option<&str>) -> i32 {
     use std::io::Write;
     println!("Pasta da IA por voz: {}", pasta().display());
@@ -462,13 +572,39 @@ pub fn pela_linha_de_comando(texto: Option<&str>) -> i32 {
         println!();
     }
     println!("IA por voz pronta.");
-    let Some(texto) = texto else { return 0 };
-
     let mut pc = executar::Real::novo();
+    if let Some(texto) = texto {
+        return um_pedido_no_terminal(texto, &mut pc);
+    }
+    // Sem pedido: um atrás do outro, com o modelo carregado entre eles — o
+    // tempo de cada um é o que a pessoa sentiria no app.
+    println!("Carregando o modelo...");
     let inicio = Instant::now();
-    let mut r = atender(texto, None, &mut pc);
+    {
+        let mut g = global();
+        if let Err(e) = garantir_servidor(&mut g) {
+            eprintln!("Não carreguei o modelo: {e}");
+            return 1;
+        }
+    }
+    println!("Modelo pronto em {:.1} s.", inicio.elapsed().as_secs_f32());
+    loop {
+        print!("\nPedido (Enter vazio para sair): ");
+        let _ = std::io::stdout().flush();
+        let mut linha = String::new();
+        if std::io::stdin().read_line(&mut linha).unwrap_or(0) == 0 || linha.trim().is_empty() {
+            return 0;
+        }
+        um_pedido_no_terminal(linha.trim(), &mut pc);
+    }
+}
+
+fn um_pedido_no_terminal(texto: &str, pc: &mut dyn executar::Computador) -> i32 {
+    use std::io::Write;
+    let inicio = Instant::now();
+    let mut r = atender(texto, None, pc);
     println!(
-        "[{:.1} s] {:?}: {}",
+        "[{:.1} s] ({:?}) {}",
         inicio.elapsed().as_secs_f32(),
         r.desfecho,
         r.mensagem
@@ -479,8 +615,8 @@ pub fn pela_linha_de_comando(texto: Option<&str>) -> i32 {
         let mut linha = String::new();
         let _ = std::io::stdin().read_line(&mut linha);
         if linha.trim().eq_ignore_ascii_case("s") {
-            r = atender("", Some(&codigo), &mut pc);
-            println!("{:?}: {}", r.desfecho, r.mensagem);
+            r = atender("", Some(&codigo), pc);
+            println!("({:?}) {}", r.desfecho, r.mensagem);
         } else {
             println!("Cancelado.");
         }
@@ -597,6 +733,23 @@ mod tests {
                 "{nome}"
             );
         }
+    }
+
+    #[test]
+    fn tempos_do_llama_server() {
+        let r = r#"{"timings":{"cache_n":1480,"prompt_n":12,"prompt_ms":310.5,"predicted_n":22,"predicted_ms":640.0}}"#;
+        assert_eq!(
+            tempos(r),
+            "1480 tokens prontos, 12 processados em 0.3 s, 22 gerados em 0.6 s"
+        );
+        assert!(tempos("lixo").starts_with("0 tokens"));
+    }
+
+    #[test]
+    fn arquivo_do_prefixo_e_estavel() {
+        let a = arquivo_do_prefixo();
+        assert_eq!(a, arquivo_do_prefixo());
+        assert!(a.starts_with("prefixo-") && a.ends_with(".bin"));
     }
 
     #[test]

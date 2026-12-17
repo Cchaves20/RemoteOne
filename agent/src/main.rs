@@ -160,7 +160,8 @@ Deskside Agent — controla este computador pelo celular.
   deskside-agent status             onde está instalado e para onde aponta
   deskside-agent licencas           licenças das bibliotecas de terceiros
   deskside-agent voz [\"pedido\"]     testa a IA por voz (Windows): baixa se
-                                     faltar e, com um pedido, executa
+                                     faltar e executa o pedido; sem pedido,
+                                     pergunta um atrás do outro
 
 A URL é a do backend (ex.: wss://seu-servidor/ws/agent). Sem ela, vale a que
 já estiver configurada e, na primeira instalação, o servidor do Deskside -

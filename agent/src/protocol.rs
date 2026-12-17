@@ -448,6 +448,9 @@ pub enum ServerMessage {
     VozInfo {
         request_id: String,
     },
+    /// Carrega o modelo em segundo plano (o app manda ao abrir a tela de
+    /// controle), para o primeiro pedido não esperar. Sem resposta.
+    PrepararVoz,
     /// Roda uma automação: a sequência inteira numa mensagem só.
     ///
     /// Pelo mesmo motivo do `launch_many`, e aqui ele pesa mais: uma automação
