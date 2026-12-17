@@ -1,5 +1,6 @@
 # Descobre as versões fixas que o agente baixa para a IA por voz: o
-# llama-server do llama.cpp (Windows x64, Vulkan: placa de vídeo e, sem ela, processador) e o modelo Qwen3 4B, com o
+# llama-server do llama.cpp (Windows x64, Vulkan: placa de vídeo e, sem ela,
+# processador; Windows ARM64, só processador) e o modelo Qwen3 4B, com o
 # SHA-256 e o tamanho de cada um. O resultado vai para `agent/src/voz/arquivos.rs`
 # à mão — o agente nunca baixa "a última versão", só o que está escrito lá.
 #
@@ -20,7 +21,9 @@ jobs:
   versoes:
     runs-on: ubuntu-latest
     env:
-      # pedido: 2026-12-17e (Vulkan)
+      # pedido: 2026-12-17f (ARM64)
+      # A mesma compilação do x64 em `agent/src/voz/arquivos.rs`.
+      LLAMA_TAG: b13418
       MODELO_REPO: unsloth/Qwen3-4B-Instruct-2507-GGUF
       MODELO_ARQUIVO: Qwen3-4B-Instruct-2507-Q4_K_M.gguf
     steps:
@@ -47,6 +50,25 @@ jobs:
           echo "LLAMA_DIGEST_PUBLICADO=$(jq -r .digest <<<"$asset")"
           echo "--- conteúdo do zip"
           unzip -l servidor.zip
+
+      - name: llama.cpp para Windows ARM64 (a mesma compilação do x64)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rel=$(gh api "repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG")
+          echo "--- assets do Windows ARM64 em $LLAMA_TAG"
+          jq -r '.assets[] | select(.name | test("win.*arm64")) | "\(.name) \(.size)"' <<<"$rel"
+          asset=$(jq -c '[.assets[] | select(.name | test("bin-win-cpu-arm64\\.zip$"))][0]' <<<"$rel")
+          [ "$asset" != "null" ] || { echo "sem zip de CPU ARM64 em $LLAMA_TAG"; exit 1; }
+          url=$(jq -r .browser_download_url <<<"$asset")
+          curl -fsSL -o servidor-arm64.zip "$url"
+          echo "ARM64_URL=$url"
+          echo "ARM64_TAMANHO=$(stat -c %s servidor-arm64.zip)"
+          echo "ARM64_SHA256=$(sha256sum servidor-arm64.zip | cut -d' ' -f1)"
+          echo "ARM64_DIGEST_PUBLICADO=$(jq -r .digest <<<"$asset")"
+          echo "--- conteúdo do zip"
+          unzip -l servidor-arm64.zip
 
       - name: Modelo (Hugging Face)
         run: |
