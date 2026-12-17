@@ -370,9 +370,16 @@ fn parse_desktop(text: &str) -> Vec<AppInfo> {
 /// nos atalhos de pasta, "Câmera" na lista de apps, o nome do programa em
 /// primeiro plano. Sem BOM, porque um BOM no começo da saída faz o JSON
 /// inteiro falhar ao ler.
+///
+/// E sem barra de progresso: fora de um console, o PowerShell manda o
+/// progresso ("Preparando módulos para primeiro uso") como XML na saída de
+/// erro, que virava uma tela de lixo no terminal do agente.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn com_saida_utf8(script: &str) -> String {
-    format!("[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n{script}")
+    format!(
+        "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
+         $ProgressPreference = 'SilentlyContinue'\n{script}"
+    )
 }
 
 #[cfg(windows)]
@@ -1242,6 +1249,7 @@ mod tests {
             "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n"
         ));
         assert!(s.ends_with("Get-Date"));
+        assert!(s.contains("$ProgressPreference = 'SilentlyContinue'\n"));
     }
 
     #[test]

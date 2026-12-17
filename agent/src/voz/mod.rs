@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use acoes::{Acao, Resposta};
+use acoes::Acao;
 use compat::Motivo;
 use servidor::{Caminhos, Servidor};
 
@@ -36,6 +36,9 @@ pub const INSTRUCOES: &str = include_str!("../../assets/voz/instrucoes.txt");
 pub const EXEMPLOS: &str = include_str!("../../assets/voz/exemplos.json");
 /// O esquema que o llama-server impõe à resposta.
 pub const ESQUEMA: &str = include_str!("../../assets/voz/esquema.json");
+/// Como o modelo deve escrever a resposta (o formato curto, ver
+/// [`esquema_curto`]), acrescentado ao fim das instruções.
+pub const FORMATO_CURTO: &str = include_str!("../../assets/voz/formato-curto.txt");
 
 /// Parado este tempo, o servidor é encerrado e a memória volta ao computador.
 pub const OCIOSO: Duration = Duration::from_secs(5 * 60);
@@ -246,14 +249,13 @@ pub enum Falha {
 /// O corpo do pedido ao llama-server, igual ao do `comparar.py`.
 pub fn corpo_do_pedido(frase: &str) -> String {
     let exemplos: Vec<serde_json::Value> = serde_json::from_str(EXEMPLOS).expect("exemplos.json");
-    let esquema: serde_json::Value = serde_json::from_str(ESQUEMA).expect("esquema.json");
-    let mut mensagens =
-        vec![serde_json::json!({"role": "system", "content": INSTRUCOES.trim_end()})];
+    let instrucoes = format!("{}\n\n{}", INSTRUCOES.trim_end(), FORMATO_CURTO.trim_end());
+    let mut mensagens = vec![serde_json::json!({"role": "system", "content": instrucoes})];
     for e in exemplos {
         mensagens.push(serde_json::json!({"role": "user", "content": e["pedido"]}));
         mensagens.push(serde_json::json!({
             "role": "assistant",
-            "content": serde_json::json!({"acoes": e["acoes"]}).to_string(),
+            "content": para_curto(&e["acoes"]).to_string(),
         }));
     }
     mensagens.push(serde_json::json!({"role": "user", "content": frase}));
@@ -261,27 +263,134 @@ pub fn corpo_do_pedido(frase: &str) -> String {
         "messages": mensagens,
         "temperature": 0,
         "max_tokens": 200,
-        "response_format": {"type": "json_schema", "json_schema": {"name": "acoes", "schema": esquema}},
+        "response_format": {"type": "json_schema", "json_schema": {"name": "acoes", "schema": esquema_curto()}},
         "chat_template_kwargs": {"enable_thinking": false},
         "cache_prompt": true,
     })
     .to_string()
 }
 
-/// As ações da resposta do llama-server (o JSON do chat, com o JSON das ações
-/// dentro de `content`).
+// ------------------------------------------------------------ formato curto
+//
+// O modelo responde `[["pesquisar","youtube","lofi"],["volume","aumentar"]]`
+// em vez de `{"acoes":[{"acao":"pesquisar","onde":"youtube",...}]}`: a ação e os
+// argumentos na ordem das instruções, sem o "motivo" do aviso e da recusa (a
+// mensagem é o agente quem escreve). Metade dos tokens a gerar — o que mais
+// pesa no processador. No Dell o acerto nas frases de validação ficou igual
+// (94%). O esquema longo (`esquema.json`) continua sendo a fonte: o curto é
+// derivado dele, igual ao `comparar.py`.
+
+fn opcoes() -> Vec<serde_json::Value> {
+    let esquema: serde_json::Value = serde_json::from_str(ESQUEMA).expect("esquema.json");
+    esquema["properties"]["acoes"]["items"]["oneOf"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Os argumentos de uma ação, na ordem: a de `required`, que é uma lista (o
+/// mapa de propriedades do serde_json vem em ordem alfabética).
+fn campos(opcao: &serde_json::Value) -> Vec<String> {
+    opcao["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str())
+        .filter(|c| !matches!(*c, "acao" | "motivo"))
+        .map(str::to_string)
+        .collect()
+}
+
+fn nome(opcao: &serde_json::Value) -> &str {
+    opcao["properties"]["acao"]["const"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+/// O esquema curto, derivado de `esquema.json`.
+pub fn esquema_curto() -> serde_json::Value {
+    let itens: Vec<serde_json::Value> = opcoes()
+        .iter()
+        .map(|o| {
+            let campos = campos(o);
+            let mut prefixo = vec![serde_json::json!({"const": nome(o)})];
+            prefixo.extend(campos.iter().map(|c| o["properties"][c].clone()));
+            // Tamanho fixo por mínimo e máximo: o llama-server não aceita
+            // "items": false.
+            serde_json::json!({
+                "type": "array",
+                "prefixItems": prefixo,
+                "minItems": 1 + campos.len(),
+                "maxItems": 1 + campos.len(),
+            })
+        })
+        .collect();
+    serde_json::json!({"type": "array", "minItems": 1, "maxItems": 4, "items": {"oneOf": itens}})
+}
+
+/// Ações no formato longo (dos exemplos) → curto.
+fn para_curto(acoes: &serde_json::Value) -> serde_json::Value {
+    let opcoes = opcoes();
+    let lista = acoes.as_array().cloned().unwrap_or_default();
+    serde_json::Value::Array(
+        lista
+            .iter()
+            .map(|a| {
+                let n = a["acao"].as_str().unwrap_or_default();
+                let mut item = vec![serde_json::json!(n)];
+                if let Some(o) = opcoes.iter().find(|o| nome(o) == n) {
+                    item.extend(campos(o).iter().map(|c| a[c].clone()));
+                }
+                serde_json::Value::Array(item)
+            })
+            .collect(),
+    )
+}
+
+/// A resposta curta → ações.
+pub fn de_curto(texto: &str) -> Result<Vec<Acao>, String> {
+    let lista: Vec<Vec<serde_json::Value>> =
+        serde_json::from_str(texto).map_err(|e| format!("ações ilegíveis ({e}): {texto}"))?;
+    let opcoes = opcoes();
+    let mut acoes = Vec::with_capacity(lista.len());
+    for item in lista {
+        let n = item
+            .first()
+            .and_then(|v| v.as_str())
+            .ok_or("ação sem nome")?;
+        let o = opcoes
+            .iter()
+            .find(|o| nome(o) == n)
+            .ok_or_else(|| format!("ação desconhecida: {n}"))?;
+        let mut objeto = serde_json::Map::new();
+        objeto.insert("acao".into(), serde_json::json!(n));
+        for (c, v) in campos(o).into_iter().zip(item.into_iter().skip(1)) {
+            objeto.insert(c, v);
+        }
+        if o["properties"].get("motivo").is_some() {
+            objeto.insert("motivo".into(), serde_json::json!(""));
+        }
+        acoes.push(
+            serde_json::from_value(serde_json::Value::Object(objeto))
+                .map_err(|e| format!("ação ilegível ({e}): {texto}"))?,
+        );
+    }
+    Ok(acoes)
+}
+
+/// As ações da resposta do llama-server (o JSON do chat, com as ações no
+/// formato curto dentro de `content`).
 pub fn ler_resposta(texto: &str) -> Result<Vec<Acao>, String> {
     let chat: serde_json::Value =
         serde_json::from_str(texto).map_err(|e| format!("resposta ilegível: {e}"))?;
     let conteudo = chat["choices"][0]["message"]["content"]
         .as_str()
         .ok_or("resposta sem conteúdo")?;
-    let r: Resposta =
-        serde_json::from_str(conteudo).map_err(|e| format!("ações ilegíveis ({e}): {conteudo}"))?;
-    if r.acoes.is_empty() {
+    let acoes = de_curto(conteudo)?;
+    if acoes.is_empty() {
         return Err("o modelo não pediu nada".into());
     }
-    Ok(r.acoes)
+    Ok(acoes)
 }
 
 /// O que o llama-server mediu num pedido (`timings`), numa linha para o
@@ -722,20 +831,79 @@ mod tests {
         assert_eq!((msgs.len() - 2) % 2, 0);
         assert!(msgs.len() > 2);
         assert_eq!(corpo["response_format"]["type"], "json_schema");
+        assert!(msgs[0]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with(FORMATO_CURTO.trim_end()));
+        assert!(msgs[2]["content"].as_str().unwrap().starts_with("[["));
         assert_eq!(corpo["temperature"], 0);
     }
 
     #[test]
     fn le_a_resposta_do_chat() {
-        let texto = r#"{"choices":[{"message":{"content":"{\"acoes\":[{\"acao\":\"midia\",\"comando\":\"tocar_pausar\"}]}"}}]}"#;
+        let texto = r#"{"choices":[{"message":{"content":"[[\"midia\",\"tocar_pausar\"]]"}}]}"#;
         assert_eq!(
             ler_resposta(texto).unwrap(),
             vec![Acao::Midia {
                 comando: acoes::ComandoMidia::TocarPausar
             }]
         );
-        assert!(ler_resposta(r#"{"choices":[{"message":{"content":"{\"acoes\":[]}"}}]}"#).is_err());
+        assert!(ler_resposta(r#"{"choices":[{"message":{"content":"[]"}}]}"#).is_err());
         assert!(ler_resposta("lixo").is_err());
+    }
+
+    #[test]
+    fn formato_curto_ida_e_volta() {
+        let curto = r#"[["pesquisar","youtube","lofi"],["brilho","definir",50],["nao_consigo"]]"#;
+        assert_eq!(
+            de_curto(curto).unwrap(),
+            vec![
+                Acao::Pesquisar {
+                    onde: acoes::Lugar::Youtube,
+                    termos: "lofi".into()
+                },
+                Acao::Brilho {
+                    comando: acoes::ComandoBrilho::Definir,
+                    valor: 50
+                },
+                Acao::NaoConsigo { motivo: "".into() },
+            ]
+        );
+        assert!(de_curto(r#"[["apagar_tudo"]]"#).is_err());
+        assert!(de_curto(r#"[["volume"]]"#).is_err(), "falta o argumento");
+        // Todo exemplo passa pelo curto e volta igual (menos o motivo).
+        let exemplos: Vec<serde_json::Value> = serde_json::from_str(EXEMPLOS).unwrap();
+        for e in exemplos {
+            let ida = para_curto(&e["acoes"]).to_string();
+            let volta = de_curto(&ida).unwrap();
+            let longas: Vec<Acao> = serde_json::from_value(e["acoes"].clone()).unwrap();
+            let sem_motivo: Vec<Acao> = longas
+                .into_iter()
+                .map(|a| match a {
+                    Acao::NaoConsigo { .. } => Acao::NaoConsigo { motivo: "".into() },
+                    Acao::Recusar { .. } => Acao::Recusar { motivo: "".into() },
+                    outra => outra,
+                })
+                .collect();
+            assert_eq!(volta, sem_motivo, "{}", e["pedido"]);
+        }
+    }
+
+    #[test]
+    fn esquema_curto_sem_false_e_com_todas_as_acoes() {
+        let e = esquema_curto();
+        let texto = e.to_string();
+        assert!(
+            !texto.contains("false"),
+            "o llama-server recusa schema false"
+        );
+        assert_eq!(
+            e["items"]["oneOf"].as_array().unwrap().len(),
+            opcoes().len()
+        );
+        let pesquisar = &e["items"]["oneOf"][0];
+        assert_eq!(pesquisar["prefixItems"][0]["const"], "pesquisar");
+        assert_eq!(pesquisar["minItems"], 3);
     }
 
     #[test]

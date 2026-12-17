@@ -232,10 +232,14 @@ def acertou(caso: dict, obtidas: list[dict]) -> bool:
 # Em vez de {"acoes":[{"acao":"pesquisar","onde":"youtube","termos":"lofi"}]},
 # [["pesquisar","youtube","lofi"]]: a ação e os argumentos na ordem das
 # instruções, sem o "motivo" do aviso e da recusa (o agente escreve a mensagem
-# de qualquer jeito). Menos tokens a gerar, que é o que pesa no processador.
+# de qualquer jeito). Metade dos tokens a gerar, que é o que pesa no
+# processador; no Dell, o acerto nas frases de validação ficou igual (94%).
+# É o formato do agente; --longo mede o antigo.
 
 def _campos(opcao: dict) -> list[str]:
-    return [c for c in opcao["properties"] if c not in ("acao", "motivo")]
+    # Pela lista "required", que tem ordem nas duas linguagens (o mapa de
+    # propriedades do serde_json, no agente, vem em ordem alfabética).
+    return [c for c in opcao["required"] if c not in ("acao", "motivo")]
 
 
 _OPCOES = {o["properties"]["acao"]["const"]: o for o in ESQUEMA["properties"]["acoes"]["items"]["oneOf"]}
@@ -259,11 +263,7 @@ ESQUEMA_CURTO = {
     },
 }
 
-FORMATO_CURTO = (
-    "\n\nFormato da resposta: uma lista JSON em que cada ação é uma lista com o nome e depois "
-    'os argumentos, na ordem acima, sem motivo. Ex.: [["pesquisar","youtube","lofi"],'
-    '["volume","aumentar"]] e [["nao_consigo"]].'
-)
+FORMATO_CURTO = "\n\n" + _ler("formato-curto.txt")
 
 
 def para_curto(acoes: list[dict]) -> list[list]:
@@ -291,7 +291,9 @@ def perguntar(
     for pedido, acoes in EXEMPLOS:
         resposta = para_curto(acoes) if curto else {"acoes": acoes}
         mensagens.append({"role": "user", "content": pedido})
-        mensagens.append({"role": "assistant", "content": json.dumps(resposta, ensure_ascii=False)})
+        # Sem espaços, como o serde_json do agente escreve.
+        mensagens.append({"role": "assistant",
+                          "content": json.dumps(resposta, ensure_ascii=False, separators=(",", ":"))})
     mensagens.append({"role": "user", "content": frase})
     esquema = ESQUEMA_CURTO if curto else ESQUEMA
     corpo = {
@@ -337,15 +339,15 @@ def main() -> int:
     ap.add_argument("--saida", help="grava cada resposta neste .json")
     ap.add_argument("--tempo-limite", type=float, default=120)
     ap.add_argument("-v", "--verboso", action="store_true", help="mostra os erros")
-    ap.add_argument("--curto", action="store_true",
-                    help='formato curto: [["pesquisar","youtube","lofi"]] (menos tokens a gerar)')
+    ap.add_argument("--longo", action="store_true",
+                    help='formato antigo: {"acoes":[{"acao":...}]} (o agente usa o curto)')
     args = ap.parse_args()
 
     casos = [json.loads(l) for l in Path(args.frases).read_text(encoding="utf-8").splitlines() if l.strip()]
     if args.grupo:
         casos = [c for c in casos if c["g"] == args.grupo]
 
-    perguntar(args.url, "pausa", args.tempo_limite, args.curto)  # aquece: modelo e início fixo
+    perguntar(args.url, "pausa", args.tempo_limite, not args.longo)  # aquece: modelo e início fixo
 
     por_grupo: dict[str, list[bool]] = defaultdict(list)
     tempos: list[float] = []
@@ -354,7 +356,7 @@ def main() -> int:
     fin = {"total": 0, "modelo": 0, "lista": 0, "algum": 0}
     lista_falsos = []
     for i, caso in enumerate(casos, 1):
-        do_modelo, gasto, n = perguntar(args.url, caso["f"], args.tempo_limite, args.curto)
+        do_modelo, gasto, n = perguntar(args.url, caso["f"], args.tempo_limite, not args.longo)
         gerados.append(n)
         acoes = regras_fixas(caso["f"], do_modelo)
         ok = acertou(caso, acoes)

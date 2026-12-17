@@ -164,6 +164,15 @@ escolhe a placa dedicada (NVIDIA/AMD) com mais memória livre, se couber o
 modelo (3,5 GB livres). Sem ela — ou se ela falhar ao carregar — roda no
 processador. O vídeo integrado da Intel fica de fora até ser medido.
 
+Medido no Dell com o agente: 0,6–1,6 s por pedido na placa; 4,0–5,7 s só no
+processador, quase todo o tempo gerando a resposta (~25 tokens a ~6 tokens/s).
+
+**Formato curto da resposta.** O modelo responde
+`[["pesquisar","youtube","lofi"]]` em vez de
+`{"acoes":[{"acao":"pesquisar","onde":"youtube","termos":"lofi"}]}`: metade
+dos tokens (24,9 → 12,7 por pedido). Acerto: validação 94% → 94%; ajuste
+98,6% → 96,6%. Na placa, p50 0,66 → 0,40 s.
+
 O começo fixo do pedido (~1.500 tokens) é processado uma vez e salvo em disco
 (`<pasta da IA>/cache`, ~220 MB por dispositivo); nas outras vezes é
 restaurado em ~0,2 s. A lista de programas instalados é carregada junto com o
