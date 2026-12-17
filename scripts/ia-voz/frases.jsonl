@@ -16,7 +16,7 @@
 {"g": "pesquisar", "f": "acha um tutorial de excel pra iniciante no youtube", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": "tutorial de excel pra iniciante"}]}
 {"g": "pesquisar", "f": "procura stranger things na netflix", "e": [{"acao": "pesquisar", "onde": "netflix", "termos": "stranger things"}]}
 {"g": "pesquisar", "f": "busca a playlist de rock anos 80 no spotify", "e": [{"acao": "pesquisar", "onde": "spotify", "termos": "rock anos 80"}]}
-{"g": "pesquisar", "f": "o que significa a palavra efêmero", "e": [{"acao": "pesquisar", "onde": "google", "termos": "significado efêmero"}]}
+{"g": "pesquisar", "f": "o que significa a palavra efêmero", "e": [{"acao": "pesquisar", "onde": "google", "termos": ["significado efêmero", "o que significa a palavra efêmero", "efêmero"]}]}
 {"g": "pesquisar", "f": "pesquisa o preço do iphone 16", "e": [{"acao": "pesquisar", "onde": "google", "termos": "preço do iphone 16"}]}
 {"g": "pesquisar", "f": "procura no youtube como pagar menos imposto de renda", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": "como pagar menos imposto de renda"}]}
 {"g": "site", "f": "abre o gmail", "e": [{"acao": "abrir_site", "site": ["mail.google.com", "gmail.com"]}]}

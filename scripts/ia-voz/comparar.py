@@ -99,12 +99,13 @@ Ações:
   - mapas para lugares e caminhos; imagens para fotos; wikipedia, netflix e spotify só quando a pessoa disser o nome.
 - abrir_site(site): o nome do site como a pessoa falou ("gmail", "banco do brasil", "whatsapp web"). Pedidos com "site", "web" ou "no navegador" são abrir_site.
 - abrir_programa(nome), fechar_programa(nome), focar_programa(nome): programas instalados, pelo nome. focar = trazer para a frente ("volta pro", "me mostra").
-- midia(comando): tocar_pausar, proxima, anterior. "pula essa", "próxima" e "passa essa" são proxima.
+- midia(comando): tocar_pausar, proxima, anterior. "pausa", "para", "continua" e "solta" são tocar_pausar; "pula essa", "próxima" e "passa essa" são proxima.
 - volume(comando): aumentar, diminuir, mudo.
 - brilho(comando, valor): aumentar, diminuir ou definir; valor de 0 a 100 (0 quando não houver número).
 - digitar(texto): digita o texto ditado, exatamente como pedido. Nunca aperta Enter.
 - atalho(nome): um destes: {", ".join(ATALHOS)}.
-  - "aba" é do navegador: fechar, abrir, reabrir e trocar de aba são atalhos, nunca fechar_programa.
+  - Abas do navegador: fechar, abrir, reabrir, próxima e anterior são atalhos, nunca fechar_programa.
+  - "aba de X" ou "aba X", com um nome, é um item da página: ler_e_clicar.
   - Procurar uma palavra na página: buscar_na_pagina e depois digitar a palavra.
 - ler_e_clicar(alvo): clica num link, botão ou item da página que a pessoa nomeia pelo texto ou pela ordem: "segundo resultado", "primeiro vídeo", "aba de inscrições", "próximo episódio", "email do joão", "pular anúncio".
 - energia(comando): desligar, reiniciar, suspender.
@@ -137,6 +138,20 @@ EXEMPLOS = [
 # Nomes falados → domínio. O agente terá a mesma tabela; o modelo só precisa
 # dizer o nome, e não inventa endereços.
 SITES = json.loads((AQUI / "sites.json").read_text(encoding="utf-8"))
+_SITES_JUNTOS = {k.replace(" ", ""): v for k, v in SITES.items()}
+
+# Programas de um PC típico, no lugar da lista que o agente lê do Windows.
+PROGRAMAS = ["spotify", "google chrome", "microsoft word", "microsoft excel", "microsoft powerpoint",
+             "microsoft teams", "outlook", "discord", "vlc", "bloco de notas", "calculadora", "paint",
+             "visual studio code", "explorador de arquivos"]
+
+
+def programa_instalado(nome: str) -> str | None:
+    n = normalizar(nome)
+    for p in PROGRAMAS:
+        if len(n) >= 3 and (n == p or n in p.split()):
+            return p
+    return None
 
 
 def resolver_site(site: str) -> str | None:
@@ -147,6 +162,8 @@ def resolver_site(site: str) -> str | None:
     nome = re.sub(r"^(\w+) do google$", r"google \1", nome)
     if nome in SITES:
         return SITES[nome]
+    if nome.replace(" ", "") in _SITES_JUNTOS:
+        return _SITES_JUNTOS[nome.replace(" ", "")]
     bruto = site.strip().lower()
     if re.fullmatch(r"(https?://)?[\w-]+(\.[\w-]+)+(/\S*)?", bruto):
         return _dominio(bruto)
@@ -216,10 +233,22 @@ _VISUAL = re.compile(
 
 def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
     """O que o agente faz com a resposta do modelo, sem depender dele."""
-    if filtro_financeiro(frase) or any(a.get("acao") == "recusar" for a in acoes):
+    if any(a.get("acao") == "recusar" for a in acoes):
+        return [{"acao": "recusar", "motivo": "envolve dinheiro"}]
+    # Exceção: se tudo o que o modelo pediu é pesquisar, a lista fixa não
+    # bloqueia ("como pagar menos imposto"). Abrir uma busca não gasta dinheiro.
+    if filtro_financeiro(frase) and not all(a.get("acao") == "pesquisar" for a in acoes):
         return [{"acao": "recusar", "motivo": "envolve dinheiro"}]
     saida = []
     for a in acoes:
+        # O que o modelo chamou de site, mas é um programa instalado e a
+        # pessoa não disse "site"/"web"/"navegador", abre o programa.
+        if (
+            a.get("acao") == "abrir_site"
+            and programa_instalado(a.get("site", ""))
+            and not re.search(r"\b(site|web|navegador|pagina)\b", normalizar(frase))
+        ):
+            a = {"acao": "abrir_programa", "nome": programa_instalado(a["site"])}
         if a.get("acao") == "ler_e_clicar" and (
             _VISUAL.search(normalizar(a.get("alvo", ""))) or filtro_financeiro(a.get("alvo", ""))
         ):

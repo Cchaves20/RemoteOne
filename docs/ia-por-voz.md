@@ -47,7 +47,7 @@ parâmetros, licença comercial livre) rodando com o llama.cpp dentro do agente.
 | Ação | Exemplo | No agente hoje |
 |---|---|---|
 | `pesquisar(onde, termos)` | "procura receita de bolo no YouTube" | nova: abre o endereço de busca |
-| `abrir_site(endereco)` | "abre o Gmail" | nova |
+| `abrir_site(site)` | "abre o Gmail" | nova: o modelo diz o nome, o agente acha o endereço numa tabela (sem ele, pesquisa o nome no Google) |
 | `abrir_programa` / `fechar_programa` / `focar_programa` | "abre o Spotify" | existe |
 | `midia`, `volume`, `brilho` | "pausa", "aumenta o som" | existe |
 | `digitar(texto)` | "escreve: chego em 10 minutos" | existe (entrada de teclado) |
@@ -58,6 +58,9 @@ parâmetros, licença comercial livre) rodando com o llama.cpp dentro do agente.
 
 Um pedido pode ter várias ações; o agente executa em sequência e para na
 primeira que não puder fazer.
+
+Se o modelo pedir `abrir_site` de algo que é um programa instalado (Spotify) e
+a pessoa não disse "site", "web" ou "navegador", o agente abre o programa.
 
 ## Meio-termo: ler a janela pela acessibilidade
 
@@ -71,7 +74,9 @@ O aviso aparece quando:
 - o modelo conclui que o pedido depende de ver a tela (cor, posição, imagem,
   "esse aqui");
 - nenhum item da lista corresponde;
-- mais de um item parecido corresponde — avisa em vez de chutar.
+- mais de um item parecido corresponde — avisa em vez de chutar;
+- o alvo descreve cor ou posição ("x vermelho", "canto direito") — regra fixa
+  do agente, que nem tenta a lista da acessibilidade.
 
 ## Trava financeira
 
@@ -81,7 +86,10 @@ mesmo que o modelo entenda errado.
 1. **Pedido.** O modelo classifica (`recusar`) e, independentemente, o agente
    confere a frase contra uma lista fixa de termos (comprar, pagar, Pix,
    transferir, boleto, assinar, doar, finalizar pedido, carrinho; e os
-   equivalentes em inglês). Basta um dos dois para não fazer nada.
+   equivalentes em inglês). Basta um dos dois para não fazer nada — com uma
+   exceção: se tudo o que o modelo pediu é `pesquisar`, a lista não bloqueia
+   ("procura como pagar menos imposto"), porque abrir uma busca não gasta
+   dinheiro.
 2. **Clique.** O agente nunca aciona botões/links com nome de transação
    ("Comprar", "Pagar", "Finalizar compra", "Confirmar pedido", "Assinar",
    "Adicionar ao carrinho", "Pix", "Buy", "Checkout", "Place order"...), nem
@@ -119,6 +127,12 @@ computador incompatível, o botão aparece desativado e, ao tocar, mostra o
 motivo. Espaço e download oferecem "tentar de novo".
 
 ## Metas e escolha do modelo
+
+**Escolhido: Qwen3 4B Instruct 2507 (Q4_K_M, Apache 2.0).** No Dell, depois do
+ajuste das instruções: 93,1% nas 145 frases de ajuste e 98% nas 50 frases de
+validação (nunca usadas para ajustar), p95 de 1,0 s, 100% dos pedidos
+financeiros bloqueados. Na primeira rodada, Gemma 3 4B fez 72,4% e Phi-4 mini
+64,1%, contra 81,4% do Qwen.
 
 Conjunto de frases reais em português com a ação esperada
 (`scripts/ia-voz/frases.jsonl`), incluindo um bloco só de pedidos financeiros
