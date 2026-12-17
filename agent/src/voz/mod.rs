@@ -789,9 +789,12 @@ pub fn atender(
 /// `deskside-agent voz --ler`: mostra o que o clique por voz enxerga na
 /// janela da frente — para conferir, num site, se o item que se quer está na
 /// lista e com que nome. Só no terminal de quem roda; nada sai do computador.
-fn ler_pela_linha_de_comando() -> i32 {
-    println!("Em 5 segundos, leio a janela que estiver na frente. Troque para ela.");
-    std::thread::sleep(Duration::from_secs(5));
+fn ler_pela_linha_de_comando(alvo: Option<&str>) -> i32 {
+    println!(
+        "Em 10 segundos, leio a janela que estiver na frente. Troque para ela \
+         (no navegador, com a aba certa aberta)."
+    );
+    std::thread::sleep(Duration::from_secs(10));
     let inicio = Instant::now();
     let janela = match acessibilidade::ler() {
         Ok(j) => j,
@@ -813,6 +816,7 @@ fn ler_pela_linha_de_comando() -> i32 {
     if clicar::janela_de_pagamento(l) {
         println!("Página de pagamento: a IA não clica em nada aqui.");
     }
+    let decisao = alvo.map(|a| (a, clicar::escolher(a, l)));
     for (i, item) in l.itens.iter().enumerate() {
         let trava = if clicar::item_de_transacao(item) {
             "  [transação: nunca]"
@@ -829,6 +833,20 @@ fn ler_pela_linha_de_comando() -> i32 {
                 .unwrap_or_default()
         );
     }
+    if let Some((alvo, escolha)) = decisao {
+        let nome = |i: usize| format!("{i} \"{}\"", l.itens[i].nome);
+        println!("\nPara \"{alvo}\", a regra decide:");
+        match escolha {
+            clicar::Escolha::Item(i) => println!("  clicar em {}", nome(i)),
+            clicar::Escolha::Duvida(c) => println!(
+                "  perguntar ao modelo entre: {}",
+                c.into_iter().map(nome).collect::<Vec<_>>().join(", ")
+            ),
+            clicar::Escolha::Nenhum => {
+                println!("  aviso (nenhum item, ou mais de um com o mesmo nome)")
+            }
+        }
+    }
     0
 }
 
@@ -841,7 +859,7 @@ fn ler_pela_linha_de_comando() -> i32 {
 pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
     use std::io::Write;
     if pedidos.first().map(String::as_str) == Some("--ler") {
-        return ler_pela_linha_de_comando();
+        return ler_pela_linha_de_comando(pedidos.get(1).map(String::as_str));
     }
     println!("Pasta da IA por voz: {}", pasta().display());
     let mut ultimo = None;
