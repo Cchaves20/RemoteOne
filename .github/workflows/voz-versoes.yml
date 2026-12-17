@@ -20,7 +20,7 @@ jobs:
   versoes:
     runs-on: ubuntu-latest
     env:
-      # pedido: 2026-12-17c
+      # pedido: 2026-12-17d
       MODELO_REPO: unsloth/Qwen3-4B-Instruct-2507-GGUF
       MODELO_ARQUIVO: Qwen3-4B-Instruct-2507-Q4_K_M.gguf
     steps:
@@ -31,9 +31,10 @@ jobs:
           set -euo pipefail
           rels=$(gh api 'repos/ggml-org/llama.cpp/releases?per_page=40')
           echo "--- versões recentes (assets do Windows)"
-          jq -r '.[] | "\(.tag_name) \(.published_at) pre=\(.prerelease) win=\([.assets[].name | select(test("win"))] | join(","))"' <<<"$rels" | head -15
-          # A mais nova que publica o zip de CPU x64 do Windows.
-          rel=$(jq -c '[.[] | select(.prerelease | not) | select(any(.assets[]; .name | test("bin-win-cpu-x64\\.zip$")))][0]' <<<"$rels")
+          jq -r '.[:5][] | "\(.tag_name) \(.published_at) pre=\(.prerelease)"' <<<"$rels"
+          # A mais nova que publica o zip de CPU x64 do Windows. As compilações
+          # (bNNNNN) saem marcadas como prévia; as "vX.Y" não trazem binários.
+          rel=$(jq -c '[.[] | select(any(.assets[]; .name | test("bin-win-cpu-x64\\.zip$")))][0]' <<<"$rels")
           [ "$rel" != "null" ] || { echo "nenhuma versão recente com zip de CPU x64 para Windows"; exit 1; }
           tag=$(jq -r .tag_name <<<"$rel")
           asset=$(jq -c '[.assets[] | select(.name | test("bin-win-cpu-x64\\.zip$"))][0]' <<<"$rel")
