@@ -84,6 +84,10 @@ dependencies:
   # **links funcionais** para os dois documentos na tela de compra, e texto
   # copiável não é link. É a rejeição mais comum de app de assinatura.
   url_launcher: ^6.3.0
+  # IA por voz (ver docs/ia-por-voz.md): a fala vira texto pelo reconhecimento
+  # do próprio sistema (SFSpeechRecognizer no iOS, SpeechRecognizer no
+  # Android). Só o texto sai do celular para o nosso servidor.
+  speech_to_text: ^7.5.0
   material_ui: ^1.11.0
   cupertino_ui: ^1.1.6
 

@@ -532,10 +532,17 @@ workflows:
           # o build passa: é o defeito que só aparece na versão que se
           # distribui.
           #
-          # CAMERA e RECORD_AUDIO vêm do manifesto do flutter_webrtc e são
-          # mescladas no nosso. O Deskside só **recebe** vídeo, nunca liga a
-          # câmera - e uma ficha de loja dizendo que um app de controle remoto
-          # pede câmera e microfone destrói a confiança de que a venda depende.
+          # CAMERA vem do manifesto do flutter_webrtc e é mesclada no nosso. O
+          # Deskside só **recebe** vídeo, nunca liga a câmera - e uma ficha de
+          # loja dizendo que um app de controle remoto pede câmera destrói a
+          # confiança de que a venda depende.
+          #
+          # RECORD_AUDIO também era removida, pelo mesmo motivo, até a IA por
+          # voz (docs/ia-por-voz.md): o reconhecimento de fala do Android só
+          # ouve com ela. O sistema a pede no primeiro toque no microfone, não
+          # ao abrir o app. A <queries> é o que deixa o app enxergar o serviço
+          # de reconhecimento a partir do Android 11; sem ela o pacote de fala
+          # diz "indisponível" num celular que tem.
           #
           # --- 2a. Texto puro só onde faz sentido ---------------------------
           # Havia um `usesCleartextTraffic="true"`, que libera http:// para
@@ -583,7 +590,12 @@ workflows:
           permissoes = (
               '    <uses-permission android:name="android.permission.INTERNET"/>\n'
               '    <uses-permission android:name="android.permission.CAMERA" tools:node="remove"/>\n'
-              '    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>\n\n'
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n'
+              '    <queries>\n'
+              '        <intent>\n'
+              '            <action android:name="android.speech.RecognitionService"/>\n'
+              '        </intent>\n'
+              '    </queries>\n\n'
           )
           texto = texto.replace("    <application", permissoes + "    <application", 1)
           texto = re.sub(
@@ -598,6 +610,7 @@ workflows:
           PY
           exigir "$MANIFESTO" "permission.INTERNET"
           exigir "$MANIFESTO" 'tools:node="remove"'
+          exigir "$MANIFESTO" 'android.speech.RecognitionService'
           exigir "$MANIFESTO" 'android:label="Deskside"'
           exigir "$MANIFESTO" 'android:allowBackup="false"'
           exigir "$MANIFESTO" 'networkSecurityConfig'

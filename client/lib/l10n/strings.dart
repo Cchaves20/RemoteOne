@@ -2280,4 +2280,61 @@ class Strings {
       "L'ordinateur doit être allumé pour changer ceci.",
       'El equipo debe estar encendido para cambiar esto.');
 
+  // IA por voz (ver docs/ia-por-voz.md). As frases do resultado vêm prontas do
+  // computador; aqui fica só o que é do celular.
+  String get vozTitulo => _t('IA por voz', 'Voice AI', '语音 AI', 'IA vocale', 'IA por voz');
+  String get vozPodeFalar => _t('Pode falar…', 'Go ahead and speak…', '请说话…',
+      'Vous pouvez parler…', 'Puedes hablar…');
+  String get vozToqueParaEnviar => _t('Toque no microfone para enviar',
+      'Tap the microphone to send', '点击麦克风发送',
+      'Touchez le micro pour envoyer', 'Toca el micrófono para enviar');
+  String get vozEnviando => _t('Mandando para o computador…',
+      'Sending to the computer…', '正在发送到电脑…',
+      "Envoi à l'ordinateur…", 'Enviando a la computadora…');
+  String get vozFalarDeNovo =>
+      _t('Falar de novo', 'Speak again', '再说一次', 'Reparler', 'Hablar de nuevo');
+  String get vozConfirmar =>
+      _t('Confirmar', 'Confirm', '确认', 'Confirmer', 'Confirmar');
+  String get vozNaoOuvi => _t('Não ouvi nada. Fale de novo.',
+      "I didn't hear anything. Speak again.", '没有听到声音，请再说一次。',
+      "Je n'ai rien entendu. Reparlez.", 'No oí nada. Habla de nuevo.');
+  String get vozSemPermissao => _t(
+      'Permita o microfone nos ajustes do celular para usar a IA por voz.',
+      "Allow the microphone in your phone's settings to use voice AI.",
+      '请在手机设置中允许使用麦克风，才能使用语音 AI。',
+      'Autorisez le micro dans les réglages du téléphone pour utiliser l’IA vocale.',
+      'Permite el micrófono en los ajustes del teléfono para usar la IA por voz.');
+  String get vozSemReconhecimento => _t(
+      'Este celular não tem reconhecimento de voz disponível.',
+      'This phone has no speech recognition available.',
+      '这部手机没有可用的语音识别。',
+      "Ce téléphone n'a pas de reconnaissance vocale disponible.",
+      'Este teléfono no tiene reconocimiento de voz disponible.');
+  String get vozFalhaDaFala => _t('O reconhecimento de voz falhou. Tente de novo.',
+      'Speech recognition failed. Try again.', '语音识别失败，请重试。',
+      'La reconnaissance vocale a échoué. Réessayez.',
+      'El reconocimiento de voz falló. Inténtalo de nuevo.');
+  String get vozBaixarTitulo => _t('Baixar a IA por voz?', 'Download voice AI?',
+      '下载语音 AI？', "Télécharger l'IA vocale ?", '¿Descargar la IA por voz?');
+  String get vozBaixarTexto => _t(
+      'A IA roda no próprio computador e precisa baixar cerca de 2,5 GB nele. Pode levar alguns minutos, e o controle remoto continua funcionando enquanto isso.',
+      'The AI runs on the computer itself and needs to download about 2.5 GB there. It may take a few minutes, and remote control keeps working meanwhile.',
+      'AI 在电脑本机运行，需要在电脑上下载约 2.5 GB。可能需要几分钟，期间远程控制照常可用。',
+      "L'IA fonctionne sur l'ordinateur lui-même et doit y télécharger environ 2,5 Go. Cela peut prendre quelques minutes, et le contrôle à distance continue de fonctionner.",
+      'La IA funciona en la propia computadora y necesita descargar unos 2,5 GB en ella. Puede tardar unos minutos, y el control remoto sigue funcionando mientras tanto.');
+  String get vozBaixar => _t('Baixar', 'Download', '下载', 'Télécharger', 'Descargar');
+  String vozBaixando(int porcento) => _t(
+      'Baixando a IA por voz no computador ($porcento%).',
+      'Downloading voice AI to the computer ($porcento%).',
+      '正在电脑上下载语音 AI（$porcento%）。',
+      "Téléchargement de l'IA vocale sur l'ordinateur ($porcento %).",
+      'Descargando la IA por voz en la computadora ($porcento%).');
+  String get vozPronta => _t('A IA por voz está pronta. Toque no microfone e fale.',
+      'Voice AI is ready. Tap the microphone and speak.', '语音 AI 已就绪。点击麦克风说话。',
+      "L'IA vocale est prête. Touchez le micro et parlez.",
+      'La IA por voz está lista. Toca el micrófono y habla.');
+  String get vozContinua => _t('O controle remoto continua funcionando normalmente.',
+      'Remote control keeps working normally.', '远程控制照常可用。',
+      'Le contrôle à distance continue de fonctionner normalement.',
+      'El control remoto sigue funcionando normalmente.');
 }

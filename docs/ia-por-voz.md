@@ -173,6 +173,11 @@ processador, quase todo o tempo gerando a resposta (~25 tokens a ~6 tokens/s).
 dos tokens (24,9 → 12,7 por pedido). Acerto: validação 94% → 94%; ajuste
 98,6% → 96,6%. Na placa, p50 0,66 → 0,40 s.
 
+Depois de acrescentar sinônimos de "mudo" e de "suspender" (e dois exemplos),
+no formato curto: 97,2% no ajuste (141/145) e 94% na validação (47/50), p50
+0,39 s, 11,6 tokens por pedido, financeiros 25/25 e 7/7. Os erros que sobram
+estão em `clicar` (escolher entre "clicar" e o aviso), que o passo 4 refaz.
+
 O começo fixo do pedido (~1.500 tokens) é processado uma vez e salvo em disco
 (`<pasta da IA>/cache`, ~220 MB por dispositivo); nas outras vezes é
 restaurado em ~0,2 s. A lista de programas instalados é carregada junto com o
@@ -181,12 +186,26 @@ modelo, ao preparar.
 ## Situação (17/12)
 
 - Passo 1 feito: Qwen3 4B escolhido (números acima).
-- Passo 2 feito no código, falta testar no Windows de verdade: módulo
+- Passo 2 feito e testado no Dell (placa e só processador): módulo
   `agent/src/voz/` (regras fixas, compatibilidade, download com retomada e
   SHA-256, llama-server b13409 num job que morre com o agente, execução das
   ações, confirmação por código), mensagens `comando_de_voz`/`ativar_voz`/
   `voz_info`, e as rotas `/api/v1/devices/{id}/voz` no servidor (recurso pago
   `voz`). Teste sem o app: `deskside-agent voz "pedido"`.
+- Passo 3 feito no código, falta testar num celular: microfone na barra de
+  cima da tela de controle (`client/lib/widgets/botao_de_voz.dart`) e painel
+  de fala (`painel_de_voz.dart`), com o reconhecimento do sistema em pt-BR
+  (`services/fala.dart`, pacote `speech_to_text`). O botão só aparece para
+  computador Windows com o app em português; apagado quando a IA não cabe no
+  computador (o toque diz o motivo); pergunta antes de baixar os 2,5 GB e
+  acompanha o download; carrega o modelo ao abrir a tela (conta paga); sem
+  plano pago, o toque abre o aviso do plano antes de a pessoa falar.
+  Permissões: o Android volta a declarar `RECORD_AUDIO` (era removida de
+  propósito) e a `<queries>` do serviço de reconhecimento; o iOS ganha as
+  descrições de microfone e de reconhecimento de fala.
+- Risco não medido: no iPhone, o reconhecimento desativa a sessão de áudio ao
+  terminar. Ao fechar o painel, o app reaplica a saída de som do computador;
+  falta confirmar num iPhone que o som volta.
 - `ler_e_clicar` ainda responde com o aviso; o clique por acessibilidade é o
   passo 4.
 

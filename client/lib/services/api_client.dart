@@ -16,6 +16,7 @@ import '../models/remote_app.dart';
 import '../models/remote_file.dart';
 import '../models/sessao.dart';
 import '../models/system_stats.dart';
+import '../models/voz.dart';
 import '../models/widget_config.dart';
 import '../models/window_zone.dart';
 import '../config.dart';
@@ -1189,6 +1190,57 @@ class ApiClient {
     if (res.statusCode != 204) {
       throw _error(res);
     }
+  }
+
+  // --- IA por voz -------------------------------------------------------------
+
+  /// Como a IA por voz está naquele computador. Não cobra plano: é o que
+  /// desenha o botão, inclusive para quem ainda não assinou.
+  Future<EstadoDaVoz> estadoDaVoz(String deviceId) async {
+    final res = await _http
+        .get(_uri('/api/v1/devices/$deviceId/voz'), headers: _authHeaders)
+        .timeout(const Duration(seconds: 15));
+    final data = _decode(res) as Map<String, dynamic>;
+    return EstadoDaVoz.fromJson(data['voz'] as Map<String, dynamic>);
+  }
+
+  /// Começa a baixar a IA no computador; devolve o estado logo depois.
+  Future<EstadoDaVoz> ativarVoz(String deviceId) async {
+    final res = await _http
+        .post(_uri('/api/v1/devices/$deviceId/voz/ativar'), headers: _authHeaders)
+        .timeout(const Duration(seconds: 15));
+    final data = _decode(res) as Map<String, dynamic>;
+    return EstadoDaVoz.fromJson(data['voz'] as Map<String, dynamic>);
+  }
+
+  /// Pede ao computador que carregue o modelo antes do primeiro pedido.
+  Future<void> prepararVoz(String deviceId) async {
+    final res = await _http
+        .post(_uri('/api/v1/devices/$deviceId/voz/preparar'), headers: _authHeaders)
+        .timeout(_timeout);
+    if (res.statusCode != 204) {
+      throw _error(res);
+    }
+  }
+
+  /// Um pedido falado, ou a confirmação ([confirmar]) de um plano mostrado.
+  ///
+  /// Espera bem mais que o normal: na primeira vez o computador ainda pode
+  /// estar carregando o modelo, e depois abrindo o programa pedido. O
+  /// servidor desiste em 90 s; aqui, um pouco depois dele.
+  Future<ResultadoDeVoz> pedidoDeVoz(String deviceId,
+      {String texto = '', String? confirmar}) async {
+    final res = await _http
+        .post(
+          _uri('/api/v1/devices/$deviceId/voz'),
+          headers: _authHeaders,
+          body: jsonEncode({
+            'texto': texto,
+            if (confirmar != null) 'confirmar': confirmar,
+          }),
+        )
+        .timeout(const Duration(seconds: 95));
+    return ResultadoDeVoz.fromJson(_decode(res) as Map<String, dynamic>);
   }
 
   /// Envia uma ação de entrada (mouse/teclado) ao computador pareado.

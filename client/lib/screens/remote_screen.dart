@@ -26,12 +26,14 @@ import '../models/remote_file.dart';
 import '../models/system_stats.dart';
 import '../services/app_state.dart';
 import '../services/diagnostico_video.dart';
+import '../services/fala.dart';
 import '../services/imagem_para_o_pc.dart';
 import '../services/retentativa.dart';
 import '../services/sessao_ao_vivo.dart';
 import '../services/teclado_fisico.dart';
 import '../services/video_session.dart';
 import '../theme.dart';
+import '../widgets/botao_de_voz.dart';
 import '../widgets/profile_bar.dart';
 import '../widgets/ditado.dart';
 import '../widgets/identidade.dart';
@@ -106,6 +108,15 @@ class _RemoteScreenState extends State<RemoteScreen>
   bool _aspectResolved = false;
   String? _error;
   bool _keyboardVisible = false;
+
+  /// A IA por voz deste computador (ver `widgets/botao_de_voz.dart`). Nula
+  /// quando o botão não cabe aqui: computador que não é Windows, ou app fora
+  /// do português.
+  VozDoComputador? _voz;
+
+  /// Criada no primeiro toque no microfone, e só então o sistema pede a
+  /// permissão. Uma para a tela toda: o reconhecimento é preparado uma vez.
+  Fala? _fala;
 
   /// Caixa de ditado no lugar do teclado desenhado.
   ///
@@ -304,6 +315,13 @@ class _RemoteScreenState extends State<RemoteScreen>
     _startForegroundPolling();
     _loadIceServers();
     _loadMonitors();
+    if (vozCabe(widget.device, widget.state.t)) {
+      _voz = VozDoComputador(
+        api: widget.state.api,
+        deviceId: widget.device.deviceId,
+        ehPago: () => widget.state.conta?.ehPago ?? false,
+      )..carregar();
+    }
     // Perfis criados pelo usuário, do servidor. Se falhar, a barra fica com os
     // cinco de fábrica — que já é útil.
     widget.state.loadProfiles().then((_) {
@@ -987,6 +1005,7 @@ class _RemoteScreenState extends State<RemoteScreen>
     _channel?.sink.close();
     _video?.removeListener(_onVideoChanged);
     _video?.dispose();
+    _voz?.dispose();
     _transform.dispose();
     _foco.dispose();
     _dockAnim.dispose();
@@ -3732,6 +3751,16 @@ class _RemoteScreenState extends State<RemoteScreen>
                 onPressed: _toggleZoomMode,
               ),
             ] else ...[
+              if (_voz != null)
+                BotaoDeVoz(
+                  voz: _voz!,
+                  t: t,
+                  fala: () => _fala ??= FalaDoSistema(),
+                  contextoDaTela: context,
+                  aoFecharPainel: () {
+                    if (_audioOn) _video?.prepararSaidaDeSom();
+                  },
+                ),
               // A barra de perfis não é uma faixa: ela flutua, como a dock. Por
               // isso este botão só a mostra ou esconde — não empurra a imagem.
               IconButton(

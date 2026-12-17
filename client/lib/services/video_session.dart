@@ -455,13 +455,19 @@ class VideoSession extends ChangeNotifier {
   ///
   /// Sem isto o iPhone fica calado, e o motivo é o padrão do WebRTC: ele
   /// assume ligação telefônica e põe a sessão de áudio em `playAndRecord` com
-  /// modo de voz. Isso liga o microfone (permissão que este app nunca pede),
+  /// modo de voz. Isso liga o microfone (que só a IA por voz usa, e só nela),
   /// joga a saída no alto-falante de encostar no ouvido, usa o volume de
   /// chamada — que o botão lateral controla à parte — e trata música como voz.
   ///
   /// `remoteOnly` diz o que é verdade aqui: o som só chega, nunca sai. A
   /// sessão vira `playback`, que sai pelo alto-falante de música, com o volume
   /// de mídia e sem processamento nenhum.
+  ///
+  /// Pública para a IA por voz: no iPhone, o reconhecimento de fala troca a
+  /// sessão de áudio para gravar e a **desativa** ao terminar, e o som do
+  /// computador pararia junto. Quem fecha o painel de voz chama isto de novo.
+  Future<void> prepararSaidaDeSom() => _prepareAudioOutput();
+
   Future<void> _prepareAudioOutput() async {
     try {
       await Helper.setAppleAudioIOMode(AppleAudioIOMode.remoteOnly);

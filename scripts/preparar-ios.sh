@@ -106,12 +106,18 @@ else
 fi
 
 # --- 2. Permissões ---------------------------------------------------------
-# O binário do WebRTC referencia câmera e microfone. O Deskside só recebe
-# vídeo e não usa nenhum dos dois, mas sem estas chaves o iOS encerra o app
-# caso alguma dessas APIs seja tocada.
-MOTIVO="Nao utilizado: o Deskside apenas recebe a tela e o som do computador."
-definir NSCameraUsageDescription string "$MOTIVO"
-definir NSMicrophoneUsageDescription string "$MOTIVO"
+# O binário do WebRTC referencia a câmera. O Deskside só recebe vídeo e não a
+# usa, mas sem a chave o iOS encerra o app caso essa API seja tocada.
+definir NSCameraUsageDescription string \
+  "Nao utilizado: o Deskside apenas recebe a tela e o som do computador."
+
+# O microfone e o reconhecimento de fala são da IA por voz
+# (docs/ia-por-voz.md): o iOS pede os dois no primeiro toque no microfone.
+# Sem as chaves, o pedido derruba o app em vez de perguntar.
+definir NSMicrophoneUsageDescription string \
+  "Ouvir o que voce pede a IA por voz, so enquanto o microfone estiver ligado."
+definir NSSpeechRecognitionUsageDescription string \
+  "Transformar sua fala em texto para a IA por voz fazer o pedido no computador."
 
 # Rede local: desde o iOS 14 o sistema BLOQUEIA falar com IPs da própria rede
 # sem esta chave e sem o usuário autorizar. É por ela que passa o caminho

@@ -19,8 +19,9 @@ Aplicativo usado no celular/tablet para controlar os computadores.
   o aparelho já tem: correção automática, previsão de palavra, digitação por
   deslize, emoji, o microfone e o **dicionário pessoal** de quem digita. Nada
   disso é alcançável pelo teclado desenhado: o iOS não expõe o QuickType por
-  API. O app não grava áudio nem pede permissão de microfone — quem reconhece é
-  o sistema. O texto passa por uma conferência no celular antes de ir, porque
+  API. A caixa não grava áudio nem pede permissão de microfone — quem reconhece
+  é o teclado do sistema. (O microfone só é pedido pela IA por voz, no botão da
+  barra de cima: ver `widgets/botao_de_voz.dart` e `docs/ia-por-voz.md`.) O texto passa por uma conferência no celular antes de ir, porque
   corrigir aqui custa um toque e do outro lado custa setas e backspaces
   atravessando a rede. O envio **não aperta Enter**.
 
