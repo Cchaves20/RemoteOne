@@ -1,0 +1,55 @@
+# Descobre as versões fixas que o agente baixa para a IA por voz: o
+# llama-server do llama.cpp (Windows, CPU x64) e o modelo Qwen3 4B, com o
+# SHA-256 e o tamanho de cada um. O resultado vai para `agent/src/voz/arquivos.rs`
+# à mão — o agente nunca baixa "a última versão", só o que está escrito lá.
+#
+# Roda quando este arquivo muda (para atualizar, mude a linha `pedido`), nunca
+# na main.
+
+name: Versões da IA por voz
+
+on:
+  push:
+    paths: [".github/workflows/voz-versoes.yml"]
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  versoes:
+    runs-on: ubuntu-latest
+    env:
+      # pedido: 2026-12-17
+      MODELO_REPO: unsloth/Qwen3-4B-Instruct-2507-GGUF
+      MODELO_ARQUIVO: Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+    steps:
+      - name: llama.cpp (última versão publicada)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rel=$(gh api repos/ggml-org/llama.cpp/releases/latest)
+          tag=$(jq -r .tag_name <<<"$rel")
+          asset=$(jq -c --arg n "llama-$tag-bin-win-cpu-x64.zip" '.assets[] | select(.name == $n)' <<<"$rel")
+          url=$(jq -r .browser_download_url <<<"$asset")
+          curl -fsSL -o servidor.zip "$url"
+          echo "LLAMA_TAG=$tag"
+          echo "LLAMA_URL=$url"
+          echo "LLAMA_TAMANHO=$(stat -c %s servidor.zip)"
+          echo "LLAMA_SHA256=$(sha256sum servidor.zip | cut -d' ' -f1)"
+          echo "LLAMA_DIGEST_PUBLICADO=$(jq -r .digest <<<"$asset")"
+          echo "--- conteúdo do zip"
+          unzip -l servidor.zip
+
+      - name: Modelo (Hugging Face)
+        run: |
+          set -euo pipefail
+          info=$(curl -fsSL "https://huggingface.co/api/models/$MODELO_REPO?blobs=true")
+          rev=$(jq -r .sha <<<"$info")
+          echo "MODELO_REVISAO=$rev"
+          echo "MODELO_URL=https://huggingface.co/$MODELO_REPO/resolve/$rev/$MODELO_ARQUIVO"
+          jq -r --arg n "$MODELO_ARQUIVO" '.siblings[] | select(.rfilename == $n) | "MODELO_TAMANHO=\(.lfs.size)\nMODELO_SHA256=\(.lfs.sha256)"' <<<"$info"
+          echo "MODELO_LICENCA=$(jq -r '.cardData.license // "?"' <<<"$info")"
+          # Confere que o endereço fixo responde e para onde redireciona.
+          curl -fsSI "https://huggingface.co/$MODELO_REPO/resolve/$rev/$MODELO_ARQUIVO" | grep -iE '^(HTTP|location|x-linked-size|x-linked-etag)'
