@@ -7,7 +7,7 @@
 //! fica em `<destino>.parcial` até conferir — nunca existe um `<destino>` pela
 //! metade.
 
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// Um endereço já separado em partes.
@@ -238,9 +238,13 @@ pub fn baixar(
             break (cabecalho, inicio, conexao);
         };
 
+        // Escrita comum, e não `append`: no Windows um arquivo aberto só para
+        // acrescentar não pode ser esvaziado (`set_len` dá "acesso negado"),
+        // e o 200 abaixo precisa esvaziar.
         let mut saida = std::fs::OpenOptions::new()
             .create(true)
-            .append(true)
+            .write(true)
+            .truncate(false)
             .open(&parcial)
             .map_err(|e| format!("não abri {}: {e}", parcial.display()))?;
         match cabecalho.status {
@@ -263,6 +267,9 @@ pub fn baixar(
             }
             outro => return Err(format!("o servidor respondeu {outro}")),
         }
+        saida
+            .seek(SeekFrom::Start(ja))
+            .map_err(|e| format!("não posicionei o parcial: {e}"))?;
         if cabecalho
             .campo("transfer-encoding")
             .is_some_and(|v| !v.eq_ignore_ascii_case("identity"))
