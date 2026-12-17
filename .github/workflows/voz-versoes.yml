@@ -20,7 +20,7 @@ jobs:
   versoes:
     runs-on: ubuntu-latest
     env:
-      # pedido: 2026-12-17
+      # pedido: 2026-12-17b
       MODELO_REPO: unsloth/Qwen3-4B-Instruct-2507-GGUF
       MODELO_ARQUIVO: Qwen3-4B-Instruct-2507-Q4_K_M.gguf
     steps:
@@ -31,7 +31,10 @@ jobs:
           set -euo pipefail
           rel=$(gh api repos/ggml-org/llama.cpp/releases/latest)
           tag=$(jq -r .tag_name <<<"$rel")
-          asset=$(jq -c --arg n "llama-$tag-bin-win-cpu-x64.zip" '.assets[] | select(.name == $n)' <<<"$rel")
+          echo "--- arquivos do Windows nesta versão ($tag)"
+          jq -r '.assets[].name | select(test("win"))' <<<"$rel"
+          asset=$(jq -c '[.assets[] | select(.name | test("bin-win-cpu-x64\\.zip$"))][0]' <<<"$rel")
+          [ "$asset" != "null" ] || { echo "sem zip de CPU x64 para Windows"; exit 1; }
           url=$(jq -r .browser_download_url <<<"$asset")
           curl -fsSL -o servidor.zip "$url"
           echo "LLAMA_TAG=$tag"
