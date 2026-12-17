@@ -418,6 +418,79 @@ pub fn atender(
     }
 }
 
+/// `deskside-agent voz ["pedido"]`: testar a IA por voz sem o app.
+///
+/// Sem pedido, mostra o estado e baixa se faltar. Com pedido, baixa se faltar,
+/// interpreta com o modelo de verdade, executa, e pergunta no terminal quando a
+/// ação pede confirmação. Devolve o código de saída.
+pub fn pela_linha_de_comando(texto: Option<&str>) -> i32 {
+    use std::io::Write;
+    println!("Pasta da IA por voz: {}", pasta().display());
+    let mut ultimo = None;
+    loop {
+        let e = ativar();
+        match &e {
+            Estado::Pronta => break,
+            Estado::Baixando { feito, total } => {
+                let pct = if *total == 0 { 0 } else { feito * 100 / total };
+                if ultimo != Some(pct) {
+                    print!(
+                        "\rBaixando: {pct}% ({} de {} MB)   ",
+                        feito / 1_000_000,
+                        total / 1_000_000
+                    );
+                    let _ = std::io::stdout().flush();
+                    ultimo = Some(pct);
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Estado::Falhou { .. } if ultimo.is_some() => {
+                println!();
+                eprintln!("{} (detalhes no diário do agente)", e.mensagem());
+                return 1;
+            }
+            Estado::NaoInstalada | Estado::Falhou { .. } => {
+                std::thread::sleep(Duration::from_millis(200))
+            }
+            Estado::Incompativel { .. } => {
+                eprintln!("{}", e.mensagem());
+                return 1;
+            }
+        }
+    }
+    if ultimo.is_some() {
+        println!();
+    }
+    println!("IA por voz pronta.");
+    let Some(texto) = texto else { return 0 };
+
+    let mut pc = executar::Real::novo();
+    let inicio = Instant::now();
+    let mut r = atender(texto, None, &mut pc);
+    println!(
+        "[{:.1} s] {:?}: {}",
+        inicio.elapsed().as_secs_f32(),
+        r.desfecho,
+        r.mensagem
+    );
+    if let Some(codigo) = r.confirmacao.take() {
+        print!("Confirmar? [s/N] ");
+        let _ = std::io::stdout().flush();
+        let mut linha = String::new();
+        let _ = std::io::stdin().read_line(&mut linha);
+        if linha.trim().eq_ignore_ascii_case("s") {
+            r = atender("", Some(&codigo), &mut pc);
+            println!("{:?}: {}", r.desfecho, r.mensagem);
+        } else {
+            println!("Cancelado.");
+        }
+    }
+    match r.desfecho {
+        executar::Desfecho::Erro | executar::Desfecho::NaoPronta => 1,
+        _ => 0,
+    }
+}
+
 /// Derruba o servidor depois de [`OCIOSO`] sem pedidos.
 fn vigiar() {
     loop {

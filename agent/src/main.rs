@@ -88,6 +88,10 @@ enum Cmd {
     Status,
     /// Mostra as licenças das bibliotecas de terceiros embutidas no agente.
     Licencas,
+    /// Testa a IA por voz pelo terminal (baixa se faltar; com pedido, executa).
+    Voz {
+        texto: Option<String>,
+    },
     Help,
 }
 
@@ -115,6 +119,9 @@ fn parse_args(args: &[String]) -> Cmd {
         Some("uninstall") | Some("remove") => Cmd::Uninstall,
         Some("status") => Cmd::Status,
         Some("licencas") | Some("licenses") => Cmd::Licencas,
+        Some("voz") => Cmd::Voz {
+            texto: (args.len() > 1).then(|| args[1..].join(" ")),
+        },
         Some("run") => Cmd::Run {
             atualizado: false,
             abrir: false,
@@ -152,6 +159,8 @@ Deskside Agent — controla este computador pelo celular.
   deskside-agent uninstall          desfaz a instalação
   deskside-agent status             onde está instalado e para onde aponta
   deskside-agent licencas           licenças das bibliotecas de terceiros
+  deskside-agent voz [\"pedido\"]     testa a IA por voz (Windows): baixa se
+                                     faltar e, com um pedido, executa
 
 A URL é a do backend (ex.: wss://seu-servidor/ws/agent). Sem ela, vale a que
 já estiver configurada e, na primeira instalação, o servidor do Deskside -
@@ -363,6 +372,9 @@ fn main() {
             let _ = saida.write_all(CABECALHO_CISCO.as_bytes());
             let _ = saida.write_all(include_bytes!("../LICENCA-OPENH264-CISCO.txt"));
             return;
+        }
+        Cmd::Voz { texto } => {
+            std::process::exit(deskside_agent::voz::pela_linha_de_comando(texto.as_deref()));
         }
         Cmd::AplicarAtualizacao { pid } => {
             // Antes da guarda de instância e de tudo o mais: o ajudante não é
