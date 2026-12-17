@@ -188,9 +188,13 @@ modelo, ao preparar.
 Notebooks com Snapdragon (como o MateBook de teste) rodam a IA só no
 processador, com o llama.cpp b13418 para ARM64 (`bin-win-cpu-arm64`, mesma
 compilação do x64). A conferência pede o produto escalar do ARMv8.2
-(dotprod), o equivalente do AVX2 no x64. Velocidade ainda não medida: medir
-no MateBook com `deskside-agent voz "pedido"` antes de liberar. O llama.cpp
-também publica Vulkan e OpenCL (Adreno) para ARM64, a medir depois.
+(dotprod), o equivalente do AVX2 no x64. O llama.cpp também publica Vulkan
+e OpenCL (Adreno) para ARM64, a medir depois.
+
+Medido no MateBook (17/12): 2,1–3,0 s por pedido, ~9 tokens/s gerando — mais
+rápido que o i7 do Dell só no processador (2,0–4,6 s, ~6 tokens/s). Primeira
+carga de todas: 36,8 s (o começo fixo do pedido, 1.466 tokens, leva 30,6 s e
+fica salvo); o modelo em si carrega em 4,9 s.
 
 ## Situação (17/12)
 
