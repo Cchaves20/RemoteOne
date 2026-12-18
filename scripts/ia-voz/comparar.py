@@ -68,6 +68,16 @@ def _tem(lista: dict, texto: str) -> bool:
     return bool(palavras & set(lista["palavras"])) or any(f" {e} " in cercado for e in lista["expressoes"])
 
 
+def _so_aponta(texto: str) -> bool:
+    """Palavras que apontam ("ali", "isso") só valem quando o alvo é feito só
+    delas e das que as acompanham: "Ali Express" é um nome."""
+    palavras = normalizar(texto).split()
+    ap = REGRAS["apontar"]
+    return any(p in ap["palavras"] for p in palavras) and all(
+        p in ap["palavras"] or p in ap["acompanham"] for p in palavras
+    )
+
+
 # ---------------------------------------------------------------- sites
 
 _SITES_JUNTOS = {k.replace(" ", ""): v for k, v in SITES.items()}
@@ -161,7 +171,9 @@ def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
             a = {"acao": "abrir_programa", "nome": programa_instalado(a["site"])}
         # Alvo que só se acha olhando a tela (cor, posição) vira aviso.
         if a.get("acao") == "ler_e_clicar" and (
-            _tem(REGRAS["visual"], a.get("alvo", "")) or filtro_financeiro(a.get("alvo", ""))
+            _tem(REGRAS["visual"], a.get("alvo", ""))
+            or _so_aponta(a.get("alvo", ""))
+            or filtro_financeiro(a.get("alvo", ""))
         ):
             a = {"acao": "nao_consigo", "motivo": "alvo visual"}
         if a.get("acao") == "digitar" and _parece_cartao(a.get("texto", "")):

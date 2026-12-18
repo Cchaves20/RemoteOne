@@ -31,10 +31,31 @@ impl Lista {
     }
 }
 
+/// Palavras que apontam ("ali", "isso"): só contam quando o alvo é feito só
+/// delas e das que as acompanham ("clica ali", "esse aqui"). "Ali Express",
+/// como o celular escreve "AliExpress", é um nome.
+#[derive(Deserialize)]
+struct Apontar {
+    palavras: HashSet<String>,
+    acompanham: HashSet<String>,
+}
+
+impl Apontar {
+    fn so_aponta(&self, texto: &str) -> bool {
+        let n = normalizar(texto);
+        let palavras: Vec<&str> = n.split(' ').filter(|p| !p.is_empty()).collect();
+        palavras.iter().any(|p| self.palavras.contains(*p))
+            && palavras
+                .iter()
+                .all(|p| self.palavras.contains(*p) || self.acompanham.contains(*p))
+    }
+}
+
 #[derive(Deserialize)]
 struct Regras {
     financeiro: Lista,
     visual: Lista,
+    apontar: Apontar,
     pede_site: HashSet<String>,
 }
 
@@ -128,7 +149,7 @@ pub fn financeiro(frase: &str) -> bool {
 
 /// O alvo de um clique só se acha olhando a tela (cor, posição, "aqui")?
 pub fn alvo_visual(alvo: &str) -> bool {
-    regras().visual.tem(alvo)
+    regras().visual.tem(alvo) || regras().apontar.so_aponta(alvo)
 }
 
 fn dominio(endereco: &str) -> String {
@@ -282,6 +303,11 @@ mod tests {
         assert!(alvo_visual("botão em cima"));
         assert!(!alvo_visual("pular anúncio"));
         assert!(!alvo_visual("segundo resultado"));
+        assert!(alvo_visual("ali"));
+        assert!(alvo_visual("clica nesse botão aqui"));
+        // Teste no MateBook: o celular escreve "AliExpress" assim.
+        assert!(!alvo_visual("email do Ali Express"));
+        assert!(!alvo_visual("isso é tudo, pessoal"));
     }
 
     #[test]

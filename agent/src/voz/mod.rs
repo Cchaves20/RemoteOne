@@ -774,6 +774,22 @@ pub fn atender(
         }
         Ok(acoes) => {
             let r = executar::executar(&acoes, false, pc);
+            // Só os nomes das ações e como terminou: o que a pessoa falou e
+            // o que estava na tela não vão para o diário.
+            let nomes: Vec<String> = acoes
+                .iter()
+                .map(|a| {
+                    serde_json::to_value(a)
+                        .ok()
+                        .and_then(|v| v["acao"].as_str().map(str::to_string))
+                        .unwrap_or_default()
+                })
+                .collect();
+            crate::diario(&format!(
+                "IA por voz: ações [{}] → {:?}",
+                nomes.join(", "),
+                r.desfecho
+            ));
             let confirmacao = (r.desfecho == executar::Desfecho::Confirmar)
                 .then(|| guardar_para_confirmar(acoes));
             Resultado {
