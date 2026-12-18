@@ -199,22 +199,23 @@ mod sistema {
         // SAFETY: chamadas ao UI Automation sobre um elemento lido agora há
         // pouco; se ele sumiu, as chamadas devolvem erro.
         unsafe {
-            // O jeito de um leitor de tela: aciona sem mexer no mouse.
-            if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
-            {
-                if p.Invoke().is_ok() {
-                    return Ok(());
+            let tipo = janela.leitura.itens.get(i).map(|it| it.tipo);
+            // O jeito de um leitor de tela: aciona sem mexer no mouse. Menos
+            // em linha de lista: no Gmail, o "acionar" da linha só a
+            // seleciona (testado no MateBook); o clique é o que abre o e-mail.
+            if tipo != Some(Tipo::ItemDeLista) {
+                if let Ok(p) =
+                    e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                {
+                    if p.Invoke().is_ok() {
+                        return Ok(());
+                    }
                 }
             }
             // Selecionar só abre o que é aba. Numa linha de lista da web (um
             // e-mail no Gmail), selecionar marca a linha e não a abre: ali,
             // vale o clique.
-            let aba = janela
-                .leitura
-                .itens
-                .get(i)
-                .is_some_and(|it| it.tipo == Tipo::Aba);
-            if aba {
+            if tipo == Some(Tipo::Aba) {
                 if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
                     UIA_SelectionItemPatternId,
                 ) {
