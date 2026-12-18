@@ -109,6 +109,18 @@ const VAZIAS: &[&str] = &[
     "menu",
 ];
 
+/// A mesma palavra, ou outra forma dela: o nome do botão é "Inscreva-se" e a
+/// pessoa diz "inscrever-se"; a aba é "Inscrições" e ela diz "inscrição".
+/// Vale quando as duas têm 5 letras ou mais e diferem só nas últimas três.
+fn mesma_palavra(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let comum = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let menor = a.chars().count().min(b.chars().count());
+    menor >= 5 && comum >= (menor - 3).max(5)
+}
+
 /// Palavras que dizem **o tipo** do item, e não o nome: "o email do João" é
 /// a linha do João, que não tem a palavra "email" no nome. Não são exigidas
 /// no nome (mas contam se estiverem nele).
@@ -308,13 +320,14 @@ pub fn escolher(alvo: &str, leitura: &Leitura) -> Escolha {
     if conteudo.is_empty() {
         return Escolha::Nenhum;
     }
-    let procurado = conteudo.join(" ");
-    let cercado = |s: &str| format!(" {s} ");
     let tipo = tipo_mencionado(&palavras);
+    let tem = |suas: &[&str], p: &str| suas.iter().any(|s| mesma_palavra(s, p));
 
     // Nota de cada item: 3 = o nome é exatamente o procurado; 2 = o nome
-    // contém o procurado inteiro; 1 = contém todas as palavras, em qualquer
-    // ordem. As palavras em comum servem para escolher candidatos ao modelo.
+    // contém o procurado inteiro, em sequência; 1 = contém todas as
+    // palavras, em qualquer ordem. "Palavra igual" aceita outra forma do
+    // mesmo verbo (ver [`mesma_palavra`]). As palavras em comum servem para
+    // escolher candidatos ao modelo.
     let notas: Vec<(usize, u8, usize, String)> = leitura
         .itens
         .iter()
@@ -325,13 +338,22 @@ pub fn escolher(alvo: &str, leitura: &Leitura) -> Escolha {
             let suas: Vec<&str> = nome.split(' ').collect();
             let comuns = conteudo
                 .iter()
-                .filter(|p| p.len() >= 3 && suas.contains(p))
+                .filter(|p| p.len() >= 3 && tem(&suas, p))
                 .count();
-            let nota = if nome == procurado {
+            let em_sequencia = |s: &[&str]| {
+                s.len() >= conteudo.len()
+                    && s.windows(conteudo.len()).any(|janela| {
+                        janela
+                            .iter()
+                            .zip(&conteudo)
+                            .all(|(a, b)| mesma_palavra(a, b))
+                    })
+            };
+            let nota = if suas.len() == conteudo.len() && em_sequencia(&suas) {
                 3
-            } else if cercado(&nome).contains(&cercado(&procurado)) {
+            } else if em_sequencia(&suas) {
                 2
-            } else if conteudo.iter().all(|p| suas.contains(p)) {
+            } else if conteudo.iter().all(|p| tem(&suas, p)) {
                 1
             } else {
                 0
@@ -373,7 +395,18 @@ pub fn escolher(alvo: &str, leitura: &Leitura) -> Escolha {
         }
         return match unicos.as_slice() {
             [um] => Escolha::Item(um.0),
-            // Vários com o **mesmo** nome ("Responder" em cada e-mail): nem o
+            // Linhas de lista com o mesmo nome ("AliExpress" em dois e-mails):
+            // a de cima, que é a mais recente — é o que "o email do
+            // AliExpress" quer dizer.
+            [primeiro, resto @ ..]
+                if resto.iter().all(|n| n.3 == primeiro.3)
+                    && unicos
+                        .iter()
+                        .all(|n| leitura.itens[n.0].tipo == Tipo::ItemDeLista) =>
+            {
+                Escolha::Item(primeiro.0)
+            }
+            // Botões com o mesmo nome ("Responder" em cada e-mail): nem o
             // modelo sabe qual é. Aviso.
             [primeiro, resto @ ..] if resto.iter().all(|n| n.3 == primeiro.3) => Escolha::Nenhum,
             varios => {
@@ -641,6 +674,51 @@ mod tests {
         };
         // Dois com o nome exato (aba e link): "aba de" escolhe a aba.
         assert_eq!(escolher("aba de inscrições", &l), Escolha::Item(1));
+    }
+
+    #[test]
+    fn outra_forma_do_verbo() {
+        let l = Leitura {
+            itens: vec![
+                link("Marshmello", "https://www.youtube.com/@marshmello"),
+                de(Tipo::Botao, "Inscreva-se em Marshmello."),
+                de(Tipo::Botao, "Compartilhar"),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(escolher("inscrever-se", &l), Escolha::Item(1));
+        assert!(mesma_palavra("inscricoes", "inscricao"));
+        assert!(!mesma_palavra("pular", "pagar"));
+        // Palavras curtas só valem iguais.
+        assert!(!mesma_palavra("se", "sem"));
+    }
+
+    #[test]
+    fn email_do_remetente_abre_o_mais_recente() {
+        // Como o Gmail aparece na leitura: a linha inteira (duas vezes) e o
+        // remetente numa célula, para cada e-mail.
+        let l = Leitura {
+            itens: vec![
+                de(
+                    Tipo::ItemDeLista,
+                    "Quincy Larson , Learn how to build , 23:19",
+                ),
+                de(
+                    Tipo::ItemDeLista,
+                    "AliExpress , Economize a cada item , 23:06",
+                ),
+                de(
+                    Tipo::ItemDeLista,
+                    "AliExpress , Economize a cada item , 23:06",
+                ),
+                de(Tipo::ItemDeLista, "AliExpress"),
+                de(Tipo::ItemDeLista, "HBO Max , Sua assinatura , 20:05"),
+                de(Tipo::ItemDeLista, "AliExpress , Escolhas especiais , 14:09"),
+                de(Tipo::ItemDeLista, "AliExpress"),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(escolher("email do AliExpress", &l), Escolha::Item(3));
     }
 
     #[test]

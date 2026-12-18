@@ -206,11 +206,21 @@ mod sistema {
                     return Ok(());
                 }
             }
-            if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
-                UIA_SelectionItemPatternId,
-            ) {
-                if p.Select().is_ok() {
-                    return Ok(());
+            // Selecionar só abre o que é aba. Numa linha de lista da web (um
+            // e-mail no Gmail), selecionar marca a linha e não a abre: ali,
+            // vale o clique.
+            let aba = janela
+                .leitura
+                .itens
+                .get(i)
+                .is_some_and(|it| it.tipo == Tipo::Aba);
+            if aba {
+                if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                    UIA_SelectionItemPatternId,
+                ) {
+                    if p.Select().is_ok() {
+                        return Ok(());
+                    }
                 }
             }
             // O item não se deixa acionar assim (linhas do Gmail, por
