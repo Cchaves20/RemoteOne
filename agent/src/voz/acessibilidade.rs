@@ -273,6 +273,12 @@ mod sistema {
         }
     }
 
+    pub fn janela_da_frente() -> Option<(isize, String)> {
+        // SAFETY: só pergunta qual é a janela da frente e lê o título dela.
+        let hwnd = unsafe { GetForegroundWindow() };
+        (!hwnd.is_invalid()).then(|| (hwnd.0 as isize, titulo(hwnd)))
+    }
+
     pub fn campo_de_senha() -> bool {
         let Ok(uia) = automacao() else { return false };
         // SAFETY: lê o elemento com o foco e uma propriedade dele.
@@ -306,6 +312,18 @@ pub fn acionar(janela: &Janela, i: usize) -> Result<(), String> {
     {
         let _ = (janela, i);
         Err("acionar itens só existe no Windows".into())
+    }
+}
+
+/// A janela da frente: o identificador e o título.
+pub fn janela_da_frente() -> Option<(isize, String)> {
+    #[cfg(windows)]
+    {
+        sistema::janela_da_frente()
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }
 

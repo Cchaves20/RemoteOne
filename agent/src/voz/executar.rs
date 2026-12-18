@@ -75,6 +75,33 @@ pub trait Computador {
     /// O modelo escolhe entre candidatos parecidos; `None` = nenhum serve.
     fn desempatar(&mut self, alvo: &str, nomes: &[String]) -> Option<usize>;
     fn esperar(&mut self, tempo: std::time::Duration);
+    /// A janela da frente: um identificador e o título.
+    fn janela_da_frente(&mut self) -> Option<(isize, String)>;
+}
+
+/// Quanto esperar o programa recém-aberto aparecer na frente antes de digitar.
+const ESPERA_DO_PROGRAMA: std::time::Duration = std::time::Duration::from_secs(5);
+const ENTRE_OLHADAS: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Depois de abrir um programa, espera ele vir para a frente: a janela da
+/// frente mudou, ou o título dela tem o nome do programa (que já podia estar
+/// aberto e na frente). No MateBook, "abre o bloco de notas e escreve..."
+/// digitou no terminal: o Bloco de Notas ainda não tinha aparecido.
+fn esperar_o_programa(pc: &mut dyn Computador, antes: Option<isize>, nome: &str) -> bool {
+    let nome = normalizar(nome);
+    let tentativas = ESPERA_DO_PROGRAMA.as_millis() / ENTRE_OLHADAS.as_millis();
+    for _ in 0..tentativas {
+        if let Some((janela, titulo)) = pc.janela_da_frente() {
+            if Some(janela) != antes || (!nome.is_empty() && normalizar(&titulo).contains(&nome)) {
+                // Na frente não quer dizer pronto para receber teclas: a
+                // janela acabou de nascer.
+                pc.esperar(ENTRE_OLHADAS);
+                return true;
+            }
+        }
+        pc.esperar(ENTRE_OLHADAS);
+    }
+    false
 }
 
 /// O programa da lista que a pessoa quis dizer com `nome`.
@@ -373,8 +400,44 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
     }
     let mut feitas = Vec::new();
     let mut abriu = false;
-    for acao in acoes {
-        match uma(acao, abriu, pc) {
+    for (k, acao) in acoes.iter().enumerate() {
+        // Abrir um programa e depois digitar (ou um atalho): as teclas vão
+        // para a janela da frente, que precisa ser a do programa.
+        let antes = match acao {
+            Acao::AbrirPrograma { .. }
+                if acoes[k + 1..]
+                    .iter()
+                    .any(|a| matches!(a, Acao::Digitar { .. } | Acao::Atalho { .. })) =>
+            {
+                Some(pc.janela_da_frente().map(|(j, _)| j))
+            }
+            _ => None,
+        };
+        let passo = match uma(acao, abriu, pc) {
+            Ok(Passo::Feito) => match (antes, acao) {
+                (Some(antes), Acao::AbrirPrograma { nome })
+                    if !esperar_o_programa(pc, antes, nome) =>
+                {
+                    // Digitar na janela errada é pior que não digitar.
+                    feitas.push(descrever(acao));
+                    Ok(Passo::Aviso)
+                }
+                _ => Ok(Passo::Feito),
+            },
+            outro => outro,
+        };
+        if passo == Ok(Passo::Aviso) && matches!(acao, Acao::AbrirPrograma { .. }) {
+            let mensagem = format!(
+                "{}, mas não consigo fazer o resto com precisão. \
+                 Faça esse passo pelo controle remoto.",
+                juntar(&feitas)
+            );
+            return Relato {
+                desfecho: Desfecho::Aviso,
+                mensagem,
+            };
+        }
+        match passo {
             Ok(Passo::Feito) => {
                 feitas.push(descrever(acao));
                 abriu |= matches!(
@@ -601,6 +664,9 @@ impl Computador for Real {
     fn esperar(&mut self, tempo: std::time::Duration) {
         std::thread::sleep(tempo);
     }
+    fn janela_da_frente(&mut self) -> Option<(isize, String)> {
+        super::acessibilidade::janela_da_frente()
+    }
 }
 
 #[cfg(test)]
@@ -620,6 +686,8 @@ mod tests {
         desempate: Option<usize>,
         desempates: usize,
         esperas: usize,
+        /// A janela da frente a cada olhada.
+        frentes: Vec<(isize, String)>,
     }
 
     fn app(id: &str, nome: &str) -> AppInfo {
@@ -696,6 +764,14 @@ mod tests {
         }
         fn esperar(&mut self, _tempo: std::time::Duration) {
             self.esperas += 1;
+        }
+        fn janela_da_frente(&mut self) -> Option<(isize, String)> {
+            // Cada olhada tira uma da fila; vazia, fica a última.
+            if self.frentes.len() > 1 {
+                Some(self.frentes.remove(0))
+            } else {
+                self.frentes.first().cloned()
+            }
         }
     }
 
@@ -1029,6 +1105,46 @@ mod tests {
         );
         assert_eq!(r.desfecho, Desfecho::Recusado);
         assert!(pc.feito.is_empty());
+    }
+
+    #[test]
+    fn abre_o_programa_e_espera_ele_aparecer_para_digitar() {
+        let pedido = [
+            Acao::AbrirPrograma {
+                nome: "word".into(),
+            },
+            Acao::Digitar { texto: "oi".into() },
+        ];
+        // O terminal na frente; na terceira olhada, o Word.
+        let mut pc = Falso {
+            frentes: vec![
+                (1, "Windows PowerShell".into()),
+                (1, "Windows PowerShell".into()),
+                (1, "Windows PowerShell".into()),
+                (2, "Documento1 - Word".into()),
+            ],
+            ..Default::default()
+        };
+        let r = executar(&pedido, false, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Feito, "{}", r.mensagem);
+        assert!(pc.feito.last().unwrap().starts_with("teclas"));
+
+        // O programa nunca aparece: não digita no terminal.
+        let mut pc = Falso {
+            frentes: vec![(1, "Windows PowerShell".into())],
+            ..Default::default()
+        };
+        let r = executar(&pedido, false, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Aviso);
+        assert!(r.mensagem.starts_with("Abrindo"), "{}", r.mensagem);
+        assert!(!pc.feito.iter().any(|f| f.starts_with("teclas")));
+
+        // Já estava aberto e na frente: o título basta.
+        let mut pc = Falso {
+            frentes: vec![(3, "Sem título - Word".into())],
+            ..Default::default()
+        };
+        assert_eq!(executar(&pedido, false, &mut pc).desfecho, Desfecho::Feito);
     }
 
     #[test]
