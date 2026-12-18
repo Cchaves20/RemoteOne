@@ -42,6 +42,11 @@ pub const AVISO_SENHA: &str = "Por segurança, a IA do Deskside não digita senh
 /// um site ("pesquisa X no YouTube e abre o primeiro vídeo").
 pub const ESPERA_DA_PAGINA: std::time::Duration = std::time::Duration::from_secs(8);
 const ENTRE_LEITURAS: std::time::Duration = std::time::Duration::from_millis(500);
+/// Mesmo sem abrir site nenhum, quanto ler de novo antes do aviso: o Chrome
+/// só monta a lista da página quando percebe que alguém a lê, e a primeira
+/// leitura pode trazer só a barra e as abas (28 itens contra 193, no Gmail
+/// do MateBook).
+pub const ESPERA_DA_LISTA: std::time::Duration = std::time::Duration::from_secs(3);
 /// Antes da primeira leitura depois de abrir um site: sem ela, a leitura pega
 /// a página **anterior**, ainda na frente, e clica no "primeiro vídeo" da
 /// busca velha.
@@ -242,7 +247,12 @@ fn ler_e_clicar(
     // Pelo relógio e pela contagem: cada leitura de uma página pesada leva
     // quase um segundo, e a espera não pode virar o dobro.
     let mut leituras = 0u32;
-    let maximo = (ESPERA_DA_PAGINA.as_millis() / ENTRE_LEITURAS.as_millis()) as u32;
+    let espera = if esperar_pagina {
+        ESPERA_DA_PAGINA
+    } else {
+        ESPERA_DA_LISTA
+    };
+    let maximo = (espera.as_millis() / ENTRE_LEITURAS.as_millis()) as u32;
     loop {
         leituras += 1;
         let leitura = pc.ler_janela()?;
@@ -264,9 +274,7 @@ fn ler_e_clicar(
                     None => return Ok(Passo::Aviso),
                 }
             }
-            Escolha::Nenhum
-                if esperar_pagina && leituras < maximo && inicio.elapsed() < ESPERA_DA_PAGINA =>
-            {
+            Escolha::Nenhum if leituras < maximo && inicio.elapsed() < espera => {
                 pc.esperar(ENTRE_LEITURAS);
                 continue;
             }
@@ -868,17 +876,49 @@ mod tests {
     }
 
     #[test]
-    fn clique_sozinho_nao_espera() {
+    fn clique_sozinho_espera_pouco() {
         let mut pc = Falso {
             leituras: vec![pagina("youtube.com/watch?v=a", vec![botao("Inscrever-se")])],
             ..Default::default()
         };
         let clicar = |alvo: &str| Acao::LerEClicar { alvo: alvo.into() };
         let r = executar(&[clicar("pular anúncio")], false, &mut pc);
-        assert_eq!((r.desfecho, pc.lidas, pc.esperas), (Desfecho::Aviso, 1, 0));
+        // Sem abrir site: lê de novo por até 3 s (6 leituras) e avisa.
+        assert_eq!((r.desfecho, pc.lidas, pc.esperas), (Desfecho::Aviso, 6, 5));
         let r = executar(&[clicar("inscrever-se")], false, &mut pc);
         assert_eq!(r.desfecho, Desfecho::Feito);
         assert_eq!(r.mensagem, "Clicando em \"inscrever-se\"");
+    }
+
+    #[test]
+    fn primeira_leitura_sem_a_pagina() {
+        // Como no Gmail do MateBook: a primeira leitura só tem a barra do
+        // navegador; a segunda, a lista de e-mails.
+        let barra = pagina("mail.google.com/mail/u/0/#inbox", vec![botao("Recarregar")]);
+        let lista = pagina(
+            "mail.google.com/mail/u/0/#inbox",
+            vec![
+                botao("Recarregar"),
+                Item {
+                    nome: "AliExpress".into(),
+                    tipo: Tipo::ItemDeLista,
+                    endereco: None,
+                },
+            ],
+        );
+        let mut pc = Falso {
+            leituras: vec![barra, lista],
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::LerEClicar {
+                alvo: "email do Ali Express".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Feito, "{}", r.mensagem);
+        assert_eq!(pc.feito.last().unwrap(), "acionar AliExpress");
     }
 
     #[test]

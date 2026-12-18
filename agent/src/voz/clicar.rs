@@ -349,9 +349,17 @@ pub fn escolher(alvo: &str, leitura: &Leitura) -> Escolha {
                             .all(|(a, b)| mesma_palavra(a, b))
                     })
             };
-            let nota = if suas.len() == conteudo.len() && em_sequencia(&suas) {
+            // "Ali Express" (como o celular escreve) e "AliExpress" (como a
+            // página escreve): juntas, as palavras são a mesma.
+            let junto = conteudo.concat();
+            let separado = conteudo.len() > 1 && junto.len() >= 4;
+            let nota = if (suas.len() == conteudo.len() && em_sequencia(&suas))
+                || (separado && suas.concat() == junto)
+            {
                 3
-            } else if em_sequencia(&suas) {
+            } else if em_sequencia(&suas)
+                || (separado && suas.iter().any(|s| mesma_palavra(s, &junto)))
+            {
                 2
             } else if conteudo.iter().all(|p| tem(&suas, p)) {
                 1
@@ -691,6 +699,25 @@ mod tests {
         assert!(!mesma_palavra("pular", "pagar"));
         // Palavras curtas só valem iguais.
         assert!(!mesma_palavra("se", "sem"));
+    }
+
+    #[test]
+    fn nome_falado_separado() {
+        let l = Leitura {
+            itens: vec![
+                de(Tipo::ItemDeLista, "Google"),
+                de(Tipo::ItemDeLista, "AliExpress , Economize a cada item"),
+                de(Tipo::ItemDeLista, "AliExpress"),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(escolher("email do Ali Express", &l), Escolha::Item(2));
+        // E com o nome inteiro em outra divisão: "you tube music".
+        let y = Leitura {
+            itens: vec![link("YouTube Music", "https://music.youtube.com")],
+            ..Default::default()
+        };
+        assert_eq!(escolher("you tube music", &y), Escolha::Item(0));
     }
 
     #[test]
