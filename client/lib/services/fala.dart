@@ -106,6 +106,12 @@ class FalaDoSistema implements Fala {
         localeId: 'pt_BR',
         listenMode: ListenMode.dictation,
         partialResults: true,
+        // Vírgula, ponto, interrogação e exclamação pela pausa e pela
+        // entonação, no que a pessoa dita para a IA digitar. Só existe no
+        // iPhone (iOS 16+); no Android, o reconhecimento do Google costuma
+        // pontuar sozinho. Os pedidos de comando não sofrem com isso: as
+        // regras do computador ignoram a pontuação.
+        autoPunctuation: true,
         cancelOnError: true,
         pauseFor: _pausa,
         listenFor: _maximo,

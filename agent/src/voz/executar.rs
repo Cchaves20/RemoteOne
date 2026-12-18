@@ -42,6 +42,8 @@ pub const AVISO_SENHA: &str = "Por segurança, a IA do Deskside não digita senh
 /// um site ("pesquisa X no YouTube e abre o primeiro vídeo").
 pub const ESPERA_DA_PAGINA: std::time::Duration = std::time::Duration::from_secs(8);
 const ENTRE_LEITURAS: std::time::Duration = std::time::Duration::from_millis(500);
+/// Entre uma letra e outra quando a IA digita (ver `Real::teclas`).
+const ENTRE_LETRAS: std::time::Duration = std::time::Duration::from_millis(8);
 /// Mesmo sem abrir site nenhum, quanto ler de novo antes do aviso: o Chrome
 /// só monta a lista da página quando percebe que alguém a lê, e a primeira
 /// leitura pode trazer só a barra e as abas (28 itens contra 193, no Gmail
@@ -544,6 +546,21 @@ impl Computador for Real {
         crate::janelas::focar(pid)
     }
     fn teclas(&mut self, acao: &crate::input::InputAction) -> Result<(), String> {
+        // Um texto vai letra por letra, com uma pausa curta. De uma vez só,
+        // como a biblioteca faz, o Bloco de Notas do Windows 11 (no MateBook)
+        // escreveu "oi " e depois um "o" no lugar de cada letra do resto da
+        // frase. Uma frase falada tem poucas dezenas de letras: < 0,5 s.
+        if let crate::input::InputAction::KeyText { text } = acao {
+            for (i, c) in text.chars().enumerate() {
+                if i > 0 {
+                    std::thread::sleep(ENTRE_LETRAS);
+                }
+                self.injetor.apply(&crate::input::InputAction::KeyText {
+                    text: c.to_string(),
+                })?;
+            }
+            return Ok(());
+        }
         self.injetor.apply(acao)
     }
     fn midia(&mut self, acao: crate::input::MediaAction) -> Result<(), String> {
