@@ -40,7 +40,22 @@ mod sistema {
         GetForegroundWindow, GetWindowTextW, SetCursorPos,
     };
 
+    /// Coordenadas em pixels de verdade nesta thread. Sem isso, numa tela com
+    /// escala (150%, 200%: notebooks como o MateBook), o retângulo que a
+    /// acessibilidade devolve e a posição que o mouse entende podem estar em
+    /// escalas diferentes, e o clique cai longe do item.
+    fn pixels_de_verdade() {
+        use windows::Win32::UI::HiDpi::{
+            SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        };
+        // SAFETY: só muda o modo de coordenadas desta thread.
+        unsafe {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+    }
+
     fn automacao() -> Result<IUIAutomation, String> {
+        pixels_de_verdade();
         // SAFETY: inicia o COM nesta thread (repetir é inofensivo) e cria o
         // objeto do UI Automation, sem argumentos além do identificador.
         unsafe {
@@ -232,8 +247,15 @@ mod sistema {
             if r.right <= r.left || r.bottom <= r.top {
                 return Err("o item não está visível".into());
             }
-            SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2)
-                .map_err(|e| format!("não movi o mouse: {e}"))?;
+            pixels_de_verdade();
+            let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            // Só a posição no diário, nunca o nome do item.
+            crate::diario(&format!(
+                "IA por voz: clique do mouse em ({x}, {y}), item de {}x{}",
+                r.right - r.left,
+                r.bottom - r.top
+            ));
+            SetCursorPos(x, y).map_err(|e| format!("não movi o mouse: {e}"))?;
             let botao = |flags| INPUT {
                 r#type: INPUT_MOUSE,
                 Anonymous: INPUT_0 {
