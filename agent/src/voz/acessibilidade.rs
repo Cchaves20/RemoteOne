@@ -273,6 +273,39 @@ mod sistema {
         }
     }
 
+    /// Ctrl+V com as teclas virtuais direto, sem converter "v" pelo layout
+    /// da janela da frente (que, com um método de entrada como o chinês do
+    /// MateBook, pode não dar a tecla V).
+    pub fn colar() -> Result<(), String> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
+        };
+        let tecla = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        let v = VIRTUAL_KEY(0x56);
+        let teclas = [
+            tecla(VK_CONTROL, KEYBD_EVENT_FLAGS(0)),
+            tecla(v, KEYBD_EVENT_FLAGS(0)),
+            tecla(v, KEYEVENTF_KEYUP),
+            tecla(VK_CONTROL, KEYEVENTF_KEYUP),
+        ];
+        // SAFETY: entradas montadas aqui, com o tamanho certo.
+        let enviadas = unsafe { SendInput(&teclas, std::mem::size_of::<INPUT>() as i32) };
+        if enviadas as usize == teclas.len() {
+            Ok(())
+        } else {
+            Err("o Ctrl+V não foi aceito".into())
+        }
+    }
+
     pub fn janela_da_frente() -> Option<(isize, String)> {
         // SAFETY: só pergunta qual é a janela da frente e lê o título dela.
         let hwnd = unsafe { GetForegroundWindow() };
@@ -312,6 +345,18 @@ pub fn acionar(janela: &Janela, i: usize) -> Result<(), String> {
     {
         let _ = (janela, i);
         Err("acionar itens só existe no Windows".into())
+    }
+}
+
+/// Aperta Ctrl+V na janela da frente.
+pub fn colar() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        sistema::colar()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("colar só existe no Windows".into())
     }
 }
 

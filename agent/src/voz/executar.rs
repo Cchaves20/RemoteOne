@@ -99,11 +99,13 @@ fn esperar_o_programa(pc: &mut dyn Computador, antes: Option<isize>, nome: &str)
                 // Na frente não quer dizer pronto para receber teclas: a
                 // janela acabou de nascer.
                 pc.esperar(ENTRE_OLHADAS);
+                crate::diario("IA por voz: o programa aberto veio para a frente");
                 return true;
             }
         }
         pc.esperar(ENTRE_OLHADAS);
     }
+    crate::diario("IA por voz: o programa aberto não veio para a frente em 5 s");
     false
 }
 
@@ -623,10 +625,16 @@ impl Computador for Real {
             let mut area = crate::clipboard::Clipboard::new();
             let antes = area.read();
             if area.write(text).is_ok() {
-                self.injetor.apply(&InputAction::KeyCombo {
-                    modifiers: vec![Modifier::Ctrl],
-                    key: "v".into(),
-                })?;
+                if super::acessibilidade::colar().is_err() {
+                    self.injetor.apply(&InputAction::KeyCombo {
+                        modifiers: vec![Modifier::Ctrl],
+                        key: "v".into(),
+                    })?;
+                }
+                crate::diario(&format!(
+                    "IA por voz: texto colado ({} letras)",
+                    text.chars().count()
+                ));
                 // O programa lê a área de transferência quando recebe o
                 // Ctrl+V; trocar antes disso colaria o texto antigo.
                 std::thread::sleep(ANTES_DE_DEVOLVER);
@@ -637,6 +645,7 @@ impl Computador for Real {
             }
             // Sem a área de transferência (outro programa a segurando):
             // letra por letra, como antes.
+            crate::diario("IA por voz: área de transferência ocupada; digitando letra por letra");
             for (i, c) in text.chars().enumerate() {
                 if i > 0 {
                     std::thread::sleep(ENTRE_LETRAS);
