@@ -1237,6 +1237,8 @@ pub async fn run(
                                 request_id,
                                 texto,
                                 confirmar,
+                                automacoes,
+                                ditado,
                             }) => {
                                 // O modelo leva de 1 s a uns 20 s (na primeira
                                 // vez ele carrega): longe do laço, como a
@@ -1244,8 +1246,14 @@ pub async fn run(
                                 let resposta = resposta_tx.clone();
                                 tokio::spawn(async move {
                                     let r = tokio::task::spawn_blocking(move || {
-                                        let mut pc = crate::voz::executar::Real::novo();
-                                        crate::voz::atender(&texto, confirmar.as_deref(), &mut pc)
+                                        let mut pc = crate::voz::executar::Real::novo()
+                                            .com_automacoes(automacoes);
+                                        crate::voz::atender(
+                                            &texto,
+                                            confirmar.as_deref(),
+                                            ditado,
+                                            &mut pc,
+                                        )
                                     })
                                     .await;
                                     let r = r.unwrap_or_else(|e| crate::voz::Resultado {
@@ -2060,7 +2068,7 @@ fn responder_estado_da_voz(
     });
 }
 
-fn executar_passo(acao: &crate::automacao::Acao) -> crate::automacao::Desfecho {
+pub(crate) fn executar_passo(acao: &crate::automacao::Acao) -> crate::automacao::Desfecho {
     use crate::automacao::{Acao, Desfecho};
     match acao {
         Acao::Launch { id, zone } => {
@@ -2287,6 +2295,8 @@ enum Action {
         request_id: String,
         texto: String,
         confirmar: Option<String>,
+        automacoes: Vec<crate::voz::executar::AutomacaoDeVoz>,
+        ditado: bool,
     },
     /// Baixar a IA por voz (em segundo plano) e responder o estado.
     AtivarVoz {
@@ -2567,11 +2577,15 @@ fn handle_server_text(
             request_id,
             texto,
             confirmar,
+            automacoes,
+            ditado,
         }) => {
             return Some(Action::ComandoDeVoz {
                 request_id,
                 texto,
                 confirmar,
+                automacoes,
+                ditado,
             });
         }
         Ok(ServerMessage::AtivarVoz { request_id }) => {

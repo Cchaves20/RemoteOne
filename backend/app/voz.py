@@ -18,14 +18,16 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import cobranca, plano
 from app.auth import get_current_user
+from app.automations import _loads
 from app.connections import manager
 from app.db import get_db, liberar
 from app.devices import _owned_device_or_404, dono_do_computador
-from app.models import User
+from app.models import Automation, User
 from app.rpc import pending
 
 router = APIRouter(prefix="/api/v1", tags=["voz"])
@@ -42,6 +44,8 @@ class PedidoDeVoz(BaseModel):
     texto: str = Field(default="", max_length=500)
     #: O código de um plano que o agente pediu para confirmar.
     confirmar: str | None = Field(default=None, max_length=64)
+    #: Modo ditado do app: o texto é para escrever como está, sem a IA.
+    ditado: bool = False
 
 
 class ResultadoDeVozOut(BaseModel):
@@ -77,6 +81,26 @@ def _exigir_voz(db: Session, device_id: str, user: User) -> None:
     _owned_device_or_404(db, device_id, user)
     cobranca.exigir_recurso(user, plano.Recurso.VOZ)
     liberar(db)
+
+
+#: Quantas automações vão junto de um pedido, no máximo.
+_MAX_AUTOMACOES = 50
+
+
+def _automacoes(db: Session, device_id: str, user: User) -> list[dict]:
+    """As automações da conta que valem neste computador, para "roda a
+    automação X": as sem computador fixo e as fixadas nele. O agente acha
+    pelo nome e roda as etapas pelo mesmo caminho do toque."""
+    linhas = db.scalars(
+        select(Automation)
+        .where(
+            Automation.user_id == user.id,
+            or_(Automation.device_id == "", Automation.device_id == device_id),
+        )
+        .order_by(Automation.position, Automation.id)
+        .limit(_MAX_AUTOMACOES)
+    ).all()
+    return [{"nome": a.name, "passos": _loads(a.steps)} for a in linhas if _loads(a.steps)]
 
 
 @router.get("/devices/{device_id}/voz", response_model=EstadoDaVozOut)
@@ -130,14 +154,21 @@ async def pedido_de_voz(
     """Um pedido falado (ou a confirmação de um plano) para o computador."""
     # O dono antes de tudo: um 422 aqui diria a um estranho que o computador
     # existe.
-    _exigir_voz(db, device_id, current_user)
+    _owned_device_or_404(db, device_id, current_user)
+    cobranca.exigir_recurso(current_user, plano.Recurso.VOZ)
     if not body.texto.strip() and not body.confirmar:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="fale alguma coisa",
         )
+    automacoes = [] if body.ditado else _automacoes(db, device_id, current_user)
+    liberar(db)
     mensagem: dict = {"type": "comando_de_voz", "texto": body.texto}
     if body.confirmar:
         mensagem["confirmar"] = body.confirmar
+    if body.ditado:
+        mensagem["ditado"] = True
+    if automacoes:
+        mensagem["automacoes"] = automacoes
     resposta = await _perguntar(device_id, mensagem, _PEDIDO_SEGUNDOS)
     return ResultadoDeVozOut(**resposta)

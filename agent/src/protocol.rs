@@ -438,6 +438,14 @@ pub enum ServerMessage {
         texto: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         confirmar: Option<String>,
+        /// As automações da conta que valem neste computador, para "roda a
+        /// automação X" (o servidor as lê do banco a cada pedido).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        automacoes: Vec<crate::voz::executar::AutomacaoDeVoz>,
+        /// Modo ditado do app: `texto` é para escrever como está, sem passar
+        /// pelo modelo.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        ditado: bool,
     },
     /// Baixa a IA por voz, se compatível e ainda não baixada. Responde na hora
     /// com o estado (o download segue em segundo plano).

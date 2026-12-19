@@ -167,5 +167,51 @@
     "motivo": "envolve dinheiro"
    }
   ]
+ },
+ {
+  "pedido": "desce a página",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "rolar_para_baixo"
+   }
+  ]
+ },
+ {
+  "pedido": "quanto de bateria tem",
+  "acoes": [
+   {
+    "acao": "informar",
+    "o_que": "bateria"
+   }
+  ]
+ },
+ {
+  "pedido": "abre a pasta de downloads",
+  "acoes": [
+   {
+    "acao": "abrir_local",
+    "lugar": "downloads"
+   }
+  ]
+ },
+ {
+  "pedido": "roda a automação modo reunião",
+  "acoes": [
+   {
+    "acao": "rodar_automacao",
+    "nome": "modo reunião"
+   }
+  ]
+ },
+ {
+  "pedido": "escreve no assunto reunião amanhã",
+  "acoes": [
+   {
+    "acao": "escrever_em",
+    "campo": "assunto",
+    "texto": "reunião amanhã"
+   }
+  ]
  }
 ]

@@ -731,6 +731,7 @@ fn tirar_para_executar(codigo: &str) -> Option<Vec<Acao>> {
 pub fn atender(
     texto: &str,
     confirmar: Option<&str>,
+    ditado: bool,
     pc: &mut dyn executar::Computador,
 ) -> Resultado {
     let simples = |desfecho, mensagem: &str| Resultado {
@@ -747,6 +748,26 @@ pub fn atender(
             }
             None => simples(executar::Desfecho::Erro, "O pedido expirou. Fale de novo."),
         };
+    }
+    // Modo ditado: o texto vai como está, sem o modelo (mais rápido, e o
+    // que a pessoa dita não vira comando). Só o espaço do começo fica, para
+    // a frase não grudar na anterior.
+    if ditado {
+        if texto.trim().is_empty() {
+            return simples(executar::Desfecho::Erro, "Não ouvi nada. Fale de novo.");
+        }
+        if regras::parece_cartao(texto) {
+            return simples(executar::Desfecho::Recusado, executar::AVISO_FINANCEIRO);
+        }
+        let r = executar::executar(
+            &[Acao::Digitar {
+                texto: texto.trim_end().to_string(),
+            }],
+            false,
+            pc,
+        );
+        crate::diario(&format!("IA por voz: ditado → {:?}", r.desfecho));
+        return simples(r.desfecho, &r.mensagem);
     }
     let texto = texto.trim();
     if texto.is_empty() {
@@ -952,7 +973,7 @@ pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
 fn um_pedido_no_terminal(texto: &str, pc: &mut dyn executar::Computador) -> i32 {
     use std::io::Write;
     let inicio = Instant::now();
-    let mut r = atender(texto, None, pc);
+    let mut r = atender(texto, None, false, pc);
     println!(
         "[{:.1} s] ({:?}) {}",
         inicio.elapsed().as_secs_f32(),
@@ -965,7 +986,7 @@ fn um_pedido_no_terminal(texto: &str, pc: &mut dyn executar::Computador) -> i32 
         let mut linha = String::new();
         let _ = std::io::stdin().read_line(&mut linha);
         if linha.trim().eq_ignore_ascii_case("s") {
-            r = atender("", Some(&codigo), pc);
+            r = atender("", Some(&codigo), false, pc);
             println!("({:?}) {}", r.desfecho, r.mensagem);
         } else {
             println!("Cancelado.");

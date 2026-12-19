@@ -178,6 +178,14 @@ def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
             a = {"acao": "nao_consigo", "motivo": "alvo visual"}
         if a.get("acao") == "digitar" and _parece_cartao(a.get("texto", "")):
             return [{"acao": "recusar", "motivo": "número de cartão"}]
+        if a.get("acao") == "escrever_em":
+            if _parece_cartao(a.get("texto", "")):
+                return [{"acao": "recusar", "motivo": "número de cartão"}]
+            if filtro_financeiro(a.get("campo", "")):
+                return [{"acao": "recusar", "motivo": "campo de pagamento"}]
+            # "escreve aqui: ..." é escrever onde o cursor já está.
+            if _so_aponta(a.get("campo", "")):
+                a = {"acao": "digitar", "texto": a.get("texto", "")}
         saida.append(a)
         if a.get("acao") == "nao_consigo":
             break  # o que vem depois não é feito; o aviso diz o que faltou
@@ -207,7 +215,7 @@ def _campo_ok(acao: str, campo: str, esperado, obtido) -> bool:
             a, b = normalizar(str(obtido)), normalizar(exp)
             if len(a) >= 3 and (a in b or b in a):
                 return True
-        elif campo in ("termos", "alvo"):
+        elif campo in ("termos", "alvo", "campo"):
             exp_p, obt_p = _palavras(exp), _palavras(str(obtido))
             if not exp_p or not obt_p:
                 continue

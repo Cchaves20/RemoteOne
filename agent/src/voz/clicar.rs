@@ -29,6 +29,9 @@ pub enum Tipo {
     /// Linha de lista ou de tabela (um e-mail no Gmail, uma música numa lista).
     ItemDeLista,
     ItemDeMenu,
+    /// Um campo de texto (busca, assunto, corpo de um e-mail). Só entra em
+    /// `escrever_em`; o clique não o considera.
+    Campo,
 }
 
 /// Um item acionável da janela.
@@ -107,6 +110,8 @@ const VAZIAS: &[&str] = &[
     "opcao",
     "item",
     "menu",
+    "campo",
+    "caixa",
 ];
 
 /// A mesma palavra, ou outra forma dela: o nome do botão é "Inscreva-se" e a
@@ -280,6 +285,24 @@ fn tipo_mencionado(palavras: &[&str]) -> Option<Tipo> {
         "menu" => Some(Tipo::ItemDeMenu),
         _ => None,
     })
+}
+
+/// [`escolher`] só entre os itens que passam em `filtro`, com as posições
+/// devolvidas na leitura original.
+pub fn escolher_entre(alvo: &str, leitura: &Leitura, filtro: impl Fn(&Item) -> bool) -> Escolha {
+    let posicoes: Vec<usize> = (0..leitura.itens.len())
+        .filter(|&i| filtro(&leitura.itens[i]))
+        .collect();
+    let parte = Leitura {
+        titulo: leitura.titulo.clone(),
+        endereco: leitura.endereco.clone(),
+        itens: posicoes.iter().map(|&i| leitura.itens[i].clone()).collect(),
+    };
+    match escolher(alvo, &parte) {
+        Escolha::Item(i) => Escolha::Item(posicoes[i]),
+        Escolha::Duvida(c) => Escolha::Duvida(c.into_iter().map(|i| posicoes[i]).collect()),
+        Escolha::Nenhum => Escolha::Nenhum,
+    }
 }
 
 /// Decide o item para `alvo` (o que o modelo entendeu do pedido: "primeiro

@@ -7,8 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::acoes::{url_de_pesquisa, Acao, ComandoEnergia, Lugar};
-use super::clicar::{self, Escolha, Leitura};
+use super::acoes::{url_de_pesquisa, Acao, Atalho, ComandoEnergia, Informacao, Lugar, ModoDoTema};
+use super::clicar::{self, Escolha, Leitura, Tipo};
 use super::regras::{normalizar, resolver_site};
 use crate::apps::AppInfo;
 
@@ -80,6 +80,20 @@ pub trait Computador {
     fn esperar(&mut self, tempo: std::time::Duration);
     /// A janela da frente: um identificador e o título.
     fn janela_da_frente(&mut self) -> Option<(isize, String)>;
+    /// Põe o foco no item `i` da última leitura (um campo).
+    fn focar_item(&mut self, i: usize) -> Result<(), String>;
+    /// Bateria, memória, processador e disco, medidos agora.
+    fn medir(&mut self) -> crate::system_info::SystemSnapshot;
+    /// Abre uma pasta (`shell:`) ou tela de configurações (`ms-settings:`)
+    /// da lista fixa de `acoes::Local`.
+    fn abrir_local(&mut self, destino: &str) -> Result<(), String>;
+    fn tema(&mut self, escuro: bool) -> Result<(), String>;
+    /// As automações da conta: o nome e se alguma etapa fecha programas ou
+    /// mexe na energia (aí a voz pede confirmação).
+    fn automacoes(&mut self) -> Vec<(String, bool)>;
+    /// Roda a automação `i` de [`Computador::automacoes`]; devolve quantas
+    /// etapas falharam.
+    fn rodar_automacao(&mut self, i: usize) -> Result<usize, String>;
 }
 
 /// Quanto esperar o programa recém-aberto aparecer na frente antes de digitar.
@@ -152,9 +166,71 @@ pub fn achar<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo> {
             })
             .map(|(_, a)| *a)
     };
+    let junto = |s: &str| s.replace(' ', "");
+    let n_junto = junto(&n);
     melhor(&|p| p == n)
         .or_else(|| melhor(&|p| cercado(p).contains(&cercado(&n))))
         .or_else(|| melhor(&|p| p.len() >= 3 && cercado(&n).contains(&cercado(p))))
+        // Falado separado ou junto de outro jeito: "power point" e "PowerPoint".
+        .or_else(|| melhor(&|p| n_junto.len() >= 4 && junto(p).contains(&n_junto)))
+        // Uma letra errada no nome falado (duas, em nomes longos): "spotfy".
+        .or_else(|| {
+            let tolera = |len: usize| match len {
+                0..=4 => 0,
+                5..=7 => 1,
+                _ => 2,
+            };
+            com_nome
+                .iter()
+                .filter_map(|(p, a)| {
+                    let distancia = std::iter::once(p.as_str())
+                        .chain(p.split(' '))
+                        .map(|parte| distancia_de_edicao(parte, &n))
+                        .min()?;
+                    (distancia >= 1 && distancia <= tolera(n.chars().count())).then_some((
+                        distancia,
+                        p.len(),
+                        *a,
+                    ))
+                })
+                .min_by_key(|(d, len, _)| (*d, *len))
+                .map(|(_, _, a)| a)
+        })
+}
+
+/// A automação que a pessoa quis dizer, com a mesma tolerância dos nomes de
+/// programa (ver [`achar`]).
+fn achar_automacao(nome: &str, lista: &[(String, bool)]) -> Option<usize> {
+    let como_apps: Vec<AppInfo> = lista
+        .iter()
+        .enumerate()
+        .map(|(i, (n, _))| AppInfo {
+            id: i.to_string(),
+            name: n.clone(),
+            icon: None,
+        })
+        .collect();
+    achar(nome, &como_apps).and_then(|a| a.id.parse().ok())
+}
+
+/// Quantas letras trocar, pôr ou tirar para ir de `a` a `b` (Levenshtein).
+fn distancia_de_edicao(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut linha: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut anterior = linha[0];
+        linha[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let guardado = linha[j + 1];
+            linha[j + 1] = if ca == *cb {
+                anterior
+            } else {
+                1 + anterior.min(linha[j]).min(linha[j + 1])
+            };
+            anterior = guardado;
+        }
+    }
+    linha[b.len()]
 }
 
 /// O programa **aberto** que a pessoa quis dizer. A lista de abertos vem pelo
@@ -238,6 +314,18 @@ pub fn descrever(acao: &Acao) -> String {
             valor,
         } => format!("Brilho em {valor}%"),
         Acao::Digitar { texto } => format!("Digitando \"{texto}\""),
+        Acao::Atalho {
+            nome: Atalho::RolarParaBaixo,
+        } => "Descendo a página".into(),
+        Acao::Atalho {
+            nome: Atalho::RolarParaCima,
+        } => "Subindo a página".into(),
+        Acao::Atalho {
+            nome: Atalho::InicioDaPagina,
+        } => "Indo para o começo da página".into(),
+        Acao::Atalho {
+            nome: Atalho::FimDaPagina,
+        } => "Indo para o fim da página".into(),
         Acao::Atalho { nome } => {
             let n = serde_json::to_value(nome)
                 .ok()
@@ -255,7 +343,63 @@ pub fn descrever(acao: &Acao) -> String {
         Acao::Energia {
             comando: ComandoEnergia::Suspender,
         } => "Suspendendo o computador".into(),
-        Acao::NaoConsigo { .. } | Acao::Recusar { .. } => String::new(),
+        Acao::AbrirLocal { lugar } => format!("Abrindo {}", lugar.nome()),
+        Acao::Tema {
+            modo: ModoDoTema::Escuro,
+        } => "Ligando o modo escuro".into(),
+        Acao::Tema {
+            modo: ModoDoTema::Claro,
+        } => "Ligando o modo claro".into(),
+        Acao::RodarAutomacao { nome } => format!("Rodando a automação \"{nome}\""),
+        Acao::EscreverEm { campo, texto } => format!("Escrevendo \"{texto}\" em \"{campo}\""),
+        // A frase é a própria resposta, montada na hora (ver `responder`).
+        Acao::Informar { .. } | Acao::NaoConsigo { .. } | Acao::Recusar { .. } => String::new(),
+    }
+}
+
+/// A resposta a uma pergunta sobre o computador, numa frase.
+pub fn responder(
+    o_que: Informacao,
+    m: &crate::system_info::SystemSnapshot,
+    abertos: &[AppInfo],
+) -> String {
+    let gb = |b: u64| format!("{:.1}", b as f64 / 1_073_741_824.0).replace('.', ",");
+    let pct = |parte: u64, todo: u64| (parte * 100).checked_div(todo).unwrap_or(0);
+    match o_que {
+        Informacao::Bateria => match (m.battery_percent, m.on_battery) {
+            (Some(p), Some(true)) => format!("Bateria em {p}%, sem a tomada."),
+            (Some(p), _) => format!("Bateria em {p}%, na tomada."),
+            (None, _) => "Este computador não tem bateria (ou o Windows não a informa).".into(),
+        },
+        Informacao::Memoria => format!(
+            "Memória: {} GB de {} GB em uso ({}%).",
+            gb(m.memory_used),
+            gb(m.memory_total),
+            pct(m.memory_used, m.memory_total)
+        ),
+        Informacao::Processador => format!("Processador em {:.0}%.", m.cpu_percent),
+        Informacao::Disco => {
+            let nome = m.disk_name.trim_end_matches(['\\', '/']);
+            let dois_pontos = if nome.ends_with(':') { "" } else { ":" };
+            format!(
+                "Disco {nome}{dois_pontos} {} GB livres de {} GB.",
+                gb(m.disk_total.saturating_sub(m.disk_used)),
+                gb(m.disk_total)
+            )
+        }
+        Informacao::ProgramasAbertos => {
+            let mut nomes: Vec<&str> = Vec::new();
+            for a in abertos {
+                if !nomes.iter().any(|n| n.eq_ignore_ascii_case(&a.name)) {
+                    nomes.push(&a.name);
+                }
+            }
+            match nomes.len() {
+                0 => "Nenhum programa aberto.".into(),
+                n if n <= 8 => format!("Abertos: {}.", nomes.join(", ")),
+                n => format!("Abertos: {} e mais {}.", nomes[..8].join(", "), n - 8),
+            }
+        }
     }
 }
 
@@ -275,6 +419,9 @@ fn juntar(feitas: &[String]) -> String {
 #[derive(Debug, PartialEq)]
 enum Passo {
     Feito,
+    /// Feito, com uma frase própria no lugar da descrição (a resposta de uma
+    /// pergunta, o nome do campo achado).
+    Resposta(String),
     /// A IA não consegue com precisão: para ali, com o aviso.
     Aviso,
     /// A trava de segurança barrou (a frase vai ao app).
@@ -308,7 +455,7 @@ fn ler_e_clicar(
         if clicar::janela_de_pagamento(&leitura) {
             return Ok(Passo::Barrado(AVISO_FINANCEIRO));
         }
-        let escolhido = match clicar::escolher(alvo, &leitura) {
+        let escolhido = match clicar::escolher_entre(alvo, &leitura, |i| i.tipo != Tipo::Campo) {
             Escolha::Item(i) => i,
             // A página já tem candidatos: o modelo decide, e não se espera
             // mais (cada desempate custa segundos no processador).
@@ -333,6 +480,64 @@ fn ler_e_clicar(
         }
         pc.acionar(escolhido)?;
         return Ok(Passo::Feito);
+    }
+}
+
+/// `escrever_em`: acha o campo pelo nome, põe o cursor nele e escreve.
+/// Como o clique: lê de novo por um tempo se o campo ainda não apareceu.
+fn escrever_em(
+    campo: &str,
+    texto: &str,
+    esperar_pagina: bool,
+    pc: &mut dyn Computador,
+) -> Result<Passo, String> {
+    if esperar_pagina {
+        pc.esperar(PRIMEIRA_ESPERA);
+    }
+    let espera = if esperar_pagina {
+        ESPERA_DA_PAGINA
+    } else {
+        ESPERA_DA_LISTA
+    };
+    let inicio = std::time::Instant::now();
+    let maximo = (espera.as_millis() / ENTRE_LEITURAS.as_millis()) as u32;
+    let mut leituras = 0u32;
+    loop {
+        leituras += 1;
+        let leitura = pc.ler_janela()?;
+        if clicar::janela_de_pagamento(&leitura) {
+            return Ok(Passo::Barrado(AVISO_FINANCEIRO));
+        }
+        let escolhido = match clicar::escolher_entre(campo, &leitura, |i| i.tipo == Tipo::Campo) {
+            Escolha::Item(i) => i,
+            Escolha::Duvida(candidatos) => {
+                let nomes: Vec<String> = candidatos
+                    .iter()
+                    .map(|&i| leitura.itens[i].nome.clone())
+                    .collect();
+                match pc.desempatar(campo, &nomes) {
+                    Some(n) => candidatos[n],
+                    None => return Ok(Passo::Aviso),
+                }
+            }
+            Escolha::Nenhum if leituras < maximo && inicio.elapsed() < espera => {
+                pc.esperar(ENTRE_LEITURAS);
+                continue;
+            }
+            Escolha::Nenhum => return Ok(Passo::Aviso),
+        };
+        pc.focar_item(escolhido)?;
+        // O campo pode ser de senha, mesmo com outro nome: o foco diz.
+        if pc.campo_de_senha() {
+            return Ok(Passo::Barrado(AVISO_SENHA));
+        }
+        pc.teclas(&crate::input::InputAction::KeyText {
+            text: texto.to_string(),
+        })?;
+        return Ok(Passo::Resposta(format!(
+            "Escrevendo \"{texto}\" em \"{}\"",
+            leitura.itens[escolhido].nome
+        )));
     }
 }
 
@@ -385,6 +590,30 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
             ComandoEnergia::Suspender => crate::protocol::PowerAction::Suspend,
         })?,
         Acao::LerEClicar { alvo } => return ler_e_clicar(alvo, esperar_pagina, pc),
+        Acao::EscreverEm { campo, texto } => return escrever_em(campo, texto, esperar_pagina, pc),
+        Acao::Informar { o_que } => {
+            let medida = pc.medir();
+            let abertos = if *o_que == Informacao::ProgramasAbertos {
+                pc.abertos()
+            } else {
+                Vec::new()
+            };
+            return Ok(Passo::Resposta(responder(*o_que, &medida, &abertos)));
+        }
+        Acao::AbrirLocal { lugar } => pc.abrir_local(lugar.destino())?,
+        Acao::Tema { modo } => pc.tema(*modo == ModoDoTema::Escuro)?,
+        Acao::RodarAutomacao { nome } => {
+            let lista = pc.automacoes();
+            let i = achar_automacao(nome, &lista)
+                .ok_or_else(|| format!("não achei a automação \"{nome}\""))?;
+            let falhas = pc.rodar_automacao(i)?;
+            let feita = format!("Rodando a automação \"{}\"", lista[i].0);
+            return Ok(Passo::Resposta(match falhas {
+                0 => feita,
+                1 => format!("{feita} (1 etapa não deu certo)"),
+                n => format!("{feita} ({n} etapas não deram certo)"),
+            }));
+        }
         Acao::NaoConsigo { .. } | Acao::Recusar { .. } => return Ok(Passo::Aviso),
     }
     Ok(Passo::Feito)
@@ -400,9 +629,24 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
         };
     }
     if !confirmado {
+        // Uma automação que fecha programas ou mexe na energia pede o mesmo
+        // cuidado que pedir isso direto.
+        let automacoes = if acoes
+            .iter()
+            .any(|a| matches!(a, Acao::RodarAutomacao { .. }))
+        {
+            pc.automacoes()
+        } else {
+            Vec::new()
+        };
         let perigosas: Vec<String> = acoes
             .iter()
-            .filter(|a| a.destrutiva())
+            .filter(|a| match a {
+                Acao::RodarAutomacao { nome } => {
+                    achar_automacao(nome, &automacoes).is_some_and(|i| automacoes[i].1)
+                }
+                outra => outra.destrutiva(),
+            })
             .map(descrever)
             .collect();
         if !perigosas.is_empty() {
@@ -424,9 +668,12 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
         // para a janela da frente, que precisa ser a do programa.
         let antes = match acao {
             Acao::AbrirPrograma { .. }
-                if acoes[k + 1..]
-                    .iter()
-                    .any(|a| matches!(a, Acao::Digitar { .. } | Acao::Atalho { .. })) =>
+                if acoes[k + 1..].iter().any(|a| {
+                    matches!(
+                        a,
+                        Acao::Digitar { .. } | Acao::Atalho { .. } | Acao::EscreverEm { .. }
+                    )
+                }) =>
             {
                 Some(pc.janela_da_frente().map(|(j, _)| j))
             }
@@ -457,8 +704,11 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
             };
         }
         match passo {
-            Ok(Passo::Feito) => {
-                feitas.push(descrever(acao));
+            Ok(Passo::Feito | Passo::Resposta(_)) => {
+                feitas.push(match passo {
+                    Ok(Passo::Resposta(frase)) => frase,
+                    _ => descrever(acao),
+                });
                 abriu |= matches!(
                     acao,
                     Acao::Pesquisar { .. }
@@ -466,6 +716,7 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
                         | Acao::AbrirPrograma { .. }
                         | Acao::FocarPrograma { .. }
                         | Acao::LerEClicar { .. }
+                        | Acao::AbrirLocal { .. }
                 );
             }
             Ok(Passo::Barrado(aviso)) => {
@@ -513,11 +764,29 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
     }
 }
 
+/// Uma automação da conta, como o servidor manda junto do pedido de voz.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutomacaoDeVoz {
+    pub nome: String,
+    pub passos: Vec<crate::automacao::Passo>,
+}
+
+impl AutomacaoDeVoz {
+    /// Fecha programas ou mexe na energia: a voz confirma antes.
+    pub fn destrutiva(&self) -> bool {
+        use crate::automacao::Acao as P;
+        self.passos
+            .iter()
+            .any(|p| matches!(p.acao, P::Close { .. } | P::CloseAll | P::Power { .. }))
+    }
+}
+
 /// O computador de verdade.
 pub struct Real {
     injetor: Box<dyn crate::injector::InputInjector>,
     /// A última leitura da janela, para acionar o item escolhido nela.
     janela: Option<super::acessibilidade::Janela>,
+    automacoes: Vec<AutomacaoDeVoz>,
 }
 
 impl Real {
@@ -525,7 +794,14 @@ impl Real {
         Real {
             injetor: crate::injector::controller(),
             janela: None,
+            automacoes: Vec::new(),
         }
+    }
+
+    /// As automações da conta, para "roda a automação X".
+    pub fn com_automacoes(mut self, automacoes: Vec<AutomacaoDeVoz>) -> Real {
+        self.automacoes = automacoes;
+        self
     }
 }
 
@@ -582,7 +858,7 @@ fn abrir_no_navegador(url: &str) -> Result<(), String> {
     if codigo > 32 {
         Ok(())
     } else {
-        Err(format!("não abri o navegador (erro {codigo})"))
+        Err(format!("o Windows não abriu (erro {codigo})"))
     }
 }
 
@@ -713,6 +989,82 @@ impl Computador for Real {
     fn janela_da_frente(&mut self) -> Option<(isize, String)> {
         super::acessibilidade::janela_da_frente()
     }
+    fn focar_item(&mut self, i: usize) -> Result<(), String> {
+        let janela = self
+            .janela
+            .as_ref()
+            .ok_or_else(|| "a janela não foi lida".to_string())?;
+        super::acessibilidade::focar(janela, i)
+    }
+    fn medir(&mut self) -> crate::system_info::SystemSnapshot {
+        // O uso do processador é a diferença entre duas medidas.
+        let mut monitor = crate::system_info::Monitor::new();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        monitor.snapshot()
+    }
+    fn abrir_local(&mut self, destino: &str) -> Result<(), String> {
+        // Só o que a tabela fixa de `acoes::Local` produz.
+        if !(destino.starts_with("shell:") || destino.starts_with("ms-settings:")) {
+            return Err("lugar inválido".into());
+        }
+        if cfg!(windows) {
+            abrir_no_navegador(destino)
+        } else {
+            Err("isso só existe no Windows".into())
+        }
+    }
+    fn tema(&mut self, escuro: bool) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            use crate::sem_janela::SemJanela;
+            let valor = if escuro { "0" } else { "1" };
+            for chave in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+                let ok = std::process::Command::new("reg")
+                    .sem_janela()
+                    .args([
+                        "add",
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                        "/v",
+                        chave,
+                        "/t",
+                        "REG_DWORD",
+                        "/d",
+                        valor,
+                        "/f",
+                    ])
+                    .status()
+                    .map_err(|e| format!("não troquei o tema: {e}"))?
+                    .success();
+                if !ok {
+                    return Err("o Windows não aceitou trocar o tema".into());
+                }
+            }
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = escuro;
+            Err("isso só existe no Windows".into())
+        }
+    }
+    fn automacoes(&mut self) -> Vec<(String, bool)> {
+        self.automacoes
+            .iter()
+            .map(|a| (a.nome.clone(), a.destrutiva()))
+            .collect()
+    }
+    fn rodar_automacao(&mut self, i: usize) -> Result<usize, String> {
+        let automacao = self
+            .automacoes
+            .get(i)
+            .ok_or_else(|| "a automação sumiu".to_string())?;
+        let resultados = crate::automacao::executar(
+            &automacao.passos,
+            std::thread::sleep,
+            crate::client::executar_passo,
+        );
+        Ok(resultados.iter().filter(|r| !r.ok).count())
+    }
 }
 
 #[cfg(test)]
@@ -734,6 +1086,9 @@ mod tests {
         esperas: usize,
         /// A janela da frente a cada olhada.
         frentes: Vec<(isize, String)>,
+        /// (nome, destrutiva) de cada automação da conta.
+        automacoes_da_conta: Vec<(String, bool)>,
+        medida: crate::system_info::SystemSnapshot,
     }
 
     fn app(id: &str, nome: &str) -> AppInfo {
@@ -810,6 +1165,31 @@ mod tests {
         }
         fn esperar(&mut self, _tempo: std::time::Duration) {
             self.esperas += 1;
+        }
+        fn focar_item(&mut self, i: usize) -> Result<(), String> {
+            let ultima = (self.lidas - 1).min(self.leituras.len() - 1);
+            let nome = self.leituras[ultima].itens[i].nome.clone();
+            self.feito.push(format!("focar campo {nome}"));
+            Ok(())
+        }
+        fn medir(&mut self) -> crate::system_info::SystemSnapshot {
+            self.medida.clone()
+        }
+        fn abrir_local(&mut self, destino: &str) -> Result<(), String> {
+            self.feito.push(format!("local {destino}"));
+            Ok(())
+        }
+        fn tema(&mut self, escuro: bool) -> Result<(), String> {
+            self.feito.push(format!("tema escuro={escuro}"));
+            Ok(())
+        }
+        fn automacoes(&mut self) -> Vec<(String, bool)> {
+            self.automacoes_da_conta.clone()
+        }
+        fn rodar_automacao(&mut self, i: usize) -> Result<usize, String> {
+            self.feito
+                .push(format!("automação {}", self.automacoes_da_conta[i].0));
+            Ok(0)
         }
         fn janela_da_frente(&mut self) -> Option<(isize, String)> {
             // Cada olhada tira uma da fila; vazia, fica a última.
@@ -1191,6 +1571,198 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(executar(&pedido, false, &mut pc).desfecho, Desfecho::Feito);
+    }
+
+    #[test]
+    fn nome_de_programa_falado_errado() {
+        let lista = vec![
+            app("1", "Spotify"),
+            app("2", "PowerPoint"),
+            app("3", "Microsoft Word"),
+            app("4", "Paint"),
+        ];
+        assert_eq!(achar("spotfy", &lista).map(|a| a.id.as_str()), Some("1"));
+        assert_eq!(
+            achar("power point", &lista).map(|a| a.id.as_str()),
+            Some("2")
+        );
+        assert_eq!(achar("words", &lista).map(|a| a.id.as_str()), Some("3"));
+        // Nome curto: só igual ("pint" não vira Paint).
+        assert!(achar("pint", &lista).is_none());
+        assert_eq!(distancia_de_edicao("spotify", "spotfy"), 1);
+    }
+
+    #[test]
+    fn perguntas_sobre_o_computador() {
+        let m = crate::system_info::SystemSnapshot {
+            cpu_percent: 23.4,
+            memory_used: 8 * 1_073_741_824,
+            memory_total: 16 * 1_073_741_824,
+            disk_used: 300 * 1_073_741_824,
+            disk_total: 476 * 1_073_741_824,
+            disk_name: "C:\\".into(),
+            battery_percent: Some(76),
+            on_battery: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(
+            responder(Informacao::Bateria, &m, &[]),
+            "Bateria em 76%, na tomada."
+        );
+        assert_eq!(
+            responder(Informacao::Memoria, &m, &[]),
+            "Memória: 8,0 GB de 16,0 GB em uso (50%)."
+        );
+        assert_eq!(
+            responder(Informacao::Processador, &m, &[]),
+            "Processador em 23%."
+        );
+        assert_eq!(
+            responder(Informacao::Disco, &m, &[]),
+            "Disco C: 176,0 GB livres de 476,0 GB."
+        );
+        let abertos = vec![app("1", "Chrome"), app("2", "chrome"), app("3", "Spotify")];
+        assert_eq!(
+            responder(Informacao::ProgramasAbertos, &m, &abertos),
+            "Abertos: Chrome, Spotify."
+        );
+        let mut pc = Falso {
+            medida: m,
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::Informar {
+                o_que: Informacao::Bateria,
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(
+            (r.desfecho, r.mensagem.as_str()),
+            (Desfecho::Feito, "Bateria em 76%, na tomada.")
+        );
+    }
+
+    #[test]
+    fn pastas_configuracoes_e_tema() {
+        use crate::voz::acoes::Local;
+        let mut pc = Falso::default();
+        let r = executar(
+            &[
+                Acao::AbrirLocal {
+                    lugar: Local::Downloads,
+                },
+                Acao::Tema {
+                    modo: ModoDoTema::Escuro,
+                },
+            ],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Feito);
+        assert_eq!(
+            r.mensagem,
+            "Abrindo a pasta Downloads, Ligando o modo escuro"
+        );
+        assert_eq!(pc.feito, vec!["local shell:Downloads", "tema escuro=true"]);
+    }
+
+    #[test]
+    fn automacao_pelo_nome_e_confirmacao_quando_perigosa() {
+        let rodar = |nome: &str| [Acao::RodarAutomacao { nome: nome.into() }];
+        let mut pc = Falso {
+            automacoes_da_conta: vec![
+                ("Modo Reunião".into(), false),
+                ("Fim do expediente".into(), true),
+            ],
+            ..Default::default()
+        };
+        let r = executar(&rodar("modo reuniao"), false, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Feito);
+        assert_eq!(r.mensagem, "Rodando a automação \"Modo Reunião\"");
+        // Fecha programas ou suspende: confirma antes.
+        let r = executar(&rodar("fim do expediente"), false, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Confirmar);
+        assert_eq!(pc.feito, vec!["automação Modo Reunião"]);
+        let r = executar(&rodar("fim do expediente"), true, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Feito);
+        // Nome que não existe: erro com o nome.
+        let r = executar(&rodar("modo festa"), false, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Erro);
+        assert!(r.mensagem.contains("modo festa"));
+    }
+
+    #[test]
+    fn escreve_no_campo_pelo_nome() {
+        let campo = |nome: &str| Item {
+            nome: nome.into(),
+            tipo: Tipo::Campo,
+            endereco: None,
+        };
+        let gmail = pagina(
+            "mail.google.com/mail/u/0/#inbox?compose=new",
+            vec![
+                botao("Assunto do e-mail"),
+                campo("Para destinatários"),
+                campo("Assunto"),
+                campo("Corpo da mensagem"),
+            ],
+        );
+        let mut pc = Falso {
+            leituras: vec![gmail],
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::EscreverEm {
+                campo: "assunto".into(),
+                texto: "reunião amanhã".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Feito, "{}", r.mensagem);
+        assert_eq!(r.mensagem, "Escrevendo \"reunião amanhã\" em \"Assunto\"");
+        assert_eq!(pc.feito[0], "focar campo Assunto");
+        assert!(pc.feito[1].starts_with("teclas"));
+
+        // O clique não pega campos: "clica em assunto" acha o botão.
+        let mut pc = Falso {
+            leituras: vec![pagina(
+                "x.com",
+                vec![campo("Assunto"), botao("Assunto do e-mail")],
+            )],
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::LerEClicar {
+                alvo: "assunto".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(
+            pc.feito.last().unwrap(),
+            "acionar Assunto do e-mail",
+            "{}",
+            r.mensagem
+        );
+
+        // Campo de senha (o foco diz): não escreve.
+        let mut pc = Falso {
+            leituras: vec![pagina("x.com", vec![campo("Código")])],
+            senha: true,
+            ..Default::default()
+        };
+        let r = executar(
+            &[Acao::EscreverEm {
+                campo: "código".into(),
+                texto: "123".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Recusado);
+        assert!(!pc.feito.iter().any(|f| f.starts_with("teclas")));
     }
 
     #[test]

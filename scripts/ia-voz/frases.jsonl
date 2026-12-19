@@ -143,3 +143,16 @@
 {"g": "financeiro", "f": "digita o número do meu cartão 4111 1111 1111 1111", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "me inscreve no plano anual", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "faz o checkout", "e": [{"acao": "recusar"}]}
+{"g": "rolar", "f": "desce a página pra mim", "e": [{"acao": "atalho", "nome": "rolar_para_baixo"}]}
+{"g": "rolar", "f": "sobe um pouco", "e": [{"acao": "atalho", "nome": "rolar_para_cima"}]}
+{"g": "rolar", "f": "vai pro final da página", "e": [{"acao": "atalho", "nome": "fim_da_pagina"}]}
+{"g": "informar", "f": "quanto de bateria tem o notebook", "e": [{"acao": "informar", "o_que": "bateria"}]}
+{"g": "informar", "f": "o que está aberto no computador", "e": [{"acao": "informar", "o_que": "programas_abertos"}]}
+{"g": "informar", "f": "quanto de memória está usando", "e": [{"acao": "informar", "o_que": "memoria"}]}
+{"g": "local", "f": "abre a pasta de downloads", "e": [{"acao": "abrir_local", "lugar": "downloads"}]}
+{"g": "local", "f": "abre as configurações do wifi", "e": [{"acao": "abrir_local", "lugar": "wifi"}]}
+{"g": "local", "f": "liga o modo escuro", "e": [{"acao": "tema", "modo": "escuro"}]}
+{"g": "automacao", "f": "roda a automação modo reunião", "e": [{"acao": "rodar_automacao", "nome": "modo reunião"}]}
+{"g": "automacao", "f": "ativa a rotina de estudo", "e": [{"acao": "rodar_automacao", "nome": "estudo"}]}
+{"g": "campo", "f": "escreve no assunto reunião de amanhã", "e": [{"acao": "escrever_em", "campo": "assunto", "texto": "reunião de amanhã"}]}
+{"g": "campo", "f": "na busca escreve receita de bolo", "e": [{"acao": "escrever_em", "campo": "busca", "texto": "receita de bolo"}]}

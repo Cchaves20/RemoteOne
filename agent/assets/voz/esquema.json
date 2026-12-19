@@ -226,7 +226,11 @@
          "mostrar_area_de_trabalho",
          "alternar_janela",
          "fechar_janela",
-         "captura_de_tela"
+         "captura_de_tela",
+         "rolar_para_baixo",
+         "rolar_para_cima",
+         "inicio_da_pagina",
+         "fim_da_pagina"
         ]
        }
       },
@@ -271,6 +275,121 @@
       "required": [
        "acao",
        "comando"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "informar"
+       },
+       "o_que": {
+        "enum": [
+         "bateria",
+         "memoria",
+         "processador",
+         "disco",
+         "programas_abertos"
+        ]
+       }
+      },
+      "required": [
+       "acao",
+       "o_que"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "abrir_local"
+       },
+       "lugar": {
+        "enum": [
+         "downloads",
+         "documentos",
+         "imagens",
+         "musicas",
+         "videos",
+         "area_de_trabalho",
+         "lixeira",
+         "configuracoes",
+         "wifi",
+         "bluetooth",
+         "som",
+         "tela",
+         "atualizacoes",
+         "energia",
+         "aplicativos"
+        ]
+       }
+      },
+      "required": [
+       "acao",
+       "lugar"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "tema"
+       },
+       "modo": {
+        "enum": [
+         "claro",
+         "escuro"
+        ]
+       }
+      },
+      "required": [
+       "acao",
+       "modo"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "rodar_automacao"
+       },
+       "nome": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "nome"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "escrever_em"
+       },
+       "campo": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       },
+       "texto": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "acao",
+       "campo",
+       "texto"
       ],
       "additionalProperties": false
      },

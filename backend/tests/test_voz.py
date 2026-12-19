@@ -5,6 +5,7 @@ Aqui se testa o caminho: a recusa do plano grátis, o repasse do texto e da
 confirmação, e as respostas do agente chegando inteiras ao app.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 
 from conftest import criar_conta
@@ -14,7 +15,7 @@ from sqlalchemy import select
 from app.connections import manager
 from app.db import SessionLocal
 from app.main import app
-from app.models import Device, User
+from app.models import Automation, Device, User
 from app.protocol import parse_client_message
 from app.rpc import pending
 
@@ -118,6 +119,60 @@ def test_pedido_vai_ao_computador_e_a_resposta_volta():
     assert enviado["type"] == "comando_de_voz"
     assert enviado["texto"] == "clica no botão azul"
     assert "confirmar" not in enviado
+
+
+def test_automacoes_da_conta_vao_junto_e_o_ditado_vai_marcado():
+    headers, uid = _conta("voz-auto@example.com")
+    _computador(uid, "dev-voz-auto")
+    _computador(uid, "dev-voz-outro")
+    passos = [{"type": "media", "action": "play_pause"}]
+    with SessionLocal() as db:
+        for nome, onde in [
+            ("Modo Reunião", ""),
+            ("Só neste", "dev-voz-auto"),
+            ("De outro computador", "dev-voz-outro"),
+        ]:
+            db.add(
+                Automation(
+                    automation_id=f"a-{nome}",
+                    user_id=uid,
+                    name=nome,
+                    steps=json.dumps(passos),
+                    device_id=onde,
+                )
+            )
+        db.commit()
+    agente = Agente()
+    resp = _com_agente(
+        "dev-voz-auto",
+        agente,
+        lambda: client.post(
+            "/api/v1/devices/dev-voz-auto/voz",
+            json={"texto": "roda a automação modo reunião"},
+            headers=headers,
+        ),
+    )
+    assert resp.status_code == 200, resp.text
+    nomes = [a["nome"] for a in agente.enviados[0]["automacoes"]]
+    assert nomes == ["Modo Reunião", "Só neste"]
+    assert agente.enviados[0]["automacoes"][0]["passos"] == passos
+    assert "ditado" not in agente.enviados[0]
+
+    agente = Agente()
+    _com_agente(
+        "dev-voz-auto",
+        agente,
+        lambda: client.post(
+            "/api/v1/devices/dev-voz-auto/voz",
+            json={"texto": " e depois a gente vê", "ditado": True},
+            headers=headers,
+        ),
+    )
+    (enviado,) = agente.enviados
+    assert enviado["ditado"] is True
+    # O espaço do começo fica: é o que separa a frase da anterior.
+    assert enviado["texto"] == " e depois a gente vê"
+    assert "automacoes" not in enviado
 
 
 def test_confirmacao_repassa_o_codigo():

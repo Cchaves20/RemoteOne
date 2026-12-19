@@ -246,6 +246,17 @@ pub fn aplicar(
             Acao::Digitar { texto } if parece_cartao(&texto) => {
                 return recusa("número de cartão");
             }
+            Acao::EscreverEm { texto, .. } if parece_cartao(&texto) => {
+                return recusa("número de cartão");
+            }
+            // Campo de cartão, de pagamento: nem pôr o cursor.
+            Acao::EscreverEm { campo, .. } if financeiro(&campo) => {
+                return recusa("campo de pagamento");
+            }
+            // "escreve aqui: ..." é escrever onde o cursor já está.
+            Acao::EscreverEm { campo, texto } if regras().apontar.so_aponta(&campo) => {
+                Acao::Digitar { texto }
+            }
             outra => outra,
         };
         let parar = matches!(acao, Acao::NaoConsigo { .. });
@@ -375,6 +386,36 @@ mod tests {
         ];
         assert!(matches!(
             aplicar("pede uma pizza", acoes, nenhum)[..],
+            [Acao::Recusar { .. }]
+        ));
+    }
+
+    #[test]
+    fn escrever_em_campo() {
+        let em = |campo: &str, texto: &str| {
+            vec![Acao::EscreverEm {
+                campo: campo.into(),
+                texto: texto.into(),
+            }]
+        };
+        assert!(matches!(
+            aplicar(
+                "escreve no assunto reunião",
+                em("assunto", "reunião"),
+                nenhum
+            )[..],
+            [Acao::EscreverEm { .. }]
+        ));
+        assert!(matches!(
+            aplicar("escreve aqui oi", em("aqui", "oi"), nenhum)[..],
+            [Acao::Digitar { .. }]
+        ));
+        assert!(matches!(
+            aplicar("x", em("número do cartão", "4111 1111 1111 1111"), nenhum)[..],
+            [Acao::Recusar { .. }]
+        ));
+        assert!(matches!(
+            aplicar("x", em("dados do cartão", "abc"), nenhum)[..],
             [Acao::Recusar { .. }]
         ));
     }

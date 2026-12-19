@@ -84,6 +84,9 @@ mod sistema {
             (UIA_DataItemControlTypeId, Tipo::ItemDeLista),
             (UIA_TreeItemControlTypeId, Tipo::ItemDeLista),
             (UIA_MenuItemControlTypeId, Tipo::ItemDeMenu),
+            // Caixas de busca com sugestões (Google, YouTube) são "combo".
+            (UIA_ComboBoxControlTypeId, Tipo::Campo),
+            (UIA_EditControlTypeId, Tipo::Campo),
         ];
         tabela.iter().find(|(c, _)| *c == controle).map(|(_, t)| *t)
     }
@@ -145,6 +148,7 @@ mod sistema {
                 UIA_DataItemControlTypeId,
                 UIA_TreeItemControlTypeId,
                 UIA_MenuItemControlTypeId,
+                UIA_ComboBoxControlTypeId,
                 // A barra de endereço, para a trava de páginas de pagamento.
                 UIA_EditControlTypeId,
             ] {
@@ -177,11 +181,14 @@ mod sistema {
                 let Ok(controle) = e.CachedControlType() else {
                     continue;
                 };
-                if controle == UIA_EditControlTypeId {
-                    if leitura.endereco.is_none() {
-                        leitura.endereco = valor(&e).filter(|v| parece_endereco(v));
+                // A primeira caixa de texto com cara de endereço é a barra do
+                // navegador: serve à trava de páginas de pagamento, e não é
+                // um campo onde a voz escreva.
+                if controle == UIA_EditControlTypeId && leitura.endereco.is_none() {
+                    if let Some(endereco) = valor(&e).filter(|v| parece_endereco(v)) {
+                        leitura.endereco = Some(endereco);
+                        continue;
                     }
-                    continue;
                 }
                 let Some(tipo) = tipo(controle) else { continue };
                 // Fora da tela, a pessoa também não vê: não conta.
@@ -215,6 +222,12 @@ mod sistema {
         // pouco; se ele sumiu, as chamadas devolvem erro.
         unsafe {
             let tipo = janela.leitura.itens.get(i).map(|it| it.tipo);
+            // Um campo: "clicar" nele é pôr o cursor ali.
+            if tipo == Some(Tipo::Campo) {
+                e.SetFocus()
+                    .map_err(|e| format!("não pus o cursor no campo: {e}"))?;
+                return Ok(());
+            }
             // O jeito de um leitor de tela: aciona sem mexer no mouse. Menos
             // em linha de lista: no Gmail, o "acionar" da linha só a
             // seleciona (testado no MateBook); o clique é o que abre o e-mail.
@@ -312,6 +325,18 @@ mod sistema {
         (!hwnd.is_invalid()).then(|| (hwnd.0 as isize, titulo(hwnd)))
     }
 
+    pub fn focar(janela: &Janela, i: usize) -> Result<(), String> {
+        let e = janela
+            .elementos
+            .get(i)
+            .ok_or_else(|| "o campo sumiu da janela".to_string())?;
+        // SAFETY: pede o foco para um elemento lido agora há pouco.
+        unsafe { e.SetFocus() }.map_err(|e| format!("não pus o cursor no campo: {e}"))?;
+        // O navegador move o cursor de forma assíncrona.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        Ok(())
+    }
+
     pub fn campo_de_senha() -> bool {
         let Ok(uia) = automacao() else { return false };
         // SAFETY: lê o elemento com o foco e uma propriedade dele.
@@ -345,6 +370,19 @@ pub fn acionar(janela: &Janela, i: usize) -> Result<(), String> {
     {
         let _ = (janela, i);
         Err("acionar itens só existe no Windows".into())
+    }
+}
+
+/// Põe o cursor no item `i` de uma leitura (um campo de texto).
+pub fn focar(janela: &Janela, i: usize) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        sistema::focar(janela, i)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (janela, i);
+        Err("focar campos só existe no Windows".into())
     }
 }
 

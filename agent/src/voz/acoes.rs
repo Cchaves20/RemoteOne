@@ -12,20 +12,154 @@ use crate::input::{InputAction, MediaAction, Modifier, SpecialKey};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "acao", rename_all = "snake_case")]
 pub enum Acao {
-    Pesquisar { onde: Lugar, termos: String },
-    AbrirSite { site: String },
-    AbrirPrograma { nome: String },
-    FecharPrograma { nome: String },
-    FocarPrograma { nome: String },
-    Midia { comando: ComandoMidia },
-    Volume { comando: ComandoVolume },
-    Brilho { comando: ComandoBrilho, valor: u8 },
-    Digitar { texto: String },
-    Atalho { nome: Atalho },
-    LerEClicar { alvo: String },
-    Energia { comando: ComandoEnergia },
-    NaoConsigo { motivo: String },
-    Recusar { motivo: String },
+    Pesquisar {
+        onde: Lugar,
+        termos: String,
+    },
+    AbrirSite {
+        site: String,
+    },
+    AbrirPrograma {
+        nome: String,
+    },
+    FecharPrograma {
+        nome: String,
+    },
+    FocarPrograma {
+        nome: String,
+    },
+    Midia {
+        comando: ComandoMidia,
+    },
+    Volume {
+        comando: ComandoVolume,
+    },
+    Brilho {
+        comando: ComandoBrilho,
+        valor: u8,
+    },
+    Digitar {
+        texto: String,
+    },
+    Atalho {
+        nome: Atalho,
+    },
+    LerEClicar {
+        alvo: String,
+    },
+    Energia {
+        comando: ComandoEnergia,
+    },
+    /// Uma pergunta sobre o próprio computador; a resposta vai ao celular.
+    Informar {
+        o_que: Informacao,
+    },
+    /// Uma pasta ou tela de configurações conhecida (lista fixa).
+    AbrirLocal {
+        lugar: Local,
+    },
+    Tema {
+        modo: ModoDoTema,
+    },
+    /// Uma automação da conta, pelo nome.
+    RodarAutomacao {
+        nome: String,
+    },
+    /// Põe o cursor num campo da janela, pelo nome, e escreve nele.
+    EscreverEm {
+        campo: String,
+        texto: String,
+    },
+    NaoConsigo {
+        motivo: String,
+    },
+    Recusar {
+        motivo: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Informacao {
+    Bateria,
+    Memoria,
+    Processador,
+    Disco,
+    ProgramasAbertos,
+}
+
+/// Pastas e telas do Windows que a voz abre. Só abrir: nada aqui apaga, move
+/// ou muda arquivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Local {
+    Downloads,
+    Documentos,
+    Imagens,
+    Musicas,
+    Videos,
+    AreaDeTrabalho,
+    Lixeira,
+    Configuracoes,
+    Wifi,
+    Bluetooth,
+    Som,
+    Tela,
+    Atualizacoes,
+    Energia,
+    Aplicativos,
+}
+
+impl Local {
+    /// O que se pede ao Windows para abrir (pastas pelo `shell:`, telas pelo
+    /// `ms-settings:`). Lista fixa: o modelo escolhe um nome, nunca um caminho.
+    pub fn destino(self) -> &'static str {
+        match self {
+            Local::Downloads => "shell:Downloads",
+            Local::Documentos => "shell:Personal",
+            Local::Imagens => "shell:My Pictures",
+            Local::Musicas => "shell:My Music",
+            Local::Videos => "shell:My Video",
+            Local::AreaDeTrabalho => "shell:Desktop",
+            Local::Lixeira => "shell:RecycleBinFolder",
+            Local::Configuracoes => "ms-settings:",
+            Local::Wifi => "ms-settings:network-wifi",
+            Local::Bluetooth => "ms-settings:bluetooth",
+            Local::Som => "ms-settings:sound",
+            Local::Tela => "ms-settings:display",
+            Local::Atualizacoes => "ms-settings:windowsupdate",
+            Local::Energia => "ms-settings:powersleep",
+            Local::Aplicativos => "ms-settings:appsfeatures",
+        }
+    }
+
+    /// Como aparece na frase do celular ("Abrindo a pasta Downloads").
+    pub fn nome(self) -> &'static str {
+        match self {
+            Local::Downloads => "a pasta Downloads",
+            Local::Documentos => "a pasta Documentos",
+            Local::Imagens => "a pasta Imagens",
+            Local::Musicas => "a pasta Músicas",
+            Local::Videos => "a pasta Vídeos",
+            Local::AreaDeTrabalho => "a pasta da área de trabalho",
+            Local::Lixeira => "a lixeira",
+            Local::Configuracoes => "as configurações",
+            Local::Wifi => "as configurações de Wi-Fi",
+            Local::Bluetooth => "as configurações de Bluetooth",
+            Local::Som => "as configurações de som",
+            Local::Tela => "as configurações de tela",
+            Local::Atualizacoes => "o Windows Update",
+            Local::Energia => "as configurações de energia",
+            Local::Aplicativos => "a lista de aplicativos instalados",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModoDoTema {
+    Claro,
+    Escuro,
 }
 
 /// A resposta inteira do modelo.
@@ -109,6 +243,10 @@ pub enum Atalho {
     AlternarJanela,
     FecharJanela,
     CapturaDeTela,
+    RolarParaBaixo,
+    RolarParaCima,
+    InicioDaPagina,
+    FimDaPagina,
 }
 
 impl Atalho {
@@ -150,6 +288,14 @@ impl Atalho {
             Atalho::AlternarJanela => combo(&[Alt], "tab"),
             Atalho::FecharJanela => combo(&[Alt], "f4"),
             Atalho::CapturaDeTela => combo(&[Meta, Shift], "s"),
+            Atalho::RolarParaBaixo => InputAction::KeyPress {
+                key: SpecialKey::PageDown,
+            },
+            Atalho::RolarParaCima => InputAction::KeyPress {
+                key: SpecialKey::PageUp,
+            },
+            Atalho::InicioDaPagina => combo(&[Ctrl], "home"),
+            Atalho::FimDaPagina => combo(&[Ctrl], "end"),
         }
     }
 
@@ -293,6 +439,11 @@ mod tests {
             "atalho",
             "ler_e_clicar",
             "energia",
+            "informar",
+            "abrir_local",
+            "tema",
+            "rodar_automacao",
+            "escrever_em",
             "nao_consigo",
             "recusar",
         ];

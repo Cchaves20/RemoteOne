@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// Bytes, e não "GB", de propósito: quem formata é o app, que sabe o idioma do
 /// usuário. Converter aqui obrigaria a mandar texto e perderia a precisão.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SystemSnapshot {
     /// Uso de CPU somando todos os núcleos, em porcentagem (0–100).
     pub cpu_percent: f32,
