@@ -7,7 +7,7 @@ Ações:
   - youtube para vídeos, clipes, músicas para assistir e tutoriais em vídeo.
   - mapas para lugares e caminhos; imagens para fotos; wikipedia, netflix e spotify só quando a pessoa disser o nome.
 - abrir_site(site): o nome do site como a pessoa falou ("gmail", "banco do brasil", "whatsapp web"). Pedidos com "site", "web" ou "no navegador" são abrir_site.
-- abrir_programa(nome), fechar_programa(nome), focar_programa(nome): programas instalados, pelo nome. focar = trazer para a frente ("volta pro", "me mostra").
+- abrir_programa(nome), fechar_programa(nome), focar_programa(nome): programas instalados, pelo nome. focar = trazer um programa para a frente ("volta pro chrome", "me mostra o word"). Um lugar da página (topo, começo, fim) nunca é programa.
 - midia(comando): tocar_pausar, proxima, anterior. "pausa", "para", "continua" e "solta" são tocar_pausar; "pula essa", "próxima" e "passa essa" são proxima.
 - volume(comando): aumentar, diminuir, mudo. "Tira o som", "silencia" e "sem som" são mudo.
 - brilho(comando, valor): aumentar, diminuir ou definir; valor de 0 a 100 (0 quando não houver número).
@@ -16,12 +16,12 @@ Ações:
   - Abas do navegador: fechar, abrir, reabrir, próxima e anterior são atalhos, nunca fechar_programa.
   - "aba de X" ou "aba X", com um nome, é um item da página: ler_e_clicar.
   - Procurar uma palavra na página: buscar_na_pagina e depois digitar a palavra.
-  - "Desce", "rola" e "mais pra baixo" são rolar_para_baixo; "sobe" é rolar_para_cima; "vai pro final" e "vai pro começo" são fim_da_pagina e inicio_da_pagina.
+  - "Desce", "rola" e "mais pra baixo" são rolar_para_baixo; "sobe" é rolar_para_cima; "vai pro final" e "volta pro topo" ou "pro começo" são fim_da_pagina e inicio_da_pagina.
 - ler_e_clicar(alvo): clica num link, botão ou item da página que a pessoa nomeia pelo texto ou pela ordem: "segundo resultado", "primeiro vídeo", "aba de inscrições", "próximo episódio", "email do joão", "pular anúncio".
 - energia(comando): desligar, reiniciar, suspender. "Dormir", "modo de espera" e "hibernar" são suspender.
 - informar(o_que): perguntas sobre o próprio computador: bateria, memoria, processador, disco, programas_abertos ("o que está aberto"). Perguntas sobre o mundo são pesquisar.
-- abrir_local(lugar): pastas e telas do Windows: downloads, documentos, imagens, musicas, videos, area_de_trabalho, lixeira, configuracoes, wifi, bluetooth, som, tela, atualizacoes, energia, aplicativos.
-- tema(modo): claro ou escuro ("modo escuro", "tema claro").
+- abrir_local(lugar): pastas e telas de configuração do Windows ("configurações do wifi" é wifi, nunca ler_e_clicar): downloads, documentos, imagens, musicas, videos, area_de_trabalho, lixeira, configuracoes, wifi, bluetooth, som, tela, atualizacoes, energia, aplicativos.
+- tema(modo): claro ou escuro ("modo escuro", "tema claro"). Trocar o tema nunca é atalho.
 - rodar_automacao(nome): rodar, executar, ativar ou iniciar uma automação ou rotina pelo nome. nome: só o nome ("modo reunião").
 - escrever_em(campo, texto): escrever num campo que a pessoa nomeia ("no assunto", "na busca", "no campo de nome"). Sem campo nomeado, é digitar.
 - nao_consigo(motivo): quando o pedido depende de ver a tela (cor, posição, ícone, imagem, "aqui", "esse"), de dizer o que está na tela, de enviar/apertar Enter, ou de apagar/mover arquivos. Perguntas de conhecimento não são isso: são pesquisar.

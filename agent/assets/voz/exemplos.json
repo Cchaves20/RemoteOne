@@ -178,6 +178,15 @@
   ]
  },
  {
+  "pedido": "volta pro topo da página",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "inicio_da_pagina"
+   }
+  ]
+ },
+ {
   "pedido": "quanto de bateria tem",
   "acoes": [
    {
@@ -192,6 +201,24 @@
    {
     "acao": "abrir_local",
     "lugar": "downloads"
+   }
+  ]
+ },
+ {
+  "pedido": "coloca o tema claro",
+  "acoes": [
+   {
+    "acao": "tema",
+    "modo": "claro"
+   }
+  ]
+ },
+ {
+  "pedido": "abre as configurações de bluetooth",
+  "acoes": [
+   {
+    "acao": "abrir_local",
+    "lugar": "bluetooth"
    }
   ]
  },

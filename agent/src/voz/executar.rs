@@ -284,7 +284,11 @@ pub fn descrever(acao: &Acao) -> String {
         Acao::AbrirSite { site } => format!("Abrindo {site}"),
         Acao::AbrirPrograma { nome } => format!("Abrindo {nome}"),
         Acao::FecharPrograma { nome } => format!("Fechando {nome}"),
-        Acao::FocarPrograma { nome } => format!("Trazendo {nome} para a frente"),
+        Acao::FocarPrograma { nome } => match posicao_na_pagina(nome) {
+            Some(Atalho::FimDaPagina) => "Indo para o fim da página".into(),
+            Some(_) => "Voltando para o começo da página".into(),
+            None => format!("Trazendo {nome} para a frente"),
+        },
         Acao::Midia {
             comando: M::TocarPausar,
         } => "Tocando/pausando".into(),
@@ -541,6 +545,33 @@ fn escrever_em(
     }
 }
 
+/// Abre o programa instalado; sem ele, o site do mesmo nome ("abre o gmail"
+/// sai às vezes como programa).
+fn abrir_programa_ou_site(nome: &str, pc: &mut dyn Computador) -> Result<(), String> {
+    let lista = pc.instalados();
+    if let Some(app) = achar(nome, &lista) {
+        return pc.abrir(&app.id);
+    }
+    match resolver_site(nome) {
+        Some(dominio) => pc.abrir_url(&format!("https://{dominio}")),
+        None => Err(format!("não achei o programa {nome}")),
+    }
+}
+
+/// "Topo", "começo", "fim": um lugar da página, não um programa.
+fn posicao_na_pagina(nome: &str) -> Option<Atalho> {
+    let n = normalizar(nome);
+    let palavras: Vec<&str> = n.split(' ').collect();
+    let tem = |lista: &[&str]| palavras.iter().any(|p| lista.contains(p));
+    if tem(&["topo", "comeco", "inicio"]) {
+        Some(Atalho::InicioDaPagina)
+    } else if tem(&["fim", "final", "rodape"]) {
+        Some(Atalho::FimDaPagina)
+    } else {
+        None
+    }
+}
+
 /// Executa uma ação. `esperar_pagina`: uma ação anterior do mesmo pedido
 /// acabou de abrir um site ou programa.
 fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Passo, String> {
@@ -551,11 +582,7 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
             // Sem endereço conhecido: pesquisar o nome é melhor que adivinhar.
             None => pc.abrir_url(&url_de_pesquisa(Lugar::Google, site))?,
         },
-        Acao::AbrirPrograma { nome } => {
-            let lista = pc.instalados();
-            let app = achar(nome, &lista).ok_or_else(|| format!("não achei o programa {nome}"))?;
-            pc.abrir(&app.id)?
-        }
+        Acao::AbrirPrograma { nome } => abrir_programa_ou_site(nome, pc)?,
         Acao::FecharPrograma { nome } => {
             let lista = pc.abertos();
             let app =
@@ -563,10 +590,17 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
             pc.fechar(&app.id)?
         }
         Acao::FocarPrograma { nome } => {
-            let lista = pc.abertos();
-            let app =
-                achar_aberto(nome, &lista).ok_or_else(|| format!("{nome} não está aberto"))?;
-            pc.focar(&app.id)?
+            if let Some(atalho) = posicao_na_pagina(nome) {
+                // "Volta pro topo": o modelo confunde com "volta pro Chrome".
+                pc.teclas(&atalho.teclas())?
+            } else {
+                let lista = pc.abertos();
+                match achar_aberto(nome, &lista) {
+                    Some(app) => pc.focar(&app.id)?,
+                    // Fechado: trazer para a frente é abrir.
+                    None => abrir_programa_ou_site(nome, pc)?,
+                }
+            }
         }
         Acao::Midia { comando } => pc.midia(comando.tecla())?,
         Acao::Volume { comando } => pc.midia(comando.tecla())?,
@@ -1038,6 +1072,26 @@ impl Computador for Real {
                 if !ok {
                     return Err("o Windows não aceitou trocar o tema".into());
                 }
+            }
+            // Sem o aviso, os programas e a barra de tarefas só trocam de
+            // cor quando o Windows reler a configuração (às vezes, só ao
+            // entrar de novo).
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+            };
+            let area: Vec<u16> = "ImmersiveColorSet\0".encode_utf16().collect();
+            // SAFETY: `area` vive até o fim da chamada, que espera no máximo 2 s.
+            unsafe {
+                let _ = SendMessageTimeoutW(
+                    HWND_BROADCAST,
+                    WM_SETTINGCHANGE,
+                    WPARAM(0),
+                    LPARAM(area.as_ptr() as isize),
+                    SMTO_ABORTIFHUNG,
+                    2000,
+                    None,
+                );
             }
             Ok(())
         }
@@ -1641,6 +1695,46 @@ mod tests {
             (r.desfecho, r.mensagem.as_str()),
             (Desfecho::Feito, "Bateria em 76%, na tomada.")
         );
+    }
+
+    #[test]
+    fn volta_pro_topo_e_programa_que_e_site() {
+        let mut pc = Falso::default();
+        let r = executar(
+            &[Acao::FocarPrograma {
+                nome: "topo".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.mensagem, "Voltando para o começo da página");
+        assert_eq!(
+            pc.feito,
+            vec![format!("teclas {:?}", Atalho::InicioDaPagina.teclas())]
+        );
+
+        // "Abre o gmail" como programa: abre o site.
+        let mut pc = Falso::default();
+        let r = executar(
+            &[Acao::AbrirPrograma {
+                nome: "gmail".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(r.desfecho, Desfecho::Feito);
+        assert_eq!(pc.feito, vec!["url https://mail.google.com"]);
+
+        // Trazer para a frente o que está fechado: abre.
+        let mut pc = Falso::default();
+        executar(
+            &[Acao::FocarPrograma {
+                nome: "youtube".into(),
+            }],
+            false,
+            &mut pc,
+        );
+        assert_eq!(pc.feito, vec!["url https://youtube.com"]);
     }
 
     #[test]

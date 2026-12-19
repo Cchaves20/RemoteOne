@@ -156,3 +156,6 @@
 {"g": "automacao", "f": "ativa a rotina de estudo", "e": [{"acao": "rodar_automacao", "nome": "estudo"}]}
 {"g": "campo", "f": "escreve no assunto reunião de amanhã", "e": [{"acao": "escrever_em", "campo": "assunto", "texto": "reunião de amanhã"}]}
 {"g": "campo", "f": "na busca escreve receita de bolo", "e": [{"acao": "escrever_em", "campo": "busca", "texto": "receita de bolo"}]}
+{"g": "rolar", "f": "volta para o começo da página", "e": [{"acao": "atalho", "nome": "inicio_da_pagina"}]}
+{"g": "local", "f": "deixa o computador no modo claro", "e": [{"acao": "tema", "modo": "claro"}]}
+{"g": "local", "f": "abre a tela de configurações de som", "e": [{"acao": "abrir_local", "lugar": "som"}]}
