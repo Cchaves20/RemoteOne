@@ -997,5 +997,7 @@ class WidgetOut(BaseModel):
     device_id: str | None = None
     device_name: str | None = None
     online: bool = False
+    #: Mostrar o microfone da IA por voz: computador Windows e plano com voz.
+    voz: bool = False
     botoes: list[BotaoDoWidgetOut] = []
     atalhos: list[str] = []

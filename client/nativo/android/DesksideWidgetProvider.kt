@@ -47,6 +47,7 @@ class DesksideWidgetProvider : HomeWidgetProvider() {
             )
             vista.setViewVisibility(R.id.deskside_bolinha, View.GONE)
             vista.setViewVisibility(R.id.deskside_botoes, View.GONE)
+            vista.setViewVisibility(R.id.deskside_voz, View.GONE)
             vista.setOnClickPendingIntent(R.id.deskside_raiz, abrirApp)
             return vista
         }
@@ -63,6 +64,24 @@ class DesksideWidgetProvider : HomeWidgetProvider() {
         )
         vista.setViewVisibility(R.id.deskside_botoes, View.VISIBLE)
         vista.setOnClickPendingIntent(R.id.deskside_raiz, abrirApp)
+
+        // O microfone abre o app com o endereço do painel de voz. O
+        // `homeWidget` é o que faz o `home_widget` entregar o toque ao Dart
+        // (`ouvirAberturasPeloWidget`). Quem decide se aparece é o servidor.
+        val computador = dados.getString("deskside_computador", null)
+        if (dados.getBoolean("deskside_voz", false) && computador != null) {
+            vista.setViewVisibility(R.id.deskside_voz, View.VISIBLE)
+            vista.setOnClickPendingIntent(
+                R.id.deskside_voz,
+                HomeWidgetLaunchIntent.getActivity(
+                    context,
+                    MainActivity::class.java,
+                    Uri.parse("deskside://voz?homeWidget&computador=" + Uri.encode(computador)),
+                ),
+            )
+        } else {
+            vista.setViewVisibility(R.id.deskside_voz, View.GONE)
+        }
 
         val botoes = intArrayOf(R.id.deskside_botao_0, R.id.deskside_botao_1, R.id.deskside_botao_2)
         botoes.forEachIndexed { i, botao ->

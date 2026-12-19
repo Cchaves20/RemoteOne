@@ -134,6 +134,29 @@ void main() {
     expect(vozCabe(windows, const Strings(AppLanguage.en)), isFalse);
   });
 
+  test('fora da tela de controle, escolhe um computador que aceite voz', () {
+    const mac = Device(
+        deviceId: 'mac', name: 'Mac', os: 'macos', hostname: 'h', online: true);
+    const sala =
+        Device(deviceId: 'sala', name: 'Sala', os: 'windows', hostname: 'h');
+    const escritorio = Device(
+        deviceId: 'esc',
+        name: 'Escritório',
+        os: 'windows',
+        hostname: 'h',
+        online: true);
+    final todos = [mac, sala, escritorio];
+    // O do widget, quando aceita voz.
+    expect(computadorParaVoz(todos, t, pedido: 'sala')?.deviceId, 'sala');
+    expect(computadorParaVoz(todos, t, pedido: 'mac')?.deviceId, 'esc');
+    // O último usado, depois o primeiro online.
+    expect(computadorParaVoz(todos, t, ultimo: 'sala')?.deviceId, 'sala');
+    expect(computadorParaVoz(todos, t)?.deviceId, 'esc');
+    expect(computadorParaVoz([sala], t)?.deviceId, 'sala');
+    expect(computadorParaVoz([mac], t), isNull);
+    expect(computadorParaVoz(todos, const Strings(AppLanguage.en)), isNull);
+  });
+
   test('o pedido manda o texto, e a confirmação manda só o código', () async {
     final corpos = <Map<String, dynamic>>[];
     final cliente = api((req) async {
@@ -143,8 +166,10 @@ void main() {
     });
     await cliente.pedidoDeVoz('pc1', texto: 'abre o youtube');
     await cliente.pedidoDeVoz('pc1', confirmar: 'abc');
+    await cliente.pedidoDeVoz('pc1', texto: ' oi', ditado: true);
     expect(corpos[0], {'texto': 'abre o youtube'});
     expect(corpos[1], {'texto': '', 'confirmar': 'abc'});
+    expect(corpos[2], {'texto': ' oi', 'ditado': true});
   });
 
   group('painel', () {
@@ -259,6 +284,60 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('voz-enviar')), findsNothing);
       expect(find.text(t.planoLimiteTitulo), findsOneWidget);
+    });
+
+    testWidgets('ditado manda frase por frase, com espaço, até parar',
+        (tester) async {
+      final fala = FalaFalsa();
+      final corpos = <Map>[];
+      final cliente = api((req) async {
+        corpos.add(jsonDecode(req.body) as Map);
+        return json({'desfecho': 'feito', 'mensagem': 'Digitei.'});
+      });
+      await tester.pumpWidget(telaComPainel(cliente, fala));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('voz-ditado')));
+      await tester.pump();
+      expect(find.text(t.vozDitadoExplica), findsOneWidget);
+
+      // Primeira frase: fecha pelo silêncio e a escuta recomeça sozinha.
+      fala.dizer('Oi, tudo bem?');
+      fala.falhar(FalhaDaFala.naoOuviu);
+      await tester.pump(const Duration(milliseconds: 400));
+      // Silêncio sem palavra nenhuma não manda nada nem encerra.
+      fala.falhar(FalhaDaFala.naoOuviu);
+      await tester.pump(const Duration(milliseconds: 400));
+      fala.dizer('Me chamo Caio.');
+      await tester.tap(find.byKey(const Key('voz-enviar')));
+      await tester.pumpAndSettle();
+
+      expect(corpos, [
+        {'texto': 'Oi, tudo bem?', 'ditado': true},
+        {'texto': ' Me chamo Caio.', 'ditado': true},
+      ]);
+      expect(find.text(t.vozDitadoFim), findsOneWidget);
+    });
+
+    testWidgets('ditado recusado para e mostra o porquê', (tester) async {
+      final fala = FalaFalsa();
+      var pedidos = 0;
+      final cliente = api((req) async {
+        pedidos++;
+        return json({'desfecho': 'recusado', 'mensagem': 'Número de cartão.'});
+      });
+      await tester.pumpWidget(telaComPainel(cliente, fala));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('voz-ditado')));
+      await tester.pump();
+      fala.dizer('4111 1111 1111 1111');
+      fala.falhar(FalhaDaFala.naoOuviu);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(pedidos, 1);
+      expect(find.text('Número de cartão.'), findsOneWidget);
+      expect(fala.cancelou, isTrue);
     });
 
     testWidgets('IA não pronta atualiza o estado do botão', (tester) async {

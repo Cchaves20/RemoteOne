@@ -4,6 +4,7 @@
 <resources>
     <string name="deskside_widget_descricao">Seu computador e três botões, escolhidos em Configurações › Widgets no app.</string>
     <string name="deskside_widget_abra_o_app">Abra o Deskside para configurar o widget.</string>
+    <string name="deskside_widget_falar">Falar com o computador</string>
 
     <style name="DesksideWidgetBotao">
         <item name="android:background">@drawable/deskside_widget_botao</item>

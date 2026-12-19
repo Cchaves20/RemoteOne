@@ -63,6 +63,9 @@ struct EntradaDoWidget: TimelineEntry {
     let computador: String
     let nome: String
     let online: Bool
+    /// O microfone da IA por voz: computador Windows e plano com voz (o
+    /// servidor decide, ver `backend/app/widget.py`).
+    let voz: Bool
     let botoes: [BotaoNoWidget]
     /// Quando não há o que mostrar: sem login, sem computador, sem rede.
     let aviso: String?
@@ -72,6 +75,7 @@ struct EntradaDoWidget: TimelineEntry {
         computador: "",
         nome: "Meu computador",
         online: true,
+        voz: false,
         botoes: [
             BotaoNoWidget(tipo: "apresentacao", nomeDaAutomacao: nil, automacao: ""),
             BotaoNoWidget(tipo: "tocar_pausar", nomeDaAutomacao: nil, automacao: ""),
@@ -82,7 +86,8 @@ struct EntradaDoWidget: TimelineEntry {
 
     static func comAviso(_ texto: String) -> EntradaDoWidget {
         EntradaDoWidget(
-            date: Date(), computador: "", nome: "", online: false, botoes: [], aviso: texto
+            date: Date(), computador: "", nome: "", online: false, voz: false, botoes: [],
+            aviso: texto
         )
     }
 }
@@ -135,6 +140,7 @@ struct Provedor: TimelineProvider {
                 computador: computador,
                 nome: (json["device_name"] as? String) ?? computador,
                 online: (json["online"] as? Bool) ?? false,
+                voz: (json["voz"] as? Bool) ?? false,
                 botoes: Array(botoes),
                 aviso: nil
             )
@@ -276,6 +282,23 @@ struct VistaDoWidget: View {
                 .font(.headline)
                 .foregroundStyle(CoresDeskside.texto)
                 .lineLimit(1)
+            if entrada.voz {
+                Spacer(minLength: 4)
+                // Abre o app direto no painel de voz deste computador. O
+                // `homeWidget` no endereço é o que o `home_widget` procura
+                // para entregar o toque ao Dart (`ouvirAberturasPeloWidget`).
+                Link(
+                    destination: URL(
+                        string: "deskside://voz?homeWidget&computador=\(entrada.computador)")!
+                ) {
+                    Image(systemName: "mic.fill")
+                        .font(.body)
+                        .foregroundStyle(CoresDeskside.aoVivo)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(CoresDeskside.tecla))
+                }
+                .accessibilityLabel("Falar com o computador")
+            }
         }
     }
 

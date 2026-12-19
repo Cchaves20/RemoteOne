@@ -132,9 +132,7 @@ def test_automacao_de_outra_conta_e_recusada():
 
 def test_botao_de_automacao_sem_automacao_e_recusado():
     headers, _ = _auth("widget9@example.com")
-    resp = client.put(
-        "/api/v1/widget", json={"botoes": [{"tipo": "automacao"}]}, headers=headers
-    )
+    resp = client.put("/api/v1/widget", json={"botoes": [{"tipo": "automacao"}]}, headers=headers)
     assert resp.status_code == 422
 
 
@@ -192,3 +190,23 @@ def test_excluir_a_conta_leva_o_widget_junto():
 
 def test_sem_login_401():
     assert client.get("/api/v1/widget").status_code == 401
+
+
+def test_microfone_so_para_windows_com_plano_de_voz():
+    from datetime import UTC, datetime, timedelta
+
+    headers, uid = _auth("widget-voz@example.com")
+    _add_device(uid, "dev-voz")
+    assert client.get("/api/v1/widget", headers=headers).json()["voz"] is True
+
+    with SessionLocal() as db:
+        db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = "macos"
+        db.commit()
+    assert client.get("/api/v1/widget", headers=headers).json()["voz"] is False
+
+    with SessionLocal() as db:
+        db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = "windows"
+        user = db.get(User, uid)
+        user.plano_ate = datetime.now(UTC) - timedelta(seconds=1)
+        db.commit()
+    assert client.get("/api/v1/widget", headers=headers).json()["voz"] is False

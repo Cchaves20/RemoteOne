@@ -8,11 +8,14 @@ import '../models/automation.dart';
 import '../models/device.dart';
 import '../services/app_state.dart';
 import '../services/atalhos_do_icone.dart';
+import '../services/fala.dart';
 import '../services/saudacao.dart';
 import '../theme.dart';
 import '../widgets/campo_de_codigo.dart';
 import '../widgets/identidade.dart';
+import '../widgets/botao_de_voz.dart';
 import '../widgets/links_legais.dart';
+import '../widgets/painel_de_voz.dart';
 import '../widgets/plano.dart';
 import '../widgets/pulse.dart';
 import '../widgets/transitions.dart';
@@ -42,6 +45,9 @@ class _DevicesScreenState extends State<DevicesScreen>
 
   /// O pedido de aceite dos termos está na tela: não abre outro por cima.
   bool _pedindoTermos = false;
+
+  /// O reconhecimento de voz do celular, criado no primeiro uso.
+  Fala? _fala;
 
   @override
   void initState() {
@@ -100,7 +106,13 @@ class _DevicesScreenState extends State<DevicesScreen>
         !state.isAuthenticated) {
       return;
     }
-    final id = automacaoDoAtalho(state.tomarAtalho()!);
+    final tipo = state.tomarAtalho()!;
+    final computador = computadorDoAtalhoDeVoz(tipo);
+    if (computador != null) {
+      _falarPeloAtalho(computador);
+      return;
+    }
+    final id = automacaoDoAtalho(tipo);
     if (id == null) return;
     _rodandoAtalho = true;
     // Depois do quadro: este método é chamado de dentro de um
@@ -123,6 +135,40 @@ class _DevicesScreenState extends State<DevicesScreen>
           return;
         }
         await runAutomationFlow(context, state, automacao);
+      } finally {
+        _rodandoAtalho = false;
+      }
+    });
+  }
+
+  /// "Falar com o computador" (atalho do ícone ou microfone do widget): abre
+  /// o painel de voz aqui mesmo, sem a tela de controle. [pedido] é o
+  /// computador do widget, ou vazio para escolher (ver `computadorParaVoz`).
+  void _falarPeloAtalho(String pedido) {
+    final state = widget.state;
+    _rodandoAtalho = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (state.devices.isEmpty) await state.recarregar();
+        if (!mounted) return;
+        final d = computadorParaVoz(state.devices, state.t,
+            pedido: pedido, ultimo: state.ultimoComputador);
+        if (d == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(state.t.vozSemComputador)),
+          );
+          return;
+        }
+        // O modelo começa a subir enquanto a pessoa fala, como na tela de
+        // controle. Falhar aqui não importa: o pedido carrega se precisar.
+        unawaited(state.api.prepararVoz(d.deviceId).then((_) {}, onError: (_) {}));
+        await abrirPainelDeVoz(
+          context,
+          api: state.api,
+          t: state.t,
+          deviceId: d.deviceId,
+          fala: _fala ??= FalaDoSistema(),
+        );
       } finally {
         _rodandoAtalho = false;
       }

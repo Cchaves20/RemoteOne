@@ -1228,8 +1228,10 @@ class ApiClient {
   /// Espera bem mais que o normal: na primeira vez o computador ainda pode
   /// estar carregando o modelo, e depois abrindo o programa pedido. O
   /// servidor desiste em 90 s; aqui, um pouco depois dele.
+  ///
+  /// [ditado]: o texto é para escrever como está, sem passar pela IA.
   Future<ResultadoDeVoz> pedidoDeVoz(String deviceId,
-      {String texto = '', String? confirmar}) async {
+      {String texto = '', String? confirmar, bool ditado = false}) async {
     final res = await _http
         .post(
           _uri('/api/v1/devices/$deviceId/voz'),
@@ -1237,6 +1239,7 @@ class ApiClient {
           body: jsonEncode({
             'texto': texto,
             if (confirmar != null) 'confirmar': confirmar,
+            if (ditado) 'ditado': true,
           }),
         )
         .timeout(const Duration(seconds: 95));

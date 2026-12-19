@@ -102,12 +102,35 @@ def registrar_no_manifesto() -> None:
             falhar(f"'{exigido}' deveria aparecer uma vez em {MANIFESTO}")
 
 
+# O microfone do widget abre o app com um endereço (`deskside://voz?...`),
+# que o `home_widget` entrega ao Dart. O app não tem rotas por endereço: sem
+# isto, o Flutter tentaria abrir o endereço como uma tela e daria erro.
+SEM_LINKS = (
+    '\n            <meta-data android:name="flutter_deeplinking_enabled"'
+    ' android:value="false" />'
+)
+
+
+def desligar_links_do_flutter() -> None:
+    texto = MANIFESTO.read_text(encoding="utf-8")
+    if "flutter_deeplinking_enabled" not in texto:
+        atividade = texto.find('android:name=".MainActivity"')
+        if atividade < 0:
+            falhar(f"sem a MainActivity em {MANIFESTO}")
+        fim_da_tag = texto.find(">", atividade)
+        texto = texto[: fim_da_tag + 1] + SEM_LINKS + texto[fim_da_tag + 1 :]
+        MANIFESTO.write_text(texto, encoding="utf-8")
+    if texto.count("flutter_deeplinking_enabled") != 1:
+        falhar(f"'flutter_deeplinking_enabled' deveria aparecer uma vez em {MANIFESTO}")
+
+
 def main() -> None:
     if not MANIFESTO.exists():
         falhar(f"sem {MANIFESTO} - rode a partir de client/, depois do flutter create")
     copiar_provedor()
     copiar_recursos()
     registrar_no_manifesto()
+    desligar_links_do_flutter()
     print("widget do Android pronto")
 
 

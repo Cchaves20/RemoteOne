@@ -12,6 +12,13 @@
 /// mostrar pelo `home_widget`. E os botões rodam **este** código em segundo
 /// plano (`aoTocarNoWidget`), sem abrir o app — com o mesmo login, o mesmo
 /// cliente da API e os mesmos textos.
+///
+/// ## O microfone
+///
+/// Nos dois sistemas, o microfone do widget **abre** o app (falar precisa da
+/// tela): pelo endereço `deskside://voz?homeWidget&computador=<id>`, que o
+/// `home_widget` entrega a [ouvirAberturasPeloWidget]. Daí em diante é o mesmo
+/// caminho do atalho do ícone (`AppState.atalhoPendente`).
 library;
 
 import 'dart:ui' as ui;
@@ -35,6 +42,7 @@ const _chaveNome = 'deskside_nome';
 const _chaveOnline = 'deskside_online';
 const _chaveComputador = 'deskside_computador';
 const _chaveAviso = 'deskside_aviso';
+const _chaveVoz = 'deskside_voz';
 String _chaveBotao(int i, String campo) => 'deskside_botao_${i}_$campo';
 
 bool get _ehAndroid => defaultTargetPlatform == TargetPlatform.android;
@@ -91,6 +99,9 @@ Future<void> _gravarAndroid(ConfigDoWidget? w, Strings t) async {
   );
   await HomeWidget.saveWidgetData<String>(_chaveNome, w?.deviceName ?? w?.deviceId);
   await HomeWidget.saveWidgetData<bool>(_chaveOnline, w?.online ?? false);
+  // A IA por voz só entende português por enquanto (ver `vozCabe`).
+  await HomeWidget.saveWidgetData<bool>(
+      _chaveVoz, (w?.voz ?? false) && t.lang == AppLanguage.ptBr);
   await HomeWidget.saveWidgetData<String>(_chaveComputador, w?.deviceId);
   final botoes = w?.botoes ?? const <BotaoDoWidget>[];
   for (var i = 0; i < 3; i++) {
@@ -109,6 +120,29 @@ Future<void> registrarToquesDoWidget() async {
   try {
     await HomeWidget.registerInteractivityCallback(aoTocarNoWidget);
   } catch (_) {}
+}
+
+/// O pedido de atalho (`voz:<computador>`) de um endereço aberto pelo
+/// microfone do widget, ou `null` se o endereço não for dele.
+String? atalhoDoEndereco(Uri? uri) {
+  if (uri == null || uri.scheme != 'deskside' || uri.host != 'voz') return null;
+  return 'voz:${uri.queryParameters['computador'] ?? ''}';
+}
+
+/// Entrega a [aoAbrir] o pedido do microfone do widget: o que abriu o app do
+/// zero e os toques com o app já aberto. Nunca lança.
+Future<void> ouvirAberturasPeloWidget(void Function(String atalho) aoAbrir) async {
+  void entregar(Uri? uri) {
+    final atalho = atalhoDoEndereco(uri);
+    if (atalho != null) aoAbrir(atalho);
+  }
+
+  try {
+    HomeWidget.widgetClicked.listen(entregar, onError: (_) {});
+    entregar(await HomeWidget.initiallyLaunchedFromHomeWidget());
+  } catch (_) {
+    // Sistema sem widget (web, desktop): nada a ouvir.
+  }
 }
 
 /// Mantém o widget em dia com o app: publica quando a escolha do widget ou o

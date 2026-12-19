@@ -17,6 +17,22 @@ void main() {
     expect(itens.first.type, 'automacao:a1');
   });
 
+  test('com a IA por voz, ela vem primeiro e sobram três automações', () {
+    final itens = itensDoIcone([
+      for (var i = 1; i <= 6; i++) automacao('a$i', 'Rotina $i'),
+    ], voz: 'Falar com o computador');
+    expect(itens.map((i) => i.localizedTitle), [
+      'Falar com o computador',
+      'Rotina 1',
+      'Rotina 2',
+      'Rotina 3',
+    ]);
+    expect(computadorDoAtalhoDeVoz(itens.first.type), '');
+    expect(computadorDoAtalhoDeVoz('voz:pc1'), 'pc1');
+    expect(computadorDoAtalhoDeVoz('automacao:a1'), isNull);
+    expect(automacaoDoAtalho(itens.first.type), isNull);
+  });
+
   test('automação ainda não salva não vira atalho', () {
     // Sem id, o atalho não teria o que pedir ao servidor.
     expect(itensDoIcone([automacao('', 'Rascunho')]), isEmpty);

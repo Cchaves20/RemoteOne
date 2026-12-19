@@ -128,6 +128,19 @@ definir NSLocalNetworkUsageDescription string \
 
 definir NSFaceIDUsageDescription string "Desbloquear o Deskside"
 
+# O endereço `deskside://`: o microfone do widget abre o app por ele, direto
+# no painel de voz (`deskside://voz?homeWidget&computador=...`). Recria a
+# lista inteira para rodar duas vezes sem duplicar.
+/usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$PLIST" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string deskside" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string deskside" "$PLIST"
+# O app não tem rotas por endereço: o Flutter não deve tentar abrir o
+# `deskside://voz` como uma tela (quem o trata é o `home_widget`).
+definir FlutterDeepLinkingEnabled bool false
+
 # --- 3. Nome embaixo do ícone ----------------------------------------------
 # Sem isto o iPhone mostra "Deskside Client": o `flutter create` usa o
 # `--project-name` (deskside_client) como nome visível. O nome do projeto

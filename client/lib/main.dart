@@ -13,6 +13,7 @@ import 'services/atalhos_do_icone.dart';
 import 'services/widget_da_tela.dart';
 import 'theme.dart';
 import 'widgets/barra_do_sistema.dart';
+import 'widgets/botao_de_voz.dart';
 
 
 Future<void> main() async {
@@ -35,11 +36,15 @@ Future<void> main() async {
   // acompanha as automações da conta. Ver `services/atalhos_do_icone.dart`.
   final atalhos = AtalhosDoIcone();
   atalhos.iniciar(state.receberAtalho);
-  state.addListener(() => atalhos.sincronizar(state.automacoesDoIcone));
+  state.addListener(() => atalhos.sincronizar(state.automacoesDoIcone,
+      voz: state.devices.any((d) => vozCabe(d, state.t)) ? state.t.vozAtalho : null));
 
   // O widget da tela inicial acompanha a escolha salva em Configurações ›
   // Widgets. Ver `services/widget_da_tela.dart`.
   registrarToquesDoWidget();
+  // O microfone do widget abre o app com um pedido de voz: o mesmo caminho
+  // dos atalhos do ícone.
+  ouvirAberturasPeloWidget(state.receberAtalho);
   final widgetDaTela = SincronizadorDoWidget();
   state.addListener(() => widgetDaTela.sincronizar(
       state.widget, state.isAuthenticated, state.t, state.language));

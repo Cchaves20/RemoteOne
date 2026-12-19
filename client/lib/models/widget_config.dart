@@ -70,6 +70,7 @@ class ConfigDoWidget {
     this.deviceId,
     this.deviceName,
     this.online = false,
+    this.voz = false,
     this.botoes = const [],
     this.atalhos = const [],
   });
@@ -77,6 +78,9 @@ class ConfigDoWidget {
   final String? deviceId;
   final String? deviceName;
   final bool online;
+
+  /// O widget mostra o microfone da IA por voz (Windows, plano com voz).
+  final bool voz;
   final List<BotaoDoWidget> botoes;
 
   /// As automações ao segurar o ícone do app. Vazio = as primeiras da lista.
@@ -86,6 +90,7 @@ class ConfigDoWidget {
         deviceId: json['device_id'] as String?,
         deviceName: json['device_name'] as String?,
         online: json['online'] as bool? ?? false,
+        voz: json['voz'] as bool? ?? false,
         // `whereType` e não o `?elemento` da sintaxe nova: o pubspec ainda
         // aceita Dart 3.4, que não a conhece.
         botoes: [

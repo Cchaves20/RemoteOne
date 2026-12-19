@@ -5,6 +5,10 @@
 /// Daqui: tocar no microfone grande envia; alguns segundos de silêncio também;
 /// o "x" fecha sem mandar nada (ver `docs/ia-por-voz.md`, "Para o usuário").
 ///
+/// No modo ditado, cada frase fechada vai direto para o campo em foco no
+/// computador, sem passar pela IA, e o painel volta a ouvir — até a pessoa
+/// tocar no microfone de novo.
+///
 /// As frases do resultado vêm prontas do computador. O painel só escolhe o
 /// ícone e, quando o computador pede, mostra o botão de confirmar.
 library;
@@ -78,6 +82,21 @@ class _PainelDeVozState extends State<PainelDeVoz> {
   _Fase _fase = _Fase.preparando;
   String _texto = '';
 
+  /// Modo ditado: o que se fala é escrito como está, frase por frase.
+  bool _ditado = false;
+
+  /// O que já foi mandado neste ditado (para a pessoa ver o texto crescer).
+  String _escrito = '';
+  int _frases = 0;
+  bool _parandoDitado = false;
+
+  /// As frases vão uma de cada vez, na ordem em que foram ditas.
+  Future<void> _fila = Future.value();
+
+  /// A escuta recomeça logo depois de fechar uma frase; o sistema precisa
+  /// de um instante para encerrar a anterior.
+  static const _entreFrases = Duration(milliseconds: 300);
+
   /// O que o computador respondeu, ou uma falha daqui (microfone, rede) no
   /// mesmo formato — o desenho do resultado é um só.
   ResultadoDeVoz? _resultado;
@@ -103,6 +122,9 @@ class _PainelDeVozState extends State<PainelDeVoz> {
       _fase = _Fase.preparando;
       _texto = '';
       _resultado = null;
+      _escrito = '';
+      _frases = 0;
+      _parandoDitado = false;
     });
     final falha = await widget.fala.preparar();
     if (!mounted) return;
@@ -111,23 +133,114 @@ class _PainelDeVozState extends State<PainelDeVoz> {
       return;
     }
     setState(() => _fase = _Fase.ouvindo);
-    await widget.fala.ouvir(
-      aoOuvir: (texto, fim) {
-        if (!mounted || _fase != _Fase.ouvindo) return;
-        setState(() => _texto = texto);
-        if (fim) _enviar();
-      },
-      aoFalhar: (falha) {
-        if (!mounted || _fase != _Fase.ouvindo) return;
-        // "Não ouvi" com texto já na tela é o silêncio do fim: manda o que
-        // tem. Sem texto, o próprio envio diz que não ouviu.
-        if (falha == FalhaDaFala.naoOuviu) {
-          _enviar();
-        } else {
-          _mostrarFalha(falha);
-        }
-      },
-    );
+    await _ouvir();
+  }
+
+  Future<void> _ouvir() => widget.fala.ouvir(
+        aoOuvir: (texto, fim) {
+          if (!mounted || _fase != _Fase.ouvindo) return;
+          setState(() => _texto = texto);
+          if (fim) _ditado ? _ditarFrase() : _enviar();
+        },
+        aoFalhar: (falha) {
+          if (!mounted || _fase != _Fase.ouvindo) return;
+          // "Não ouvi" com texto já na tela é o silêncio do fim: manda o que
+          // tem. Sem texto, o próprio envio diz que não ouviu. No ditado, o
+          // silêncio só quer dizer que a pessoa está pensando.
+          if (falha == FalhaDaFala.naoOuviu) {
+            _ditado ? _ditarFrase() : _enviar();
+          } else {
+            _mostrarFalha(falha);
+          }
+        },
+      );
+
+  /// Uma frase do ditado fechou: entra na fila e a escuta recomeça.
+  void _ditarFrase() {
+    final frase = _texto.trim();
+    if (frase.isNotEmpty) {
+      // O espaço da frente separa esta da anterior, lá no computador.
+      final texto = _frases == 0 ? frase : ' $frase';
+      setState(() {
+        _frases++;
+        _escrito += texto;
+        _texto = '';
+      });
+      _fila = _fila.then((_) => _mandarFrase(texto));
+    }
+    if (_parandoDitado) {
+      _fila.then((_) => _encerrarDitado());
+      return;
+    }
+    Future.delayed(_entreFrases, () {
+      if (mounted && _fase == _Fase.ouvindo && _ditado && !_parandoDitado) {
+        _ouvir();
+      }
+    });
+  }
+
+  Future<void> _mandarFrase(String texto) async {
+    if (!mounted || _fase == _Fase.resultado) return;
+    ResultadoDeVoz r;
+    try {
+      r = await widget.api
+          .pedidoDeVoz(widget.deviceId, texto: texto, ditado: true);
+    } catch (e) {
+      if (!mounted) return;
+      if (ehLimiteDePlano(e)) {
+        widget.fala.cancelar();
+        Navigator.of(context).pop(e.toString());
+        return;
+      }
+      r = ResultadoDeVoz(
+        desfecho: 'erro',
+        mensagem: e is ApiException ? e.message : t.vozFalhaDaFala,
+      );
+    }
+    if (!mounted || r.desfecho == 'feito') return;
+    // Recusa, aviso ou erro: o ditado para e mostra o porquê.
+    final estado = r.voz;
+    if (estado != null) widget.aoMudarEstado?.call(estado);
+    if (_fase == _Fase.ouvindo) widget.fala.cancelar();
+    setState(() {
+      _fase = _Fase.resultado;
+      _texto = _escrito;
+      _resultado = r;
+    });
+  }
+
+  /// O toque no microfone durante o ditado: fecha a última frase e encerra.
+  Future<void> _pararDitado() async {
+    if (_fase != _Fase.ouvindo || _parandoDitado) return;
+    _parandoDitado = true;
+    if (_texto.trim().isEmpty) {
+      await widget.fala.cancelar();
+      _fila.then((_) => _encerrarDitado());
+      return;
+    }
+    await widget.fala.parar();
+  }
+
+  void _encerrarDitado() {
+    if (!mounted || _fase == _Fase.resultado) return;
+    setState(() {
+      _fase = _Fase.resultado;
+      _texto = _escrito;
+      _resultado = _frases == 0
+          ? ResultadoDeVoz(desfecho: 'erro', mensagem: t.vozNaoOuvi)
+          : ResultadoDeVoz(desfecho: 'feito', mensagem: t.vozDitadoFim);
+    });
+  }
+
+  /// Liga ou desliga o ditado. No meio de um ditado, desligar encerra.
+  void _trocarModo() {
+    if (_ditado && _frases > 0 && _fase == _Fase.ouvindo) {
+      _pararDitado();
+      setState(() => _ditado = false);
+      return;
+    }
+    setState(() => _ditado = !_ditado);
+    if (_fase == _Fase.resultado) _comecar();
   }
 
   void _mostrarFalha(FalhaDaFala falha) {
@@ -211,6 +324,16 @@ class _PainelDeVozState extends State<PainelDeVoz> {
                     ),
                   ),
                 ),
+                TextButton.icon(
+                  key: const Key('voz-ditado'),
+                  onPressed: _fase == _Fase.enviando ? null : _trocarModo,
+                  style: TextButton.styleFrom(
+                    foregroundColor: _ditado ? auroraCyan : Colors.white70,
+                  ),
+                  icon: Icon(_ditado ? Icons.keyboard : Icons.keyboard_outlined,
+                      size: 20),
+                  label: Text(t.vozDitado),
+                ),
                 IconButton(
                   key: const Key('voz-fechar'),
                   tooltip: t.cancel,
@@ -243,23 +366,25 @@ class _PainelDeVozState extends State<PainelDeVoz> {
         // celular entendeu antes de mandar.
         ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
-          child: Text(
-            _texto.isEmpty ? t.vozPodeFalar : _texto,
-            key: const Key('voz-texto'),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: _texto.isEmpty ? Colors.white54 : Colors.white,
-              fontSize: 18,
-            ),
-          ),
+          child: _ditado
+              ? _textoDoDitado()
+              : Text(
+                  _texto.isEmpty ? t.vozPodeFalar : _texto,
+                  key: const Key('voz-texto'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _texto.isEmpty ? Colors.white54 : Colors.white,
+                    fontSize: 18,
+                  ),
+                ),
         ),
         const SizedBox(height: 16),
         Semantics(
           button: true,
-          label: t.vozToqueParaEnviar,
+          label: _ditado ? t.vozToqueParaParar : t.vozToqueParaEnviar,
           child: InkResponse(
             key: const Key('voz-enviar'),
-            onTap: ouvindo ? _pararDeOuvir : null,
+            onTap: ouvindo ? (_ditado ? _pararDitado : _pararDeOuvir) : null,
             radius: 44,
             child: Container(
               width: 76,
@@ -274,9 +399,32 @@ class _PainelDeVozState extends State<PainelDeVoz> {
           ),
         ),
         const SizedBox(height: 10),
-        Text(t.vozToqueParaEnviar,
+        Text(_ditado ? t.vozToqueParaParar : t.vozToqueParaEnviar,
             style: const TextStyle(color: Colors.white54, fontSize: 13)),
       ],
+    );
+  }
+
+  /// O que já foi escrito, apagado, e a frase de agora, acesa.
+  Widget _textoDoDitado() {
+    if (_escrito.isEmpty && _texto.isEmpty) {
+      return Text(t.vozDitadoExplica,
+          key: const Key('voz-texto'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white54, fontSize: 16));
+    }
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(
+            text: _escrito, style: const TextStyle(color: Colors.white54)),
+        if (_texto.isNotEmpty)
+          TextSpan(text: _escrito.isEmpty ? _texto : ' $_texto'),
+      ]),
+      key: const Key('voz-texto'),
+      textAlign: TextAlign.center,
+      maxLines: 6,
+      overflow: TextOverflow.fade,
+      style: const TextStyle(color: Colors.white, fontSize: 18),
     );
   }
 

@@ -24,6 +24,18 @@ roda no servidor, e nenhum pedido fica guardado.
 
 Cada pedido é tratado sozinho: não há memória entre pedidos.
 
+**Ditado.** O botão "Ditado" no painel troca de modo: cada frase vai direto
+para onde o cursor estiver no computador, sem passar pela IA, com um espaço
+entre uma frase e outra, e o painel volta a ouvir sozinho. Toque no
+microfone encerra. Número de cartão continua recusado.
+
+**Sem abrir a tela de controle.** Segurar o ícone do app mostra "Falar com o
+computador" (quando algum computador pareado é Windows), e o widget mostra um
+microfone ao lado do nome do computador (Windows e plano com voz). Os dois
+abrem o painel de voz na lista de computadores, depois do desbloqueio do app.
+O atalho do ícone fala com o último computador usado (senão, o primeiro
+online); o widget, com o computador dele.
+
 ## Peças
 
 **Celular.** Reconhecimento de voz do próprio sistema, em português. Só o texto
@@ -53,6 +65,12 @@ parâmetros, licença comercial livre) rodando com o llama.cpp dentro do agente.
 | `digitar(texto)` | "escreve: chego em 10 minutos" | existe (entrada de teclado) |
 | `atalho(teclas)` | "fecha essa aba", "tela cheia" | existe; só atalhos de uma lista fixa |
 | `ler_e_clicar(alvo)` | "abre o primeiro vídeo" | nova (meio-termo, abaixo) |
+| `atalho` de rolagem | "desce a página", "volta para o topo" | PageDown/PageUp, Ctrl+Home/End |
+| `informar(o_que)` | "quanto de bateria tem?" | bateria, memória, processador, disco, programas abertos; a resposta é montada no agente |
+| `abrir_local(lugar)` | "abre a pasta de downloads", "configurações de Wi-Fi" | só endereços `shell:` e `ms-settings:` de uma lista fixa |
+| `tema(modo)` | "liga o modo escuro" | registro do Windows (apps e sistema) |
+| `rodar_automacao(nome)` | "roda a automação modo reunião" | o servidor manda as automações da conta junto; a que fecha programas ou desliga pede confirmação |
+| `escrever_em(campo, texto)` | "escreve no assunto reunião amanhã" | foca o campo pelo nome (acessibilidade) e cola; campo de senha ou de pagamento é recusado |
 | `nao_consigo(motivo)` | "clica no botão azul" | nova: dispara o aviso |
 | `recusar(motivo)` | "compra esse fone" | nova: trava financeira |
 
@@ -61,6 +79,10 @@ primeira que não puder fazer.
 
 Se o modelo pedir `abrir_site` de algo que é um programa instalado (Spotify) e
 a pessoa não disse "site", "web" ou "navegador", o agente abre o programa.
+
+Nome de programa falado errado ("spotfy", "bloco de nota") ainda acha o
+instalado: uma letra de diferença em nomes de 5 a 7 letras, duas a partir de
+8; nomes de até 4 letras precisam bater exatos.
 
 ## Meio-termo: ler a janela pela acessibilidade
 
@@ -259,6 +281,14 @@ fica salvo); o modelo em si carrega em 4,9 s.
 - iPhone: o reconhecimento pontua sozinho (vírgula, ponto, interrogação)
   pela pausa e pela entonação, no iOS 16+. Falta testar numa build nova.
 - Falta: testar o passo 4 no Dell (x64, placa de vídeo).
+- 19/12, feito no código e nos testes, falta testar no computador e no
+  celular: rolagem, perguntas sobre o computador, pastas e configurações,
+  tema, automação pelo nome, nome de programa tolerante, escrever num campo
+  pelo nome, ditado, e a voz pelo atalho do ícone e pelo widget. As
+  instruções do modelo mudaram: a primeira carga refaz o prefixo salvo uma
+  vez. O widget do iPhone abre o app pelo endereço `deskside://voz`, que
+  `scripts/preparar-ios.sh` registra (e o Flutter não trata endereços como
+  telas, nos dois sistemas).
 
 ## Ordem de entrega
 

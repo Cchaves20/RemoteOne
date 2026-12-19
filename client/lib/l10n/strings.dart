@@ -2293,6 +2293,27 @@ class Strings {
       "Envoi à l'ordinateur…", 'Enviando a la computadora…');
   String get vozFalarDeNovo =>
       _t('Falar de novo', 'Speak again', '再说一次', 'Reparler', 'Hablar de nuevo');
+  String get vozAtalho => _t('Falar com o computador', 'Talk to the computer',
+      '对电脑说话', "Parler à l'ordinateur", 'Hablar con la computadora');
+  String get vozSemComputador => _t(
+      'Nenhum computador pareado aceita a IA por voz (precisa ser Windows).',
+      'No paired computer supports voice AI (it must be Windows).',
+      '没有已配对的电脑支持语音 AI（需要 Windows）。',
+      "Aucun ordinateur associé ne prend en charge l'IA vocale (Windows requis).",
+      'Ninguna computadora vinculada admite la IA por voz (debe ser Windows).');
+  String get vozDitado =>
+      _t('Ditado', 'Dictation', '听写', 'Dictée', 'Dictado');
+  String get vozDitadoExplica => _t(
+      'O que você falar vai sendo escrito onde o cursor estiver no computador.',
+      'What you say is typed wherever the cursor is on the computer.',
+      '您说的话会输入到电脑上光标所在的位置。',
+      "Ce que vous dites est écrit là où se trouve le curseur sur l'ordinateur.",
+      'Lo que digas se escribe donde esté el cursor en la computadora.');
+  String get vozToqueParaParar => _t('Toque no microfone para parar',
+      'Tap the microphone to stop', '点击麦克风停止',
+      'Touchez le micro pour arrêter', 'Toca el micrófono para parar');
+  String get vozDitadoFim => _t('Ditado encerrado.', 'Dictation finished.',
+      '听写已结束。', 'Dictée terminée.', 'Dictado terminado.');
   String get vozConfirmar =>
       _t('Confirmar', 'Confirm', '确认', 'Confirmer', 'Confirmar');
   String get vozNaoOuvi => _t('Não ouvi nada. Fale de novo.',

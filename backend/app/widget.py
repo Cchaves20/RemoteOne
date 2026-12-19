@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import fatias
+from app import cobranca, fatias, plano
 from app.auth import get_current_user
 from app.db import get_db
 from app.models import Automation, Device, User, WidgetConfig
@@ -29,11 +29,7 @@ router = APIRouter(prefix="/api/v1", tags=["widget"])
 
 
 def _computadores(db: Session, user: User) -> list[Device]:
-    return list(
-        db.scalars(
-            select(Device).where(Device.user_id == user.id).order_by(Device.id)
-        )
-    )
+    return list(db.scalars(select(Device).where(Device.user_id == user.id).order_by(Device.id)))
 
 
 def _automacoes(db: Session, user: User) -> list[Automation]:
@@ -63,9 +59,7 @@ def montar(db: Session, user: User) -> WidgetOut:
     computadores = _computadores(db, user)
     automacoes = {a.automation_id: a for a in _automacoes(db, user)}
 
-    escolhido = next(
-        (d for d in computadores if d.device_id == dados.get("device_id")), None
-    )
+    escolhido = next((d for d in computadores if d.device_id == dados.get("device_id")), None)
     computador = escolhido or (computadores[0] if computadores else None)
 
     if "botoes" in dados:
@@ -105,6 +99,9 @@ def montar(db: Session, user: User) -> WidgetOut:
         device_id=computador.device_id if computador else None,
         device_name=computador.name if computador else None,
         online=fatias.esta_online(computador.device_id) if computador else False,
+        voz=computador is not None
+        and computador.os.lower() == "windows"
+        and plano.permite(cobranca.plano_de(user), plano.Recurso.VOZ),
         botoes=botoes,
         atalhos=atalhos,
     )

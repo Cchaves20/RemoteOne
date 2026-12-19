@@ -33,6 +33,19 @@
             android:textColor="#EEF0FF"
             android:textSize="15sp"
             android:textStyle="bold" />
+
+        <!-- O microfone da IA por voz: abre o app direto no painel de voz. -->
+        <TextView
+            android:id="@+id/deskside_voz"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/deskside_widget_botao"
+            android:contentDescription="@string/deskside_widget_falar"
+            android:gravity="center"
+            android:text="🎤"
+            android:textSize="16sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout

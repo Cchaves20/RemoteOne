@@ -12,6 +12,20 @@ import 'package:deskside_client/services/widget_da_tela.dart';
 void main() {
   const t = Strings(AppLanguage.ptBr);
 
+  test('o microfone do widget vira um pedido de voz para aquele computador',
+      () {
+    expect(
+        atalhoDoEndereco(
+            Uri.parse('deskside://voz?homeWidget&computador=pc1')),
+        'voz:pc1');
+    expect(atalhoDoEndereco(Uri.parse('deskside://voz?homeWidget')), 'voz:');
+    expect(atalhoDoEndereco(Uri.parse('deskside://widget/botao?i=0')), isNull);
+    expect(atalhoDoEndereco(Uri.parse('https://voz/?computador=pc1')), isNull);
+    expect(atalhoDoEndereco(null), isNull);
+    expect(ConfigDoWidget.fromJson({'voz': true}).voz, isTrue);
+    expect(ConfigDoWidget.fromJson({}).voz, isFalse);
+  });
+
   group('textoDoBotao', () {
     test('símbolo em cima, nome embaixo', () {
       expect(

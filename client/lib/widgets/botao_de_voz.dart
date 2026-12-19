@@ -25,6 +25,18 @@ import 'plano.dart';
 bool vozCabe(Device device, Strings t) =>
     device.os.toLowerCase() == 'windows' && t.lang == AppLanguage.ptBr;
 
+/// Com qual computador falar quando o pedido vem de fora da tela de controle
+/// (atalho do ícone, microfone do widget): o [pedido], se aceita voz; senão o
+/// usado por [ultimo]; senão o primeiro online; senão o primeiro que aceita.
+Device? computadorParaVoz(List<Device> devices, Strings t,
+    {String pedido = '', String? ultimo}) {
+  final aceitam = devices.where((d) => vozCabe(d, t)).toList();
+  return aceitam.where((d) => d.deviceId == pedido).firstOrNull ??
+      aceitam.where((d) => d.deviceId == ultimo).firstOrNull ??
+      aceitam.where((d) => d.online).firstOrNull ??
+      aceitam.firstOrNull;
+}
+
 /// A IA por voz de um computador, enquanto a tela de controle está aberta.
 class VozDoComputador extends ChangeNotifier {
   VozDoComputador({
