@@ -44,6 +44,9 @@ pub const ESPERA_DA_PAGINA: std::time::Duration = std::time::Duration::from_secs
 const ENTRE_LEITURAS: std::time::Duration = std::time::Duration::from_millis(500);
 /// Entre uma letra e outra quando a IA digita (ver `Real::teclas`).
 const ENTRE_LETRAS: std::time::Duration = std::time::Duration::from_millis(8);
+/// Depois do Ctrl+V, antes de devolver à área de transferência o que estava
+/// lá (ver `Real::teclas`).
+const ANTES_DE_DEVOLVER: std::time::Duration = std::time::Duration::from_millis(400);
 /// Mesmo sem abrir site nenhum, quanto ler de novo antes do aviso: o Chrome
 /// só monta a lista da página quando percebe que alguém a lê, e a primeira
 /// leitura pode trazer só a barra e as abas (28 itens contra 193, no Gmail
@@ -609,16 +612,36 @@ impl Computador for Real {
         crate::janelas::focar(pid)
     }
     fn teclas(&mut self, acao: &crate::input::InputAction) -> Result<(), String> {
-        // Um texto vai letra por letra, com uma pausa curta. De uma vez só,
-        // como a biblioteca faz, o Bloco de Notas do Windows 11 (no MateBook)
-        // escreveu "oi " e depois um "o" no lugar de cada letra do resto da
-        // frase. Uma frase falada tem poucas dezenas de letras: < 0,5 s.
-        if let crate::input::InputAction::KeyText { text } = acao {
+        use crate::input::{InputAction, Modifier};
+        // Um texto ditado vai **colado** (área de transferência + Ctrl+V), e
+        // não digitado. No MateBook, digitado como caracteres Unicode, ele
+        // saiu trocado no Bloco de Notas — de uma vez ("oi " e só "o"
+        // depois) e até letra por letra ("oi oo   rrrrio") — porque algo no
+        // caminho (o método de entrada, as sugestões do teclado de tablet)
+        // mexe nessas teclas. Colar não depende de teclado nem de idioma.
+        if let InputAction::KeyText { text } = acao {
+            let mut area = crate::clipboard::Clipboard::new();
+            let antes = area.read();
+            if area.write(text).is_ok() {
+                self.injetor.apply(&InputAction::KeyCombo {
+                    modifiers: vec![Modifier::Ctrl],
+                    key: "v".into(),
+                })?;
+                // O programa lê a área de transferência quando recebe o
+                // Ctrl+V; trocar antes disso colaria o texto antigo.
+                std::thread::sleep(ANTES_DE_DEVOLVER);
+                if let Some(t) = antes {
+                    let _ = area.write(&t);
+                }
+                return Ok(());
+            }
+            // Sem a área de transferência (outro programa a segurando):
+            // letra por letra, como antes.
             for (i, c) in text.chars().enumerate() {
                 if i > 0 {
                     std::thread::sleep(ENTRE_LETRAS);
                 }
-                self.injetor.apply(&crate::input::InputAction::KeyText {
+                self.injetor.apply(&InputAction::KeyText {
                     text: c.to_string(),
                 })?;
             }
