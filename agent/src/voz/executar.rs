@@ -91,11 +91,25 @@ const ENTRE_OLHADAS: std::time::Duration = std::time::Duration::from_millis(250)
 /// aberto e na frente). No MateBook, "abre o bloco de notas e escreve..."
 /// digitou no terminal: o Bloco de Notas ainda não tinha aparecido.
 fn esperar_o_programa(pc: &mut dyn Computador, antes: Option<isize>, nome: &str) -> bool {
-    let nome = normalizar(nome);
+    // O nome falado ("notepad") e o do menu Iniciar ("Bloco de Notas", que é
+    // o que o título mostra). Abrir de novo um programa que já está na frente
+    // (o Bloco de Notas do Windows 11 só ganha uma aba) não muda a janela:
+    // aí é o título que diz que ele está lá.
+    let lista = pc.instalados();
+    let nomes: Vec<String> = [
+        Some(nome.to_string()),
+        achar(nome, &lista).map(|a| a.name.clone()),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|n| normalizar(&n))
+    .filter(|n| !n.is_empty())
+    .collect();
     let tentativas = ESPERA_DO_PROGRAMA.as_millis() / ENTRE_OLHADAS.as_millis();
     for _ in 0..tentativas {
         if let Some((janela, titulo)) = pc.janela_da_frente() {
-            if Some(janela) != antes || (!nome.is_empty() && normalizar(&titulo).contains(&nome)) {
+            let titulo = normalizar(&titulo);
+            if Some(janela) != antes || nomes.iter().any(|n| titulo.contains(n)) {
                 // Na frente não quer dizer pronto para receber teclas: a
                 // janela acabou de nascer.
                 pc.esperar(ENTRE_OLHADAS);
