@@ -240,9 +240,25 @@ fica salvo); o modelo em si carrega em 4,9 s.
 - Risco não medido: no iPhone, o reconhecimento desativa a sessão de áudio ao
   terminar. Ao fechar o painel, o app reaplica a saída de som do computador;
   falta confirmar num iPhone que o som volta.
-- Passo 4 feito no código, falta testar no Windows de verdade: clique pela
-  acessibilidade, com as camadas 2 (nomes de transação e páginas de
-  pagamento ou banco) e 3 (campo de senha) da trava financeira.
+- Passo 4 feito e testado no MateBook (18–19/12): "pesquise no YouTube ... e
+  abra o primeiro vídeo", "clica em inscrever-se" (o botão é "Inscreva-se
+  em ..."), "abre o segundo resultado" no Google e "abre o email do
+  AliExpress" no Gmail. Ajustes que o teste pediu: outra forma da mesma
+  palavra e nome falado separado ("Ali Express") batem com o da página; a
+  linha de lista com o mesmo nome abre a de cima (mais recente); linha de
+  lista abre pelo clique do mouse (o "acionar" do Gmail só seleciona); a
+  leitura repete por até 3 s (o Chrome entrega a página inteira só depois
+  de perceber o leitor); "ali", "aqui", "isso" só são alvo visual quando o
+  pedido é feito só delas.
+- Digitar: o texto vai **colado** (área de transferência + Ctrl+V com as
+  teclas virtuais direto), e o que estava na área de transferência volta
+  depois. Digitado como caracteres Unicode, ele saía trocado no Bloco de
+  Notas do MateBook, de uma vez e até letra por letra. Depois de abrir um
+  programa, o agente espera ele vir para a frente (até 5 s, ou o título já
+  ter o nome dele) antes de colar; sem isso, avisa e não digita.
+- iPhone: o reconhecimento pontua sozinho (vírgula, ponto, interrogação)
+  pela pausa e pela entonação, no iOS 16+. Falta testar numa build nova.
+- Falta: testar o passo 4 no Dell (x64, placa de vídeo).
 
 ## Ordem de entrega
 
