@@ -281,8 +281,13 @@ fica salvo); o modelo em si carrega em 4,9 s.
 - iPhone: o reconhecimento pontua sozinho (vírgula, ponto, interrogação)
   pela pausa e pela entonação, no iOS 16+. Falta testar numa build nova.
 - Falta: testar o passo 4 no Dell (x64, placa de vídeo).
-- 19/12, feito no código e nos testes, falta testar no computador e no
-  celular: rolagem, perguntas sobre o computador, pastas e configurações,
+- Primeiro teste dos comandos novos (19/12): "volta pro topo" saía como
+  trazer um programa para a frente, o modelo não escolhia o tema nem a tela
+  de configuração certa, e "no gmail ..." virava abrir um programa. Corrigido
+  nas instruções e exemplos, e no agente (lugar da página, programa que é site,
+  aviso de tema ao Windows). `comparar.py` no MateBook: 95,6% (158 frases,
+  antes da correção).
+- 19–22/12, feito e testado no MateBook e no celular: rolagem, perguntas sobre o computador, pastas e configurações,
   tema, automação pelo nome, nome de programa tolerante, escrever num campo
   pelo nome, ditado, e a voz pelo atalho do ícone e pelo widget. As
   instruções do modelo mudaram: a primeira carga refaz o prefixo salvo uma
