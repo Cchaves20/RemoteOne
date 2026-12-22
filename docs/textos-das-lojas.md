@@ -49,6 +49,7 @@ O QUE DÁ PARA FAZER
 • Arquivos nos dois sentidos, e copiar no celular para colar no computador
 • Modo apresentação: a tela não apaga e as notificações não aparecem no meio da reunião
 • O som do computador no celular, e vários monitores
+• IA por voz: fale "procura receita de bolo no YouTube" ou "quanto de bateria tem?", e o computador faz. Quem entende o pedido é uma IA que roda no próprio computador (Windows), sem serviço de IA na nuvem. Por enquanto, em português
 • Widget na tela inicial e atalhos da Siri
 
 SEGURANÇA
@@ -59,7 +60,7 @@ SEGURANÇA
 PLANOS
 O Deskside grátis não expira: 1 computador, com a tela ao vivo, mouse, teclado, programas, área de transferência e 1 automação. Toda conta começa com 30 dias do plano completo.
 
-O Deskside completo libera computadores e automações ilimitados, horário marcado, arquivos, modo apresentação, som do computador, perfis de controle e vários monitores. É uma assinatura mensal com renovação automática.
+O Deskside completo libera computadores e automações ilimitados, horário marcado, arquivos, modo apresentação, som do computador, perfis de controle, vários monitores e a IA por voz. É uma assinatura mensal com renovação automática.
 
 O pagamento é cobrado na sua conta Apple ao confirmar a compra. A assinatura se renova automaticamente, a menos que seja cancelada pelo menos 24 horas antes do fim do período; a renovação é cobrada nas 24 horas anteriores. Gerencie ou cancele em Ajustes › seu nome › Assinaturas.
 
@@ -119,6 +120,12 @@ usados para **funcionalidade do app**:
 Não coletados: localização, contatos, fotos, áudio do microfone, histórico de
 navegação, dados de saúde, diagnósticos, dados de uso.
 
+A IA por voz não muda as etiquetas: o áudio vai só para o reconhecimento de
+fala do próprio iOS (da Apple, não nosso), e o texto que sai dele passa pelo
+servidor só o tempo de chegar ao computador, sem ser guardado. Para a Apple,
+dado tratado só em tempo real e não retido não é "coletado". O app pede o
+microfone e o reconhecimento de fala (as frases de `scripts/preparar-ios.sh`).
+
 ### Notas para a revisão (em inglês: quem revisa lê inglês)
 Antes de enviar, criar a **conta de demonstração** (ver abaixo) e deixar um
 computador **ligado e online** com ela durante a revisão.
@@ -129,6 +136,7 @@ To review:
 1. Sign in with the demo account below.
 2. The account has a Windows computer named "PC-Revisao" paired to it, which we keep online during the review. Tap it, then "Continuar" (Continue), to see its screen live and control its mouse and keyboard.
 3. Long-press the computer for power options, automations and files.
+4. Voice AI (Portuguese only): on the remote screen, tap the microphone at the top and say, for example, "abre o bloco de notas" (opens Notepad) or "quanto de bateria tem" (how much battery). The demo computer already has the voice model installed. The microphone and speech recognition are used only while the voice panel is open; the request is understood by a model running on the user's own computer, not by a cloud AI service.
 
 The full plan is already active on the demo account. The subscription is offered in Settings (gear icon) > plan card.
 
@@ -170,6 +178,7 @@ O QUE DÁ PARA FAZER
 • Arquivos nos dois sentidos, e copiar no celular para colar no computador
 • Modo apresentação: a tela não apaga e as notificações não aparecem no meio da reunião
 • O som do computador no celular, e vários monitores
+• IA por voz: fale "procura receita de bolo no YouTube" ou "quanto de bateria tem?", e o computador faz. Quem entende o pedido é uma IA que roda no próprio computador (Windows), sem serviço de IA na nuvem. Por enquanto, em português
 • Widget na tela inicial, com três botões seus
 
 SEGURANÇA
@@ -180,7 +189,7 @@ SEGURANÇA
 PLANOS
 O Deskside grátis não expira: 1 computador, com a tela ao vivo, mouse, teclado, programas, área de transferência e 1 automação. Toda conta começa com 30 dias do plano completo.
 
-O Deskside completo libera computadores e automações ilimitados, horário marcado, arquivos, modo apresentação, som do computador, perfis de controle e vários monitores. É uma assinatura mensal com renovação automática, que você gerencia ou cancela na Play Store, em Pagamentos e assinaturas.
+O Deskside completo libera computadores e automações ilimitados, horário marcado, arquivos, modo apresentação, som do computador, perfis de controle, vários monitores e a IA por voz. É uma assinatura mensal com renovação automática, que você gerencia ou cancela na Play Store, em Pagamentos e assinaturas.
 
 Termos de uso: https://deskside.com.br/termos
 Privacidade: https://deskside.com.br/privacidade
@@ -233,10 +242,12 @@ Por que fotos e arquivos contam: o que vai do celular ao computador **passa
 pelo servidor** (`backend/app/transfers.py` é relé, não depósito). Nada fica
 guardado, por isso "efêmero", mas para a Play sair do aparelho já é coleta. O
 "outro conteúdo" são as automações, os perfis e os nomes dos computadores, que
-ficam guardados, mais o texto digitado e a área de transferência, que só passam.
+ficam guardados, mais o texto digitado, a área de transferência e o texto
+falado à IA por voz, que só passam.
 
 Não coletados: localização (o servidor não estima a cidade pelo IP), contatos,
-vídeos, áudio, mensagens, histórico de navegação, interações no app,
+vídeos, áudio (a IA por voz usa o reconhecimento de fala do próprio Android, e
+só o texto sai do app), mensagens, histórico de navegação, interações no app,
 diagnósticos e IDs do aparelho (o app manda só um rótulo como "Celular
 Android" para a lista de aparelhos conectados).
 

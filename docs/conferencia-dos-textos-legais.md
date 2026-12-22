@@ -168,6 +168,31 @@ Vale registrar, porque o advogado pode parar de duvidar destes:
 
 ---
 
+## A IA por voz (dezembro de 2026, versão 2026-12.1)
+
+A política dizia "não usamos inteligência artificial" — deixou de ser verdade
+com a IA por voz. Entrou o item 4 da política e um parágrafo nos termos. Cada
+frase nova, contra o código:
+
+| O texto diz | Onde confere |
+|---|---|
+| A fala vira texto no celular, pelo reconhecimento do sistema | `client/lib/services/fala.dart` (pacote `speech_to_text`, sem reconhecimento próprio) |
+| Só o texto vem ao servidor, que repassa e não guarda | `backend/app/voz.py`: sem banco e sem log do texto; o repasse entre processos é Redis pub/sub, que não guarda |
+| O modelo roda no computador | `agent/src/voz/servidor.rs`: `llama-server` em 127.0.0.1 |
+| A leitura da janela fica no computador | `agent/src/voz/acessibilidade.rs` e `clicar.rs`: os nomes só vão ao modelo local |
+| O servidor manda as automações junto | `backend/app/voz.py`, `_automacoes` |
+| O ditado não passa pela IA | `agent/src/voz/mod.rs`, `atender` com `ditado` |
+| O registro anota só o nome das ações e os tempos | `crate::diario` em `agent/src/voz/` (o `servidor.log` do `llama-server` fica na pasta da IA: conferir num computador que ele não traz o texto do pedido) |
+| O modelo vem do GitHub e do Hugging Face | `agent/src/voz/arquivos.rs` |
+| Pede confirmação antes de fechar, desligar ou rodar automação que faça isso; não paga; não digita em senha nem cartão | `executar.rs` (`destrutiva`, `campo_de_senha`), `regras.rs` (`recusar`, `parece_cartao`) |
+
+A troca de versão (`backend/app/termos.py` e `client/lib/config.dart`) faz o
+app pedir o aceite de novo. Um app antigo não consegue aceitar a versão nova
+(o servidor responde "atualize o aplicativo"): o servidor e o app novos têm
+que ir juntos.
+
+---
+
 ## O que fazer com isto
 
 L1 a L6 **já foram corrigidos** nas duas páginas: os erros de fato saíram, a
