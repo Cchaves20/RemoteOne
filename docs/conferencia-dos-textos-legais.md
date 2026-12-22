@@ -182,7 +182,7 @@ frase nova, contra o código:
 | A leitura da janela fica no computador | `agent/src/voz/acessibilidade.rs` e `clicar.rs`: os nomes só vão ao modelo local |
 | O servidor manda as automações junto | `backend/app/voz.py`, `_automacoes` |
 | O ditado não passa pela IA | `agent/src/voz/mod.rs`, `atender` com `ditado` |
-| O registro anota só o nome das ações e os tempos | `crate::diario` em `agent/src/voz/` (o `servidor.log` do `llama-server` fica na pasta da IA: conferir num computador que ele não traz o texto do pedido) |
+| O registro anota só o nome das ações e os tempos | `crate::diario` em `agent/src/voz/` e o `servidor.log` do `llama-server` (conferido no MateBook em 22/12: só carga do modelo e tempos de cada pedido, sem o texto) |
 | O modelo vem do GitHub e do Hugging Face | `agent/src/voz/arquivos.rs` |
 | Pede confirmação antes de fechar, desligar ou rodar automação que faça isso; não paga; não digita em senha nem cartão | `executar.rs` (`destrutiva`, `campo_de_senha`), `regras.rs` (`recusar`, `parece_cartao`) |
 
