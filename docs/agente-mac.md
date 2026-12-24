@@ -152,7 +152,8 @@ O que conferir, nesta ordem, e o que mandar se falhar:
 - [ ] A lista de programas abertos e instalados, com ícones; abrir e fechar.
 - [ ] Uma automação agendada para dali a dois minutos dispara.
 - [ ] O brilho, se for um MacBook ou iMac.
-- [ ] O som do computador chega ao celular (macOS 13 ou mais novo).
+- [x] O som do computador chega ao celular (macOS 13 ou mais novo), e continua
+      com o Mac mudo. Conferido num MacBook Pro M1, macOS 14.3, em 24/12.
 - [ ] Atualização: publicar uma versão nova no site
       (`scripts/publicar-mac.sh`) e esperar: sem ninguém controlando, ele se
       atualiza sozinho até 2 minutos depois de abrir (ou a cada 6 horas);

@@ -259,8 +259,11 @@ sistema:
 
 Testado num Mac do GitHub (`.github/workflows/voz-mac.yml` para janela,
 programas, pastas e tema; `voz-mac-modelo.yml` para o modelo), com os testes de
-`agent/src/voz/no_mac.rs`. Ele é virtual e mais lento: **os tempos num Mac de
-verdade ainda não foram medidos**, nem o caminho inteiro com o celular.
+`agent/src/voz/no_mac.rs`. Ele é virtual e mais lento que um de verdade.
+
+Num MacBook Pro M1 com macOS 14.3, pelo Terminal (24/12): modelo carregado em
+25,2 s, pronto em 36,0 s na primeira vez, e pedidos entre 0,6 e 1,6 s (bateria,
+modo escuro, modo claro e calculadora). Falta o caminho inteiro com o celular.
 
 Resultado (24/12): Chrome, Safari, programas, pastas, Ajustes e tema passam; o
 modelo responde pelo Metal e só no processador; `comparar.py` deu 96,9%
