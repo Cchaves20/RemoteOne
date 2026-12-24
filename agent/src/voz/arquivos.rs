@@ -18,11 +18,21 @@ pub const SERVIDOR: Arquivo = Arquivo {
 /// llama.cpp b13418 para Windows ARM64 (Snapdragon), só processador. A
 /// mesma compilação do x64. Há também Vulkan e OpenCL (Adreno) para ARM64;
 /// ficam para quando houver como medir a placa de um Snapdragon.
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", not(target_os = "macos")))]
 pub const SERVIDOR: Arquivo = Arquivo {
     url: "https://github.com/ggml-org/llama.cpp/releases/download/b13418/llama-b13418-bin-win-cpu-arm64.zip",
     tamanho: 15_429_236,
     sha256: "9ecd19f1a734625b3832ba5cb5b553c2de76adb89897604b3de33c16d7254290",
+};
+
+/// llama.cpp b13418 para Mac com chip Apple, com a placa do chip (Metal). A
+/// mesma compilação do Windows. Exige macOS 13.3 (ver `compat.rs`); para Mac
+/// com Intel não há versão aqui: sem o Metal do chip, cada pedido demoraria.
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+pub const SERVIDOR: Arquivo = Arquivo {
+    url: "https://github.com/ggml-org/llama.cpp/releases/download/b13418/llama-b13418-bin-macos-arm64.tar.gz",
+    tamanho: 17_756_043,
+    sha256: "b6e79526234c31dc9f464cc192ef40458c392471823652b1ad437bde417f2b8f",
 };
 
 /// Qwen3 4B Instruct 2507, Q4_K_M (Apache 2.0), numa revisão fixa do repositório.

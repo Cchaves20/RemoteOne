@@ -11,5 +11,12 @@
 	-->
 	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
+	<!--
+	  Desligar e reiniciar são pedidos ao Mac como o menu Apple faz, por
+	  "Apple Events" (src/power.rs). Com o "hardened runtime", sem isto o
+	  sistema recusa sem nem perguntar à pessoa.
+	-->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 </dict>
 </plist>

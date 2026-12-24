@@ -171,7 +171,9 @@ objc2-core-media = { version = "0.3", default-features = false, features = ["std
 # A imagem da tela pelo mesmo ScreenCaptureKit (ver `captura_mac.rs`): os
 # quadros chegam como CVPixelBuffer.
 objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
+# `CF*`: os textos, listas e endereços que a acessibilidade do Mac devolve
+# (ver `voz/acessibilidade_mac.rs`).
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFArray", "CFString", "CFNumber", "CFURL", "CFCGTypes"] }
 objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
 block2 = "0.6"
 unsafe-libopus = "0.2"

@@ -1,5 +1,6 @@
-//! A janela da frente pela acessibilidade do Windows (UI Automation, o mesmo
-//! recurso dos leitores de tela), para `ler_e_clicar`.
+//! A janela da frente pela acessibilidade do sistema (o mesmo recurso dos
+//! leitores de tela), para `ler_e_clicar`: aqui, a do Windows (UI Automation);
+//! a do Mac está em `acessibilidade_mac.rs`.
 //!
 //! Lê os itens que se pode acionar (links, botões, abas, linhas de lista e
 //! itens de menu) com nome, tipo e, nos links, o endereço; aciona o escolhido.
@@ -15,12 +16,21 @@ pub struct Janela {
     pub leitura: Leitura,
     #[cfg(windows)]
     elementos: Vec<windows::Win32::UI::Accessibility::IUIAutomationElement>,
+    #[cfg(target_os = "macos")]
+    elementos: Vec<sistema::Elemento>,
 }
 
 /// Quantos itens ler no máximo. Uma página comum tem algumas centenas; o
 /// limite só protege contra páginas enormes, que fariam a leitura demorar.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const MAXIMO_DE_ITENS: i32 = 600;
+
+#[cfg(target_os = "macos")]
+#[path = "acessibilidade_mac.rs"]
+mod sistema;
+
+#[cfg(target_os = "macos")]
+pub use sistema::{exigir_permissao, janela_do_mac, NaJanela};
 
 #[cfg(windows)]
 mod sistema {
@@ -350,43 +360,44 @@ mod sistema {
 
 /// Lê a janela da frente.
 pub fn ler() -> Result<Janela, String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         sistema::ler()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
-        Err("ler a janela só existe no Windows".into())
+        Err("ler a janela não existe neste sistema".into())
     }
 }
 
 /// Aciona o item `i` de uma leitura.
 pub fn acionar(janela: &Janela, i: usize) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         sistema::acionar(janela, i)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (janela, i);
-        Err("acionar itens só existe no Windows".into())
+        Err("acionar itens não existe neste sistema".into())
     }
 }
 
 /// Põe o cursor no item `i` de uma leitura (um campo de texto).
 pub fn focar(janela: &Janela, i: usize) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         sistema::focar(janela, i)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (janela, i);
-        Err("focar campos só existe no Windows".into())
+        Err("focar campos não existe neste sistema".into())
     }
 }
 
-/// Aperta Ctrl+V na janela da frente.
+/// Aperta Ctrl+V na janela da frente. Fora do Windows, quem cola é o injetor de
+/// teclas (ver `Real::teclas`).
 pub fn colar() -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -400,11 +411,11 @@ pub fn colar() -> Result<(), String> {
 
 /// A janela da frente: o identificador e o título.
 pub fn janela_da_frente() -> Option<(isize, String)> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         sistema::janela_da_frente()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }
@@ -412,11 +423,11 @@ pub fn janela_da_frente() -> Option<(isize, String)> {
 
 /// O campo com o foco é de senha? (a IA não digita nele.)
 pub fn campo_de_senha() -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         sistema::campo_de_senha()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         false
     }

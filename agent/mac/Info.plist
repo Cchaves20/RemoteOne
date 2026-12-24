@@ -18,6 +18,8 @@
     <string>VERSAO</string>
     <key>CFBundleVersion</key>
     <string>VERSAO</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Para desligar ou reiniciar o Mac quando você pede pelo celular.</string>
     <key>LSMinimumSystemVersion</key>
     <string>11.0</string>
     <!-- Sem ícone no Dock: o Deskside vive na barra de menus, como no

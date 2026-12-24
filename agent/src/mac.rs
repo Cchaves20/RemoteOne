@@ -79,6 +79,62 @@ pub fn trazer_para_frente(pid: i32) -> Result<(), String> {
     }
 }
 
+/// Pede para o programa fechar; ele pergunta sobre o que não foi salvo.
+pub fn pedir_para_fechar(pid: i32) -> Result<(), String> {
+    let app = pelo_pid(pid).ok_or("o programa já não estava aberto")?;
+    if app.terminate() {
+        Ok(())
+    } else {
+        Err("o Mac não fechou o programa".into())
+    }
+}
+
+/// Liga ou desliga o modo escuro do sistema.
+///
+/// Pela biblioteca que os próprios Ajustes usam: não pede permissão e vale na
+/// hora. Não é uma API pública (como a do brilho, em `brightness.rs`), e por
+/// isso é procurada na hora: se sumir numa versão nova, vai pelo "System
+/// Events", que o Mac pede para a pessoa liberar uma vez.
+pub fn tema_escuro(escuro: bool) -> Result<(), String> {
+    use std::ffi::{c_char, c_int, c_void};
+    extern "C" {
+        fn dlopen(caminho: *const c_char, modo: c_int) -> *mut c_void;
+        fn dlsym(biblioteca: *mut c_void, nome: *const c_char) -> *mut c_void;
+    }
+    const RTLD_LAZY: c_int = 1;
+    // SAFETY: a biblioteca é do sistema e fica carregada até o fim; a função,
+    // quando existe, recebe um booleano e não devolve nada.
+    unsafe {
+        let biblioteca = dlopen(
+            c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(),
+            RTLD_LAZY,
+        );
+        if !biblioteca.is_null() {
+            let trocar = dlsym(biblioteca, c"SLSSetAppearanceThemeLegacy".as_ptr());
+            if !trocar.is_null() {
+                let trocar: unsafe extern "C" fn(bool) = std::mem::transmute(trocar);
+                trocar(escuro);
+                return Ok(());
+            }
+        }
+    }
+    let saida = std::process::Command::new("/usr/bin/osascript")
+        .args([
+            "-e",
+            &format!(
+                "tell application \"System Events\" to tell appearance preferences \
+                 to set dark mode to {escuro}"
+            ),
+        ])
+        .output()
+        .map_err(|e| format!("não troquei o tema: {e}"))?;
+    if saida.status.success() {
+        Ok(())
+    } else {
+        Err("o Mac não deixou trocar o tema".into())
+    }
+}
+
 /// O ícone de um programa aberto, em PNG e base64.
 pub fn icone_do_programa(app: &NSRunningApplication) -> Option<String> {
     icone(&*app.icon()?)

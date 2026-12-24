@@ -4,7 +4,9 @@
 //!
 //! No Windows o processo vai para um "job" que o sistema encerra quando o
 //! agente fecha — mesmo num travamento. Sem isso, um agente que caísse
-//! deixaria 3 GB de memória presos num processo órfão.
+//! deixaria 3 GB de memória presos num processo órfão. No Mac, quem faz isso é
+//! um vigia: um `sh` que olha os dois processos e encerra o servidor quando o
+//! agente some.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -28,6 +30,8 @@ pub struct Servidor {
     pub prefixo: Option<String>,
     #[cfg(windows)]
     _job: Job,
+    #[cfg(target_os = "macos")]
+    vigia: Option<Child>,
 }
 
 impl Servidor {
@@ -75,6 +79,8 @@ impl Servidor {
             .map_err(|e| format!("não iniciei o llama-server: {e}"))?;
         #[cfg(windows)]
         let job = Job::amarrar(&filho)?;
+        #[cfg(target_os = "macos")]
+        let vigia = vigiar_o_agente(std::process::id(), filho.id());
         let mut servidor = Servidor {
             filho,
             porta,
@@ -83,6 +89,8 @@ impl Servidor {
             prefixo: None,
             #[cfg(windows)]
             _job: job,
+            #[cfg(target_os = "macos")]
+            vigia,
         };
         servidor.esperar_carregar(registro)?;
         Ok(servidor)
@@ -111,6 +119,11 @@ impl Servidor {
             std::thread::sleep(Duration::from_millis(250));
         }
         Err("o modelo demorou demais para carregar".into())
+    }
+
+    /// O número do processo.
+    pub fn processo(&self) -> u32 {
+        self.filho.id()
     }
 
     /// Se o processo ainda está de pé.
@@ -166,7 +179,32 @@ impl Drop for Servidor {
     fn drop(&mut self) {
         let _ = self.filho.kill();
         let _ = self.filho.wait();
+        #[cfg(target_os = "macos")]
+        if let Some(mut vigia) = self.vigia.take() {
+            let _ = vigia.kill();
+            let _ = vigia.wait();
+        }
     }
+}
+
+/// O vigia do Mac: olha a cada 5 s se o agente e o servidor existem. Sumiu o
+/// agente, encerra o servidor; sumiu o servidor, sai. Antes de encerrar,
+/// confere que o número ainda é de um `llama-server`, e não de outro programa
+/// que o herdou.
+#[cfg(target_os = "macos")]
+pub fn vigiar_o_agente(agente: u32, servidor: u32) -> Option<Child> {
+    const ROTEIRO: &str = "while kill -0 \"$1\" 2>/dev/null; do \
+         kill -0 \"$2\" 2>/dev/null || exit 0; sleep 5; done; \
+         case \"$(ps -p \"$2\" -o comm=)\" in *llama-server) kill \"$2\";; esac";
+    Command::new("/bin/sh")
+        .args(["-c", ROTEIRO, "deskside-vigia"])
+        .arg(agente.to_string())
+        .arg(servidor.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
 }
 
 /// Memória livre mínima na placa: modelo (2,5 GB) + o resto (~1 GB).
@@ -177,13 +215,15 @@ pub const MEMORIA_DE_VIDEO_MINIMA_MIB: u64 = 3_500;
 ///
 /// Vídeo integrado da Intel fica de fora: divide a memória com o processador
 /// e, no teste do Dell, não havia número que o justificasse. Também ficam de
-/// fora os adaptadores de software (sem placa de verdade).
+/// fora os adaptadores de software (sem placa de verdade). No Mac é a placa do
+/// próprio chip (`MTL0`), que usa a memória do computador; a de máquina virtual
+/// não vale.
 pub fn escolher_dispositivo(lista: &str) -> Option<String> {
     lista
         .lines()
         .filter_map(|linha| {
             let (id, resto) = linha.trim().split_once(": ")?;
-            if !id.starts_with("Vulkan") || id.contains(' ') {
+            if !(id.starts_with("Vulkan") || id.starts_with("MTL")) || id.contains(' ') {
                 return None;
             }
             let (nome, numeros) = resto.rsplit_once(" (")?;
@@ -195,7 +235,13 @@ pub fn escolher_dispositivo(lista: &str) -> Option<String> {
                 .parse::<u64>()
                 .ok()?;
             let n = nome.to_lowercase();
-            let fora = ["intel", "microsoft basic", "llvmpipe", "swiftshader"];
+            let fora = [
+                "intel",
+                "microsoft basic",
+                "llvmpipe",
+                "swiftshader",
+                "paravirtual",
+            ];
             (!fora.iter().any(|f| n.contains(f)) && livre >= MEMORIA_DE_VIDEO_MINIMA_MIB)
                 .then(|| (id.to_string(), livre))
         })
@@ -296,7 +342,9 @@ pub struct Caminhos {
 impl Caminhos {
     pub fn em(pasta: &Path) -> Caminhos {
         Caminhos {
-            exe: pasta.join("servidor").join("llama-server.exe"),
+            exe: pasta
+                .join("servidor")
+                .join(format!("llama-server{}", std::env::consts::EXE_SUFFIX)),
             modelo: pasta.join("modelo.gguf"),
             registro: pasta.join("servidor.log"),
             cache: pasta.join("cache"),
@@ -373,6 +421,15 @@ mod tests {
         assert_eq!(escolher_dispositivo(so_intel), None);
         assert_eq!(escolher_dispositivo("Available devices:\n"), None);
         assert_eq!(escolher_dispositivo(""), None);
+    }
+
+    #[test]
+    fn no_mac_a_placa_do_chip() {
+        let mac = "Available devices:\n  MTL0: Apple M2 (10922 MiB, 10900 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n";
+        assert_eq!(escolher_dispositivo(mac).as_deref(), Some("MTL0"));
+        // A saída do Mac virtual do GitHub.
+        let virtual_ = "Available devices:\n  MTL0: Apple Paravirtual device (4778 MiB, 4778 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n";
+        assert_eq!(escolher_dispositivo(virtual_), None);
     }
 
     #[test]

@@ -19,6 +19,8 @@ pub mod baixar;
 pub mod clicar;
 pub mod compat;
 pub mod executar;
+#[cfg(all(test, target_os = "macos"))]
+mod no_mac;
 pub mod regras;
 pub mod servidor;
 
@@ -206,10 +208,11 @@ fn instalar(pasta: &Path) -> Result<(), String> {
     baixar::baixar(arquivos::SERVIDOR, &zip, &baixar::conectar, &mut |f, _| {
         marcar(f)
     })?;
-    abrir_zip(&zip, &pasta.join("servidor"))?;
+    let com_pasta = arquivos::SERVIDOR.url.ends_with(".tar.gz");
+    abrir_pacote(&zip, &pasta.join("servidor"), com_pasta)?;
     let _ = std::fs::remove_file(&zip);
     if !c.exe.exists() {
-        return Err("o zip do llama-server veio sem o llama-server.exe".into());
+        return Err("o pacote do llama-server veio sem o executável".into());
     }
 
     baixar::baixar(
@@ -222,9 +225,12 @@ fn instalar(pasta: &Path) -> Result<(), String> {
         .map_err(|e| format!("não marquei a versão: {e}"))
 }
 
-/// Abre o zip com o `tar.exe` do próprio Windows (10 em diante), numa pasta
-/// temporária que só vira a definitiva quando deu certo.
-fn abrir_zip(zip: &Path, destino: &Path) -> Result<(), String> {
+/// Abre o pacote com o `tar` do próprio sistema (Windows 10 em diante, Mac),
+/// numa pasta temporária que só vira a definitiva quando deu certo.
+///
+/// `com_pasta`: tudo no pacote está dentro de uma pasta com o nome da versão
+/// (é assim o `.tar.gz` do Mac), que sai do caminho.
+fn abrir_pacote(zip: &Path, destino: &Path, com_pasta: bool) -> Result<(), String> {
     let temporaria = destino.with_extension("novo");
     let _ = std::fs::remove_dir_all(&temporaria);
     std::fs::create_dir_all(&temporaria).map_err(|e| format!("não criei a pasta: {e}"))?;
@@ -237,6 +243,9 @@ fn abrir_zip(zip: &Path, destino: &Path) -> Result<(), String> {
     };
     let mut comando = std::process::Command::new(tar);
     comando.arg("-xf").arg(zip).arg("-C").arg(&temporaria);
+    if com_pasta {
+        comando.args(["--strip-components", "1"]);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -594,9 +603,9 @@ fn garantir_servidor(g: &mut Carga) -> Result<(), String> {
     let c = Caminhos::em(&pasta());
     let inicio = Instant::now();
     // `DESKSIDE_VOZ_PROCESSADOR=1` força o processador: é como se mede, numa
-    // máquina com placa, o que sente quem não tem. No ARM64 o servidor fixado
-    // é só de processador (ver `arquivos::SERVIDOR`): nem pergunta.
-    let dispositivo = if cfg!(target_arch = "aarch64")
+    // máquina com placa, o que sente quem não tem. No Windows ARM64 o servidor
+    // fixado é só de processador (ver `arquivos::SERVIDOR`): nem pergunta.
+    let dispositivo = if cfg!(all(windows, target_arch = "aarch64"))
         || std::env::var_os("DESKSIDE_VOZ_PROCESSADOR").is_some()
     {
         None
@@ -777,7 +786,7 @@ pub fn atender(
     let programa = |nome: &str| {
         let mut cache = instalados.borrow_mut();
         let lista = cache.get_or_insert_with(executar::instalados_em_cache);
-        executar::achar(nome, lista).map(|a| a.name.clone())
+        executar::procurar(nome, lista).map(|a| a.name.clone())
     };
     match interpretar(texto, programa) {
         Err(Falha::NaoPronta(estado)) => Resultado {
@@ -1227,6 +1236,47 @@ mod tests {
         assert_eq!(v["estado"], "baixando");
     }
 
+    /// O pacote do Mac: `.tar.gz` com uma pasta em volta, executável e atalho
+    /// de biblioteca (`libx.1.dylib` → `libx.1.2.dylib`), que têm de
+    /// sobreviver.
+    #[cfg(unix)]
+    #[test]
+    fn abre_o_pacote_do_mac() {
+        use std::os::unix::fs::PermissionsExt;
+        let pasta = std::env::temp_dir().join(format!("voz-tar-{}", uuid::Uuid::new_v4()));
+        let dentro = pasta.join("llama-b1");
+        std::fs::create_dir_all(&dentro).unwrap();
+        std::fs::write(dentro.join("llama-server"), "oi").unwrap();
+        std::fs::set_permissions(
+            dentro.join("llama-server"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("llama-server", dentro.join("atalho")).unwrap();
+        // O agente baixa sempre com o nome "servidor.zip", qualquer que seja o
+        // formato: quem reconhece é o tar.
+        let pacote = pasta.join("servidor.zip");
+        let ok = std::process::Command::new("tar")
+            .arg("-czf")
+            .arg(&pacote)
+            .arg("-C")
+            .arg(&pasta)
+            .arg("llama-b1")
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let destino = pasta.join("servidor");
+        abrir_pacote(&pacote, &destino, true).unwrap();
+        let modo = std::fs::metadata(destino.join("llama-server"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(modo & 0o111, 0o111, "perdeu a permissão de executar");
+        assert_eq!(std::fs::read(destino.join("atalho")).unwrap(), b"oi");
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
     #[test]
     fn abre_um_zip() {
         // Onde o `tar` abre zip (Windows 10+, e o bsdtar do Mac) tem de dar
@@ -1248,8 +1298,8 @@ mod tests {
         ];
         std::fs::write(&zip, bytes).unwrap();
         let destino = pasta.join("servidor");
-        let r = abrir_zip(&zip, &destino);
-        // No Windows (o único onde a IA roda) o tar do sistema abre zip.
+        let r = abrir_pacote(&zip, &destino, false);
+        // No Windows a IA vem em zip, e o tar do sistema tem de abrir.
         if cfg!(windows) {
             assert!(r.is_ok(), "{r:?}");
         }

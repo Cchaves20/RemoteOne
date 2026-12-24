@@ -88,7 +88,7 @@ pub enum Informacao {
     ProgramasAbertos,
 }
 
-/// Pastas e telas do Windows que a voz abre. Só abrir: nada aqui apaga, move
+/// Pastas e telas de configuração que a voz abre. Só abrir: nada aqui apaga, move
 /// ou muda arquivo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -111,9 +111,18 @@ pub enum Local {
 }
 
 impl Local {
-    /// O que se pede ao Windows para abrir (pastas pelo `shell:`, telas pelo
-    /// `ms-settings:`). Lista fixa: o modelo escolhe um nome, nunca um caminho.
+    /// O que se pede ao sistema para abrir. Lista fixa: o modelo escolhe um
+    /// nome, nunca um caminho.
     pub fn destino(self) -> &'static str {
+        if cfg!(target_os = "macos") {
+            self.destino_no_mac()
+        } else {
+            self.destino_no_windows()
+        }
+    }
+
+    /// Pastas pelo `shell:`, telas pelo `ms-settings:`.
+    pub fn destino_no_windows(self) -> &'static str {
         match self {
             Local::Downloads => "shell:Downloads",
             Local::Documentos => "shell:Personal",
@@ -133,9 +142,36 @@ impl Local {
         }
     }
 
+    /// Pastas da pessoa (`pasta:`, dentro da casa dela) ou de todos (com `/`),
+    /// e as telas dos Ajustes do Sistema pelo endereço de cada uma (os nomes
+    /// são do macOS 13 em diante, o mínimo da IA).
+    pub fn destino_no_mac(self) -> &'static str {
+        match self {
+            Local::Downloads => "pasta:Downloads",
+            Local::Documentos => "pasta:Documents",
+            Local::Imagens => "pasta:Pictures",
+            Local::Musicas => "pasta:Music",
+            Local::Videos => "pasta:Movies",
+            Local::AreaDeTrabalho => "pasta:Desktop",
+            Local::Lixeira => "pasta:.Trash",
+            Local::Aplicativos => "pasta:/Applications",
+            Local::Configuracoes => "x-apple.systempreferences:",
+            Local::Wifi => "x-apple.systempreferences:com.apple.wifi-settings-extension",
+            Local::Bluetooth => "x-apple.systempreferences:com.apple.BluetoothSettings",
+            Local::Som => "x-apple.systempreferences:com.apple.Sound-Settings.extension",
+            Local::Tela => "x-apple.systempreferences:com.apple.Displays-Settings.extension",
+            Local::Atualizacoes => {
+                "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
+            }
+            Local::Energia => "x-apple.systempreferences:com.apple.Battery-Settings.extension",
+        }
+    }
+
     /// Como aparece na frase do celular ("Abrindo a pasta Downloads").
     pub fn nome(self) -> &'static str {
         match self {
+            Local::Atualizacoes if cfg!(target_os = "macos") => "a Atualização de Software",
+            Local::Aplicativos if cfg!(target_os = "macos") => "a pasta Aplicativos",
             Local::Downloads => "a pasta Downloads",
             Local::Documentos => "a pasta Documentos",
             Local::Imagens => "a pasta Imagens",
@@ -250,8 +286,50 @@ pub enum Atalho {
 }
 
 impl Atalho {
-    /// As teclas do atalho no Windows.
+    /// As teclas do atalho neste sistema.
     pub fn teclas(self) -> InputAction {
+        if cfg!(target_os = "macos") {
+            self.teclas_no_mac()
+        } else {
+            self.teclas_no_windows()
+        }
+    }
+
+    /// As do Mac, no vocabulário do app: `Ctrl` é o ⌘ e `Meta` é o Control
+    /// (ver `Modifier::no_mac`). Só o que é diferente do Windows. Fechar,
+    /// minimizar e maximizar a janela e mostrar a mesa têm caminho próprio
+    /// (`Real::atalho`); as teclas daqui são a reserva.
+    pub fn teclas_no_mac(self) -> InputAction {
+        use Modifier::{Ctrl, Meta, Shift};
+        let combo = |modifiers: &[Modifier], key: &str| InputAction::KeyCombo {
+            modifiers: modifiers.to_vec(),
+            key: key.to_string(),
+        };
+        match self {
+            // ⌃⇥ e ⌃⇧⇥.
+            Atalho::ProximaAba => combo(&[Meta], "tab"),
+            Atalho::AbaAnterior => combo(&[Meta, Shift], "tab"),
+            // ⌃⌘F.
+            Atalho::TelaCheia | Atalho::MaximizarJanela => combo(&[Meta, Ctrl], "f"),
+            Atalho::Atualizar => combo(&[Ctrl], "r"),
+            // ⌘← e ⌘→ no navegador (o ⌘[ depende de o teclado ter a tecla).
+            Atalho::Voltar => combo(&[Ctrl], "left"),
+            Atalho::Avancar => combo(&[Ctrl], "right"),
+            Atalho::Refazer => combo(&[Ctrl, Shift], "z"),
+            Atalho::MinimizarJanela => combo(&[Ctrl], "m"),
+            Atalho::MostrarAreaDeTrabalho => InputAction::KeyPress {
+                key: SpecialKey::F11,
+            },
+            Atalho::AlternarJanela => combo(&[Ctrl], "tab"),
+            Atalho::FecharJanela => combo(&[Ctrl], "w"),
+            Atalho::CapturaDeTela => combo(&[Ctrl, Shift], "5"),
+            Atalho::InicioDaPagina => combo(&[Ctrl], "up"),
+            Atalho::FimDaPagina => combo(&[Ctrl], "down"),
+            igual => igual.teclas_no_windows(),
+        }
+    }
+
+    pub fn teclas_no_windows(self) -> InputAction {
         use Modifier::{Alt, Ctrl, Meta, Shift};
         let combo = |modifiers: &[Modifier], key: &str| InputAction::KeyCombo {
             modifiers: modifiers.to_vec(),
@@ -480,12 +558,52 @@ mod tests {
             .unwrap();
         for nome in atalho["properties"]["nome"]["enum"].as_array().unwrap() {
             let a: Atalho = serde_json::from_value(nome.clone()).unwrap();
-            if let InputAction::KeyCombo { key, .. } = a.teclas() {
-                assert!(
-                    key.chars().count() == 1 || SpecialKey::from_name(&key).is_some(),
-                    "{nome}: tecla {key:?} desconhecida"
-                );
+            for teclas in [a.teclas_no_windows(), a.teclas_no_mac()] {
+                if let InputAction::KeyCombo { key, .. } = teclas {
+                    assert!(
+                        key.chars().count() == 1 || SpecialKey::from_name(&key).is_some(),
+                        "{nome}: tecla {key:?} desconhecida"
+                    );
+                }
             }
+        }
+    }
+
+    #[test]
+    fn atalhos_do_mac() {
+        // Copiar é o mesmo pedido nos dois: o injetor troca Ctrl por ⌘.
+        assert_eq!(
+            Atalho::Copiar.teclas_no_mac(),
+            Atalho::Copiar.teclas_no_windows()
+        );
+        // Nada de Alt+F4 nem Alt+Tab.
+        for a in [Atalho::FecharJanela, Atalho::AlternarJanela, Atalho::Voltar] {
+            assert!(!format!("{:?}", a.teclas_no_mac()).contains("Alt"), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn lugares_so_de_formatos_conhecidos() {
+        let esquema: serde_json::Value =
+            serde_json::from_str(include_str!("../../assets/voz/esquema.json")).unwrap();
+        let abrir = esquema["properties"]["acoes"]["items"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["properties"]["acao"]["const"] == "abrir_local")
+            .unwrap();
+        for lugar in abrir["properties"]["lugar"]["enum"].as_array().unwrap() {
+            let l: Local = serde_json::from_value(lugar.clone()).unwrap();
+            let w = l.destino_no_windows();
+            assert!(
+                w.starts_with("shell:") || w.starts_with("ms-settings:"),
+                "{w}"
+            );
+            let m = l.destino_no_mac();
+            assert!(
+                m.starts_with("pasta:") || m.starts_with("x-apple.systempreferences:"),
+                "{m}"
+            );
         }
     }
 

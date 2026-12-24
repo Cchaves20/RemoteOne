@@ -66,6 +66,11 @@ pub trait Computador {
     fn fechar(&mut self, pid: &str) -> Result<(), String>;
     fn focar(&mut self, pid: &str) -> Result<(), String>;
     fn teclas(&mut self, acao: &crate::input::InputAction) -> Result<(), String>;
+    /// Um atalho da lista fixa. As teclas resolvem quase todos; no Mac, os de
+    /// janela têm caminho próprio.
+    fn atalho(&mut self, atalho: Atalho) -> Result<(), String> {
+        self.teclas(&atalho.teclas())
+    }
     fn midia(&mut self, acao: crate::input::MediaAction) -> Result<(), String>;
     fn brilho(&mut self, nivel: Option<u8>, passo: Option<i16>) -> Result<(), String>;
     fn energia(&mut self, acao: crate::protocol::PowerAction) -> Result<(), String>;
@@ -84,8 +89,8 @@ pub trait Computador {
     fn focar_item(&mut self, i: usize) -> Result<(), String>;
     /// Bateria, memória, processador e disco, medidos agora.
     fn medir(&mut self) -> crate::system_info::SystemSnapshot;
-    /// Abre uma pasta (`shell:`) ou tela de configurações (`ms-settings:`)
-    /// da lista fixa de `acoes::Local`.
+    /// Abre uma pasta ou tela de configurações da lista fixa de
+    /// `acoes::Local`.
     fn abrir_local(&mut self, destino: &str) -> Result<(), String>;
     fn tema(&mut self, escuro: bool) -> Result<(), String>;
     /// As automações da conta: o nome e se alguma etapa fecha programas ou
@@ -112,7 +117,7 @@ fn esperar_o_programa(pc: &mut dyn Computador, antes: Option<isize>, nome: &str)
     let lista = pc.instalados();
     let nomes: Vec<String> = [
         Some(nome.to_string()),
-        achar(nome, &lista).map(|a| a.name.clone()),
+        procurar(nome, &lista).map(|a| a.name.clone()),
     ]
     .into_iter()
     .flatten()
@@ -135,6 +140,72 @@ fn esperar_o_programa(pc: &mut dyn Computador, antes: Option<isize>, nome: &str)
     }
     crate::diario("IA por voz: o programa aberto não veio para a frente em 5 s");
     false
+}
+
+/// Os programas do Mac cujo nome falado não é o do arquivo: no disco eles têm
+/// o nome em inglês em qualquer idioma ("Calculator.app"), e alguns a pessoa
+/// chama pelo nome do Windows. Fica fora daqui quem já se acha pelo nome
+/// (Safari, Mail, Terminal).
+const NOMES_NO_MAC: &[(&str, &str)] = &[
+    ("calculadora", "Calculator"),
+    ("bloco de notas", "TextEdit"),
+    ("editor de texto", "TextEdit"),
+    ("notas", "Notes"),
+    ("lembretes", "Reminders"),
+    ("calendario", "Calendar"),
+    ("agenda", "Calendar"),
+    ("contatos", "Contacts"),
+    ("mensagens", "Messages"),
+    ("fotos", "Photos"),
+    ("musica", "Music"),
+    ("mapas", "Maps"),
+    ("livros", "Books"),
+    ("relogio", "Clock"),
+    ("tempo", "Weather"),
+    ("bolsa", "Stocks"),
+    ("casa", "Home"),
+    ("atalhos", "Shortcuts"),
+    ("senhas", "Passwords"),
+    ("gravador", "Voice Memos"),
+    ("gravador de voz", "Voice Memos"),
+    ("pre visualizacao", "Preview"),
+    ("visualizacao", "Preview"),
+    ("camera", "Photo Booth"),
+    ("ajustes", "System Settings"),
+    ("ajustes do sistema", "System Settings"),
+    ("configuracoes", "System Settings"),
+    ("configuracoes do sistema", "System Settings"),
+    ("preferencias do sistema", "System Settings"),
+    ("monitor de atividade", "Activity Monitor"),
+    ("gerenciador de tarefas", "Activity Monitor"),
+    ("explorador de arquivos", "Finder"),
+    ("explorador", "Finder"),
+    ("gerenciador de arquivos", "Finder"),
+];
+
+/// O nome, no disco do Mac, do programa falado (ver [`NOMES_NO_MAC`]).
+fn nome_no_mac(nome: &str) -> Option<&'static str> {
+    let n = normalizar(nome);
+    let n = ["o ", "a ", "os ", "as "]
+        .iter()
+        .find_map(|artigo| n.strip_prefix(artigo))
+        .unwrap_or(&n);
+    NOMES_NO_MAC
+        .iter()
+        .find(|(falado, _)| *falado == n)
+        .map(|(_, disco)| *disco)
+}
+
+/// Como [`achar`], e antes, no Mac, pelos nomes de lá.
+pub fn procurar<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo> {
+    let no_mac = if cfg!(target_os = "macos") {
+        nome_no_mac(nome)
+    } else {
+        None
+    };
+    no_mac
+        .and_then(|disco| lista.iter().find(|a| a.name.eq_ignore_ascii_case(disco)))
+        .or_else(|| achar(nome, lista))
 }
 
 /// O programa da lista que a pessoa quis dizer com `nome`.
@@ -259,7 +330,7 @@ pub fn achar_aberto<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo>
             return Some(a);
         }
     }
-    achar(nome, lista)
+    procurar(nome, lista)
 }
 
 fn nome_do_lugar(onde: Lugar) -> &'static str {
@@ -373,7 +444,7 @@ pub fn responder(
         Informacao::Bateria => match (m.battery_percent, m.on_battery) {
             (Some(p), Some(true)) => format!("Bateria em {p}%, sem a tomada."),
             (Some(p), _) => format!("Bateria em {p}%, na tomada."),
-            (None, _) => "Este computador não tem bateria (ou o Windows não a informa).".into(),
+            (None, _) => "Este computador não tem bateria (ou o sistema não a informa).".into(),
         },
         Informacao::Memoria => format!(
             "Memória: {} GB de {} GB em uso ({}%).",
@@ -549,7 +620,7 @@ fn escrever_em(
 /// sai às vezes como programa).
 fn abrir_programa_ou_site(nome: &str, pc: &mut dyn Computador) -> Result<(), String> {
     let lista = pc.instalados();
-    if let Some(app) = achar(nome, &lista) {
+    if let Some(app) = procurar(nome, &lista) {
         return pc.abrir(&app.id);
     }
     match resolver_site(nome) {
@@ -592,7 +663,7 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
         Acao::FocarPrograma { nome } => {
             if let Some(atalho) = posicao_na_pagina(nome) {
                 // "Volta pro topo": o modelo confunde com "volta pro Chrome".
-                pc.teclas(&atalho.teclas())?
+                pc.atalho(atalho)?
             } else {
                 let lista = pc.abertos();
                 match achar_aberto(nome, &lista) {
@@ -617,7 +688,7 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
                 text: texto.clone(),
             })?
         }
-        Acao::Atalho { nome } => pc.teclas(&nome.teclas())?,
+        Acao::Atalho { nome } => pc.atalho(*nome)?,
         Acao::Energia { comando } => pc.energia(match comando {
             ComandoEnergia::Desligar => crate::protocol::PowerAction::Shutdown,
             ComandoEnergia::Reiniciar => crate::protocol::PowerAction::Restart,
@@ -857,7 +928,16 @@ pub fn instalados_em_cache() -> Vec<AppInfo> {
             return lista.clone();
         }
     }
-    let lista = crate::apps::list(crate::apps::AppKind::Installed);
+    #[allow(unused_mut)]
+    let mut lista = crate::apps::list(crate::apps::AppKind::Installed);
+    // O Finder não fica na pasta de Aplicativos, e é o que a pessoa chama de
+    // "explorador de arquivos".
+    #[cfg(target_os = "macos")]
+    lista.push(AppInfo {
+        id: "/System/Library/CoreServices/Finder.app".into(),
+        name: "Finder".into(),
+        icon: None,
+    });
     *c = Some((Instant::now(), lista.clone()));
     lista
 }
@@ -896,14 +976,28 @@ fn abrir_no_navegador(url: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(not(windows))]
-fn abrir_no_navegador(url: &str) -> Result<(), String> {
-    let programa = if cfg!(target_os = "macos") {
-        "open"
+/// Pelo `open`, que faz o mesmo que um clique no endereço ou na pasta.
+#[cfg(target_os = "macos")]
+fn abrir_com_o_mac(alvo: &str) -> Result<(), String> {
+    let saida = std::process::Command::new("/usr/bin/open")
+        .arg(alvo)
+        .output()
+        .map_err(|e| format!("não abri: {e}"))?;
+    if saida.status.success() {
+        Ok(())
     } else {
-        "xdg-open"
-    };
-    std::process::Command::new(programa)
+        Err("o Mac não abriu".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn abrir_no_navegador(url: &str) -> Result<(), String> {
+    abrir_com_o_mac(url)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn abrir_no_navegador(url: &str) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
         .arg(url)
         .spawn()
         .map(|_| ())
@@ -929,6 +1023,13 @@ impl Computador for Real {
         crate::apps::launch(id)
     }
     fn fechar(&mut self, pid: &str) -> Result<(), String> {
+        // No Mac, pedindo: o programa pergunta sobre o que não foi salvo.
+        #[cfg(target_os = "macos")]
+        {
+            let pid = pid.parse().map_err(|_| "programa inválido".to_string())?;
+            crate::mac::pedir_para_fechar(pid)
+        }
+        #[cfg(not(target_os = "macos"))]
         crate::apps::close(pid)
     }
     fn focar(&mut self, pid: &str) -> Result<(), String> {
@@ -937,8 +1038,28 @@ impl Computador for Real {
             .map_err(|_| "programa inválido".to_string())?;
         crate::janelas::focar(pid)
     }
+    #[cfg(target_os = "macos")]
+    fn atalho(&mut self, atalho: Atalho) -> Result<(), String> {
+        use super::acessibilidade::{janela_do_mac, NaJanela};
+        // Pelos botões da própria janela: ⌘W fecharia só a aba, e maximizar
+        // não tem tecla.
+        let feito = match atalho {
+            Atalho::FecharJanela => janela_do_mac(NaJanela::Fechar),
+            Atalho::MinimizarJanela => janela_do_mac(NaJanela::Minimizar),
+            Atalho::MaximizarJanela => janela_do_mac(NaJanela::Maximizar),
+            _ => return self.teclas(&atalho.teclas()),
+        };
+        feito.or_else(|e| {
+            crate::diario(&format!("IA por voz: {e}; indo pelas teclas"));
+            self.teclas(&atalho.teclas())
+        })
+    }
     fn teclas(&mut self, acao: &crate::input::InputAction) -> Result<(), String> {
         use crate::input::{InputAction, Modifier};
+        // Sem a permissão, o Mac joga fora cliques e teclas sem avisar: dizer
+        // "feito" seria mentira.
+        #[cfg(target_os = "macos")]
+        super::acessibilidade::exigir_permissao()?;
         // Um texto ditado vai **colado** (área de transferência + Ctrl+V), e
         // não digitado. No MateBook, digitado como caracteres Unicode, ele
         // saiu trocado no Bloco de Notas — de uma vez ("oi " e só "o"
@@ -1038,14 +1159,22 @@ impl Computador for Real {
     }
     fn abrir_local(&mut self, destino: &str) -> Result<(), String> {
         // Só o que a tabela fixa de `acoes::Local` produz.
-        if !(destino.starts_with("shell:") || destino.starts_with("ms-settings:")) {
-            return Err("lugar inválido".into());
+        if cfg!(windows) && (destino.starts_with("shell:") || destino.starts_with("ms-settings:")) {
+            return abrir_no_navegador(destino);
         }
-        if cfg!(windows) {
-            abrir_no_navegador(destino)
-        } else {
-            Err("isso só existe no Windows".into())
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(pasta) = destino.strip_prefix("pasta:") {
+                // `join` com um caminho que começa em "/" fica só com ele.
+                let casa = std::env::var_os("HOME").ok_or("não achei a sua pasta")?;
+                let caminho = std::path::PathBuf::from(casa).join(pasta);
+                return abrir_com_o_mac(&caminho.to_string_lossy());
+            }
+            if destino.starts_with("x-apple.systempreferences:") {
+                return abrir_com_o_mac(destino);
+            }
         }
+        Err("lugar inválido".into())
     }
     fn tema(&mut self, escuro: bool) -> Result<(), String> {
         #[cfg(windows)]
@@ -1095,10 +1224,14 @@ impl Computador for Real {
             }
             Ok(())
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            crate::mac::tema_escuro(escuro)
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = escuro;
-            Err("isso só existe no Windows".into())
+            Err("trocar o tema não existe neste sistema".into())
         }
     }
     fn automacoes(&mut self) -> Vec<(String, bool)> {
@@ -1628,6 +1761,26 @@ mod tests {
     }
 
     #[test]
+    fn nomes_dos_programas_do_mac() {
+        assert_eq!(nome_no_mac("a Calculadora"), Some("Calculator"));
+        assert_eq!(nome_no_mac("calendário"), Some("Calendar"));
+        assert_eq!(nome_no_mac("Pré-visualização"), Some("Preview"));
+        assert_eq!(nome_no_mac("explorador de arquivos"), Some("Finder"));
+        assert_eq!(nome_no_mac("spotify"), None);
+        // Todos já escritos como a comparação os vê.
+        for (falado, _) in NOMES_NO_MAC {
+            assert_eq!(normalizar(falado), *falado);
+        }
+        let lista = [app("1", "Notes"), app("2", "TextEdit")];
+        let achado = procurar("bloco de notas", &lista).map(|a| a.id.as_str());
+        assert_eq!(
+            achado,
+            cfg!(target_os = "macos").then_some("2"),
+            "o nome do Mac só vale no Mac"
+        );
+    }
+
+    #[test]
     fn nome_de_programa_falado_errado() {
         let lista = vec![
             app("1", "Spotify"),
@@ -1758,7 +1911,13 @@ mod tests {
             r.mensagem,
             "Abrindo a pasta Downloads, Ligando o modo escuro"
         );
-        assert_eq!(pc.feito, vec!["local shell:Downloads", "tema escuro=true"]);
+        assert_eq!(
+            pc.feito,
+            vec![
+                format!("local {}", Local::Downloads.destino()),
+                "tema escuro=true".into()
+            ]
+        );
     }
 
     #[test]
