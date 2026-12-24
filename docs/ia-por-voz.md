@@ -259,8 +259,15 @@ sistema:
 
 Testado num Mac do GitHub (`.github/workflows/voz-mac.yml` para janela,
 programas, pastas e tema; `voz-mac-modelo.yml` para o modelo), com os testes de
-`agent/src/voz/no_mac.rs`. Ele é virtual e sem a placa do chip: **os tempos num
-Mac de verdade ainda não foram medidos**, nem o caminho inteiro com o celular.
+`agent/src/voz/no_mac.rs`. Ele é virtual e mais lento: **os tempos num Mac de
+verdade ainda não foram medidos**, nem o caminho inteiro com o celular.
+
+Resultado (24/12): Chrome, Safari, programas, pastas, Ajustes e tema passam; o
+modelo responde pelo Metal e só no processador; `comparar.py` deu 96,9%
+(156 de 161, com as instruções de 19/12), e os 25 pedidos financeiros foram
+bloqueados. Erros: "vai pro chatgpt", o e-mail ditado com "arroba", "aceita os
+cookies", "abre a aba de inscrições" e "escreve olá tudo bem e manda" (escreve,
+mas não avisa que não envia).
 
 Limites: com o iCloud Drive ligado, o TextEdit pode abrir numa janela de
 escolher arquivo, e o texto não teria onde cair; uma linha do Finder é
