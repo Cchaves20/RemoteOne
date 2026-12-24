@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-24g
+# pedido: 2026-12-24h
 
 jobs:
   janela:
@@ -76,3 +76,12 @@ jobs:
         if: always()
         working-directory: agent
         run: cargo test --lib mudo -- --include-ignored --nocapture --test-threads=1
+      # Os atalhos com a janela do programa rodando (ver `teclas_mac.rs`).
+      - name: Teclas, pelo caminho antigo (deve cair)
+        if: always()
+        working-directory: agent
+        run: TECLAS=antigo cargo test --test teclas_no_mac || echo "caiu com $?"
+      - name: Teclas
+        if: always()
+        working-directory: agent
+        run: TECLAS=apertar cargo test --test teclas_no_mac

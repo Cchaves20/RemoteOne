@@ -203,6 +203,13 @@ mod imp {
         let mut chars = key.chars();
         let first = chars.next();
         if let (Some(c), None) = (first, chars.next()) {
+            // No Mac, a tecla já resolvida: a pergunta do `enigo` ao sistema
+            // derruba o agente (ver `teclas_mac.rs`).
+            #[cfg(target_os = "macos")]
+            return crate::teclas_mac::tecla(c)
+                .map(|t| Key::Other(t.into()))
+                .ok_or_else(|| format!("o teclado deste Mac não tem a tecla {c}"));
+            #[cfg(not(target_os = "macos"))]
             return Ok(Key::Unicode(c));
         }
         // A tabela de nomes é a mesma do `key_press`, e vive no `input.rs`

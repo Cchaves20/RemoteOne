@@ -57,6 +57,8 @@ pub mod setup;
 pub mod system_info;
 #[cfg(target_os = "linux")]
 pub mod teclado_linux;
+#[cfg(target_os = "macos")]
+pub mod teclas_mac;
 pub mod voz;
 #[cfg(target_os = "linux")]
 pub mod wayland;

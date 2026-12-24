@@ -185,6 +185,11 @@ image = { version = "0.25", default-features = false, features = ["tiff"] }
 [build-dependencies]
 winresource = "0.1"
 
+# Precisa da thread principal só para ele (ver o arquivo).
+[[test]]
+name = "teclas_no_mac"
+harness = false
+
 [dev-dependencies]
 # O codec compilado da fonte, só nos testes (ver o `openh264` acima).
 openh264 = { version = "0.9.7", default-features = false, features = ["libloading", "source"] }
