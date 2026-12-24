@@ -1,10 +1,10 @@
 # A IA por voz num Mac de verdade (chip Apple): lê e clica no Chrome e no
-# Safari, abre programas, pastas e Ajustes, troca o tema, e o modelo responde.
+# Safari, abre programas, pastas e Ajustes e troca o tema. O modelo é testado à
+# parte, em `voz-mac-modelo.yml`.
 # Os testes estão em `agent/src/voz/no_mac.rs`. As fotos da tela de cada passo
 # ficam nos arquivos da execução.
 #
-# Demora (baixa o modelo de 2,5 GB); por isso só roda quando este arquivo muda.
-# Para rodar de novo, mude a linha `pedido`.
+# Só roda quando este arquivo muda: para rodar de novo, mude a linha `pedido`.
 
 name: IA por voz no Mac
 
@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-24b
+# pedido: 2026-12-24c
 
 jobs:
   janela:
@@ -37,6 +37,13 @@ jobs:
       - name: Compilar
         working-directory: agent
         run: cargo test --lib --no-run
+      # O Chrome da máquina vem com a marca de "baixado da internet", e a
+      # pergunta do sistema na primeira vez cobriria a tela.
+      - name: Preparar o Chrome
+        if: matrix.teste == 'chrome'
+        run: |
+          sudo xattr -cr "/Applications/Google Chrome.app" || true
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
       - name: ${{ matrix.teste }}
         timeout-minutes: 6
         working-directory: agent
@@ -49,25 +56,3 @@ jobs:
           name: fotos-${{ matrix.teste }}
           path: ${{ runner.temp }}/fotos
           retention-days: 7
-
-  modelo:
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: agent
-          shared-key: voz-mac
-          cache-on-failure: true
-      - name: Baixar, subir e perguntar
-        working-directory: agent
-        run: cargo test --lib voz::no_mac::modelo -- --ignored --nocapture
-      - name: Acerto nas frases de teste
-        run: |
-          P="$TMPDIR/deskside-voz-modelo"
-          [ -d "$P" ] || P=/tmp/deskside-voz-modelo
-          "$P/servidor/llama-server" -m "$P/modelo.gguf" -c 4096 -np 1 --port 8080 --device none > /tmp/s.log 2>&1 &
-          for i in $(seq 60); do curl -sf http://127.0.0.1:8080/health && break; sleep 2; done
-          python3 scripts/ia-voz/comparar.py --nome mac -v --tempo-limite 300 2>&1 | tr '\r' '\n' | grep -vE '^[0-9]+/[0-9]+$'

@@ -323,8 +323,14 @@ impl Atalho {
             Atalho::AlternarJanela => combo(&[Ctrl], "tab"),
             Atalho::FecharJanela => combo(&[Ctrl], "w"),
             Atalho::CapturaDeTela => combo(&[Ctrl, Shift], "5"),
-            Atalho::InicioDaPagina => combo(&[Ctrl], "up"),
-            Atalho::FimDaPagina => combo(&[Ctrl], "down"),
+            // Home e End rolam a página mesmo com o cursor num campo; ⌘↑ e ⌘↓
+            // só andariam dentro dele (visto no Safari).
+            Atalho::InicioDaPagina => InputAction::KeyPress {
+                key: SpecialKey::Home,
+            },
+            Atalho::FimDaPagina => InputAction::KeyPress {
+                key: SpecialKey::End,
+            },
             igual => igual.teclas_no_windows(),
         }
     }

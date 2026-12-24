@@ -1,0 +1,42 @@
+# O modelo da IA por voz num Mac (chip Apple): baixar, subir, responder, salvar
+# e restaurar, o vigia, e o acerto nas frases de teste. O teste está em
+# `agent/src/voz/no_mac.rs`. O Mac do GitHub é virtual e mais lento que um de
+# verdade: os tempos daqui não valem como medida.
+#
+# Baixa 2,5 GB e demora; só roda quando este arquivo muda (mude a linha
+# `pedido`).
+
+name: Modelo da IA por voz no Mac
+
+on:
+  push:
+    paths: [".github/workflows/voz-mac-modelo.yml"]
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+# pedido: 2026-12-24a
+
+jobs:
+  modelo:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+          shared-key: voz-mac
+          cache-on-failure: true
+      - name: Baixar, subir e perguntar
+        working-directory: agent
+        run: cargo test --lib voz::no_mac::modelo -- --ignored --nocapture
+      - name: Acerto nas frases de teste
+        run: |
+          P="$TMPDIR/deskside-voz-modelo"
+          [ -d "$P" ] || P=/tmp/deskside-voz-modelo
+          "$P/servidor/llama-server" -m "$P/modelo.gguf" -c 4096 -np 1 --port 8080 --device none > /tmp/s.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8080/health && break; sleep 2; done
+          python3 scripts/ia-voz/comparar.py --nome mac -v --tempo-limite 300 2>&1 | tr '\r' '\n' | grep -vE '^[0-9]+/[0-9]+$'

@@ -29,6 +29,8 @@ const MAXIMO_DE_ITENS: i32 = 600;
 #[path = "acessibilidade_mac.rs"]
 mod sistema;
 
+#[cfg(all(test, target_os = "macos"))]
+pub use sistema::texto_em_foco;
 #[cfg(target_os = "macos")]
 pub use sistema::{exigir_permissao, janela_do_mac, NaJanela};
 

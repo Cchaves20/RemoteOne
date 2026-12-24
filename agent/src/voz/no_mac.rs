@@ -218,14 +218,6 @@ fn no_navegador(app: &str) {
         "aba anterior",
         pedir(&[atalho(Atalho::AbaAnterior)]).and_then(|()| espera_titulo("rolou")),
     );
-    relatar(
-        &mut falhas,
-        "fecha a janela",
-        pedir(&[atalho(Atalho::FecharJanela)]),
-    );
-    pausa(1.5);
-    foto(&format!("{app}-4-fechada"));
-    println!("  depois de fechar: {:?}", titulo());
     assert!(falhas.is_empty(), "{app}: {falhas:#?}");
 }
 
@@ -316,6 +308,54 @@ fn programas_pastas_e_tema() {
             format!("{r:?} (aberta: {ainda})"),
         ),
     );
+
+    let r = executar(
+        &[
+            Acao::AbrirPrograma {
+                nome: "bloco de notas".into(),
+            },
+            Acao::Digitar {
+                texto: "Oi, tudo bem? Ação às 9h.".into(),
+            },
+        ],
+        true,
+        &mut pc,
+    );
+    pausa(1.0);
+    foto("textedit");
+    let escrito = acessibilidade::texto_em_foco();
+    relatar(
+        &mut falhas,
+        "abre o bloco de notas e escreve",
+        conferir(
+            escrito.as_deref() == Some("Oi, tudo bem? Ação às 9h."),
+            format!("{r:?}, escrito {escrito:?}, na frente {:?}", titulo()),
+        ),
+    );
+
+    for (o_que, atalho) in [
+        ("minimiza a janela", Atalho::MinimizarJanela),
+        ("fecha a janela", Atalho::FecharJanela),
+    ] {
+        let _ = executar(
+            &[Acao::AbrirLocal {
+                lugar: Local::Imagens,
+            }],
+            true,
+            &mut pc,
+        );
+        let abriu = espera_titulo("Pictures");
+        let r = executar(&[Acao::Atalho { nome: atalho }], true, &mut pc);
+        pausa(2.0);
+        relatar(
+            &mut falhas,
+            o_que,
+            abriu.and(conferir(
+                r.desfecho == Desfecho::Feito && !titulo().contains("Pictures"),
+                format!("{r:?}, na frente {:?}", titulo()),
+            )),
+        );
+    }
 
     for lugar in [
         Local::Downloads,

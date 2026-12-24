@@ -573,6 +573,13 @@ pub fn campo_de_senha() -> bool {
         .is_some_and(|s| s == "AXSecureTextField")
 }
 
+/// O que está escrito no campo com o cursor, para os testes conferirem.
+#[cfg(test)]
+pub fn texto_em_foco() -> Option<String> {
+    let (app, _) = programa_da_frente()?;
+    texto(&*atributo(&app, "AXFocusedUIElement")?, "AXValue")
+}
+
 /// O que se faz com a janela da frente sem tecla que sirva.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NaJanela {
