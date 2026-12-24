@@ -593,20 +593,80 @@ mod imp {
         }
     }
 
-    /// Lugar para até oito canais. O `AudioBufferList` do sistema declara um
-    /// só e conta com quem chama reservar o resto logo depois — é o que este
-    /// tipo faz, com o mesmo começo de memória.
-    #[repr(C)]
-    struct ListaDeCanais {
-        quantos: u32,
-        canais: [AudioBuffer; 8],
-    }
-
     /// `kAudioFormatFlagIsFloat` e `kAudioFormatFlagIsNonInterleaved`.
     const EM_FLOAT: u32 = 1 << 0;
     const SEPARADOS: u32 = 1 << 5;
     /// `kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment`.
     const ALINHADO: u32 = 1 << 0;
+
+    /// Empresta os canais de um bloco de som a `usar`. `Ok(None)` se o bloco
+    /// veio vazio; o erro é o código do sistema.
+    ///
+    /// A lista de canais tem tamanho variável, e o sistema quer o espaço
+    /// **exato**: com lugar de sobra (cabiam oito canais, e o som tem dois) ele
+    /// respondia -12737, "lista do tamanho errado", e nenhum som saía. Por isso
+    /// se pergunta o tamanho antes.
+    fn com_os_canais<R>(
+        amostra: &CMSampleBuffer,
+        usar: impl FnOnce(&[&[f32]]) -> R,
+    ) -> Result<Option<R>, i32> {
+        let mut tamanho = 0usize;
+        // SAFETY: só pergunta o tamanho; os destinos nulos dizem isso.
+        let r = unsafe {
+            amostra.audio_buffer_list_with_retained_block_buffer(
+                &mut tamanho,
+                std::ptr::null_mut(),
+                0,
+                None,
+                None,
+                ALINHADO,
+                std::ptr::null_mut(),
+            )
+        };
+        if tamanho < std::mem::size_of::<AudioBufferList>() {
+            return if r != 0 { Err(r) } else { Ok(None) };
+        }
+        // De 8 em 8 bytes: o alinhamento que a lista pede, por ter ponteiros.
+        let mut memoria = vec![0u64; tamanho.div_ceil(8)];
+        let lista = memoria.as_mut_ptr().cast::<AudioBufferList>();
+        let mut bloco: *mut objc2_core_media::CMBlockBuffer = std::ptr::null_mut();
+        // SAFETY: `lista` tem os `tamanho` bytes que o sistema pediu.
+        let r = unsafe {
+            amostra.audio_buffer_list_with_retained_block_buffer(
+                std::ptr::null_mut(),
+                lista,
+                tamanho,
+                None,
+                None,
+                ALINHADO,
+                &mut bloco,
+            )
+        };
+        if r != 0 {
+            return Err(r);
+        }
+        // O bloco devolvido é nosso; soltá-lo no fim desta função é o que
+        // libera a memória do som.
+        let _bloco = std::ptr::NonNull::new(bloco)
+            .map(|b| unsafe { objc2_core_foundation::CFRetained::from_raw(b) });
+        // SAFETY: a lista declara um canal e os outros vêm logo depois, dentro
+        // de `memoria`; cada um aponta para dentro de `_bloco`, vivo até aqui.
+        let canais: Vec<&[f32]> = unsafe {
+            let quantos = (*lista).mNumberBuffers as usize;
+            let primeiro = std::ptr::addr_of!((*lista).mBuffers).cast::<AudioBuffer>();
+            std::slice::from_raw_parts(primeiro, quantos)
+                .iter()
+                .filter(|b| !b.mData.is_null())
+                .map(|b| {
+                    std::slice::from_raw_parts(
+                        b.mData as *const f32,
+                        b.mDataByteSize as usize / std::mem::size_of::<f32>(),
+                    )
+                })
+                .collect()
+        };
+        Ok((!canais.is_empty()).then(|| usar(&canais)))
+    }
 
     fn receber(estado: &mut Estado, amostra: &CMSampleBuffer) {
         let Some(formato) = (unsafe { amostra.format_description() }) else {
@@ -630,53 +690,30 @@ mod imp {
             return;
         }
 
-        let mut lista: ListaDeCanais = unsafe { std::mem::zeroed() };
-        let mut bloco: *mut objc2_core_media::CMBlockBuffer = std::ptr::null_mut();
-        let r = unsafe {
-            amostra.audio_buffer_list_with_retained_block_buffer(
-                std::ptr::null_mut(),
-                (&mut lista as *mut ListaDeCanais).cast::<AudioBufferList>(),
-                std::mem::size_of::<ListaDeCanais>(),
-                None,
-                None,
-                ALINHADO,
-                &mut bloco,
-            )
-        };
-        if r != 0 {
-            if !estado.avisou_formato {
-                estado.avisou_formato = true;
-                crate::diario(&format!(
-                    "Som do Mac: não consegui ler o bloco de som (erro {r})"
-                ));
+        let intercalado = &mut estado.intercalado;
+        let separados = asbd.mFormatFlags & SEPARADOS != 0;
+        let lido = com_os_canais(amostra, |canais| {
+            if separados {
+                super::intercalar(canais, intercalado);
+                canais.len()
+            } else {
+                intercalado.clear();
+                intercalado.extend_from_slice(canais[0]);
+                asbd.mChannelsPerFrame.max(1) as usize
             }
-            return;
-        }
-        // O bloco devolvido é nosso; soltá-lo no fim desta função é o que
-        // libera a memória do som.
-        let _bloco = std::ptr::NonNull::new(bloco)
-            .map(|b| unsafe { objc2_core_foundation::CFRetained::from_raw(b) });
-
-        let quantos = (lista.quantos as usize).min(lista.canais.len());
-        let canais: Vec<&[f32]> = lista.canais[..quantos]
-            .iter()
-            .filter(|b| !b.mData.is_null())
-            .map(|b| unsafe {
-                std::slice::from_raw_parts(
-                    b.mData as *const f32,
-                    b.mDataByteSize as usize / std::mem::size_of::<f32>(),
-                )
-            })
-            .collect();
-        if canais.is_empty() {
-            return;
-        }
-
-        let (dados, n_canais): (&[f32], usize) = if asbd.mFormatFlags & SEPARADOS != 0 {
-            super::intercalar(&canais, &mut estado.intercalado);
-            (&estado.intercalado, canais.len())
-        } else {
-            (canais[0], asbd.mChannelsPerFrame.max(1) as usize)
+        });
+        let n_canais = match lido {
+            Ok(Some(n)) => n,
+            Ok(None) => return,
+            Err(r) => {
+                if !estado.avisou_formato {
+                    estado.avisou_formato = true;
+                    crate::diario(&format!(
+                        "Som do Mac: não consegui ler o bloco de som (erro {r})"
+                    ));
+                }
+                return;
+            }
         };
 
         if estado.processador.is_none() {
@@ -693,7 +730,7 @@ mod imp {
             }
         }
         if let Some(p) = estado.processador.as_mut() {
-            p.empurrar(dados);
+            p.empurrar(&estado.intercalado);
         }
     }
 
@@ -836,6 +873,182 @@ mod imp {
             }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("o Mac não respondeu ao pedido de som".to_string()),
+        }
+    }
+
+    #[cfg(test)]
+    mod testes {
+        use super::*;
+        use objc2_core_audio_types::AudioStreamBasicDescription;
+        use objc2_core_foundation::CFRetained;
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut, NonNull};
+
+        #[link(name = "CoreMedia", kind = "framework")]
+        extern "C" {
+            fn CMAudioFormatDescriptionCreate(
+                alocador: *const c_void,
+                asbd: *const AudioStreamBasicDescription,
+                tamanho_do_arranjo: usize,
+                arranjo: *const c_void,
+                tamanho_do_extra: usize,
+                extra: *const c_void,
+                extensoes: *const c_void,
+                saida: *mut *mut c_void,
+            ) -> i32;
+            fn CMBlockBufferCreateWithMemoryBlock(
+                alocador: *const c_void,
+                memoria: *mut c_void,
+                tamanho: usize,
+                alocador_da_memoria: *const c_void,
+                fonte: *const c_void,
+                inicio: usize,
+                usados: usize,
+                opcoes: u32,
+                saida: *mut *mut c_void,
+            ) -> i32;
+            fn CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+                alocador: *const c_void,
+                dados: *mut c_void,
+                formato: *mut c_void,
+                quadros: isize,
+                quando: CMTime,
+                pacotes: *const c_void,
+                saida: *mut *mut CMSampleBuffer,
+            ) -> i32;
+        }
+        #[link(name = "CoreFoundation", kind = "framework")]
+        extern "C" {
+            /// "Não solte esta memória": ela é do teste.
+            static kCFAllocatorNull: *const c_void;
+        }
+
+        /// Um bloco como os do ScreenCaptureKit: float, 48 kHz, um canal
+        /// depois do outro.
+        fn bloco(canais: u32, dados: &mut [f32]) -> CFRetained<CMSampleBuffer> {
+            let quadros = dados.len() / canais as usize;
+            let asbd = AudioStreamBasicDescription {
+                mSampleRate: 48_000.0,
+                mFormatID: u32::from_be_bytes(*b"lpcm"),
+                // Float, empacotado, canais separados.
+                mFormatFlags: EM_FLOAT | (1 << 3) | SEPARADOS,
+                mBytesPerPacket: 4,
+                mFramesPerPacket: 1,
+                mBytesPerFrame: 4,
+                mChannelsPerFrame: canais,
+                mBitsPerChannel: 32,
+                mReserved: 0,
+            };
+            unsafe {
+                let mut formato = null_mut();
+                let r = CMAudioFormatDescriptionCreate(
+                    null(),
+                    &asbd,
+                    0,
+                    null(),
+                    0,
+                    null(),
+                    null(),
+                    &mut formato,
+                );
+                assert_eq!(r, 0, "formato");
+                let tamanho = std::mem::size_of_val(dados);
+                let mut memoria = null_mut();
+                let r = CMBlockBufferCreateWithMemoryBlock(
+                    null(),
+                    dados.as_mut_ptr().cast(),
+                    tamanho,
+                    kCFAllocatorNull,
+                    null(),
+                    0,
+                    tamanho,
+                    0,
+                    &mut memoria,
+                );
+                assert_eq!(r, 0, "memória");
+                let mut amostra = null_mut();
+                let r = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+                    null(),
+                    memoria,
+                    formato,
+                    quadros as isize,
+                    CMTime::new(0, 48_000),
+                    null(),
+                    &mut amostra,
+                );
+                assert_eq!(r, 0, "amostra");
+                CFRetained::from_raw(NonNull::new(amostra).unwrap())
+            }
+        }
+
+        #[test]
+        fn le_os_dois_canais_de_um_bloco() {
+            let mut dados: Vec<f32> = (0..960).map(|i| i as f32).collect();
+            let amostra = bloco(2, &mut dados);
+            let lido = com_os_canais(&amostra, |canais| {
+                let mut junto = Vec::new();
+                super::super::intercalar(canais, &mut junto);
+                (canais.len(), junto)
+            });
+            let (quantos, junto) = lido.expect("o sistema recusou").expect("bloco vazio");
+            assert_eq!((quantos, junto.len()), (2, 960));
+            // Esquerda e direita do mesmo instante, lado a lado.
+            assert_eq!(&junto[..4], &[0.0, 480.0, 1.0, 481.0]);
+        }
+
+        /// O caminho inteiro: blocos do Mac entram, pacotes de Opus saem.
+        #[test]
+        fn o_som_do_mac_vira_pacotes() {
+            let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+            let mut estado = Estado {
+                processador: None,
+                tx,
+                ganho: Arc::new(super::super::Gain::new(1.0)),
+                intercalado: Vec::new(),
+                avisou_formato: false,
+            };
+            for _ in 0..10 {
+                let mut dados: Vec<f32> = (0..1920)
+                    .map(|i| ((i % 960) as f32 * 0.05).sin() * 0.5)
+                    .collect();
+                let amostra = bloco(2, &mut dados);
+                receber(&mut estado, &amostra);
+            }
+            assert!(!estado.avisou_formato);
+            // Dez blocos de 20 ms.
+            let mut pacotes = 0;
+            while let Ok(p) = rx.try_recv() {
+                assert!(!p.data.is_empty());
+                pacotes += 1;
+            }
+            assert!((9..=10).contains(&pacotes), "{pacotes} pacotes");
+        }
+
+        /// Guarda o motivo da correção: quanto espaço a mais o sistema aceita.
+        #[test]
+        fn espaco_de_sobra_na_lista() {
+            let mut dados = vec![0f32; 960];
+            let amostra = bloco(2, &mut dados);
+            let mut memoria = [0u64; 32];
+            for tamanho in [40usize, 56, 136] {
+                let mut b = null_mut();
+                let r = unsafe {
+                    amostra.audio_buffer_list_with_retained_block_buffer(
+                        null_mut(),
+                        memoria.as_mut_ptr().cast(),
+                        tamanho,
+                        None,
+                        None,
+                        ALINHADO,
+                        &mut b,
+                    )
+                };
+                println!("lista de {tamanho} bytes para 2 canais: {r}");
+                let _ = NonNull::new(b).map(|b| unsafe { CFRetained::from_raw(b) });
+                if tamanho == 40 {
+                    assert_eq!(r, 0);
+                }
+            }
         }
     }
 }

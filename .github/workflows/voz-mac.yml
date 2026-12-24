@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-24e
+# pedido: 2026-12-24f
 
 jobs:
   janela:
@@ -56,3 +56,18 @@ jobs:
           name: fotos-${{ matrix.teste }}
           path: ${{ runner.temp }}/fotos
           retention-days: 7
+
+  # A leitura dos blocos de som, com a resposta do sistema à vista.
+  som:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+          shared-key: voz-mac
+      - name: Som
+        working-directory: agent
+        run: cargo test --lib audio -- --nocapture
