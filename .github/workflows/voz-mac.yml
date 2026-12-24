@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-24h
+# pedido: 2026-12-24i
 
 jobs:
   janela:
@@ -76,12 +76,31 @@ jobs:
         if: always()
         working-directory: agent
         run: cargo test --lib mudo -- --include-ignored --nocapture --test-threads=1
-      # Os atalhos com a janela do programa rodando (ver `teclas_mac.rs`).
-      - name: Teclas, pelo caminho antigo (deve cair)
-        if: always()
+
+  # Os atalhos com a janela do programa rodando (ver `teclas_mac.rs`), em mais
+  # de uma versão do macOS: a queda do caminho antigo depende dela.
+  teclas:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-14, macos-15, macos-latest]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+          shared-key: teclas-${{ matrix.mac }}
+      - name: Compilar
         working-directory: agent
-        run: TECLAS=antigo cargo test --test teclas_no_mac || echo "caiu com $?"
-      - name: Teclas
-        if: always()
+        run: sw_vers; cargo test --test teclas_no_mac --no-run
+      - name: Pelo caminho antigo
+        working-directory: agent
+        run: |
+          TECLAS=antigo cargo test --test teclas_no_mac || echo "caiu com $?"
+          sleep 15; ls ~/Library/Logs/DiagnosticReports || true
+      - name: Pelo caminho novo
         working-directory: agent
         run: TECLAS=apertar cargo test --test teclas_no_mac
