@@ -2,8 +2,8 @@
 
 Botão de microfone na tela de controle remoto: a pessoa fala livremente
 ("procura receita de bolo no YouTube", "aumenta o som") e o computador faz.
-Sem palavras fixas. Recurso do plano pago, só para computadores Windows nesta
-fase.
+Sem palavras fixas. Recurso do plano pago, para computadores Windows e Macs com chip
+Apple.
 
 Tudo é gratuito para o Deskside: a voz vira texto no celular, e quem entende o
 pedido é um modelo aberto pequeno rodando no computador do usuário. Nenhuma IA
@@ -30,8 +30,8 @@ entre uma frase e outra, e o painel volta a ouvir sozinho. Toque no
 microfone encerra. Número de cartão continua recusado.
 
 **Sem abrir a tela de controle.** Segurar o ícone do app mostra "Falar com o
-computador" (quando algum computador pareado é Windows), e o widget mostra um
-microfone ao lado do nome do computador (Windows e plano com voz). Os dois
+computador" (quando algum computador pareado é Windows ou Mac), e o widget mostra um
+microfone ao lado do nome do computador (Windows ou Mac, e plano com voz). Os dois
 abrem o painel de voz na lista de computadores, depois do desbloqueio do app.
 O atalho do ícone fala com o último computador usado (senão, o primeiro
 online); o widget, com o computador dele.

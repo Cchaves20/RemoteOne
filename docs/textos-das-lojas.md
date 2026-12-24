@@ -140,7 +140,7 @@ To review:
 
 The full plan is already active on the demo account. The subscription is offered in Settings (gear icon) > plan card.
 
-Pairing a new computer requires installing the desktop app from https://deskside.com.br on a Windows or Linux computer and typing the code it shows.
+Pairing a new computer requires installing the desktop app from https://deskside.com.br on a Windows, Mac or Linux computer and typing the code it shows.
 
 Demo account
 Email: [preencher]
@@ -194,6 +194,10 @@ O Deskside completo libera computadores e automações ilimitados, horário marc
 Termos de uso: https://deskside.com.br/termos
 Privacidade: https://deskside.com.br/privacidade
 ```
+
+> **IA por voz no Mac:** a descrição e as novidades ainda dizem só "Windows".
+> Depois de publicar o agente do Mac com a voz (`scripts/publicar-mac.sh`),
+> trocar por "Windows ou Mac com chip Apple" nas duas lojas.
 
 ### Novidades desta versão (até 500)
 Versão com a IA por voz (dezembro de 2026). Publicar junto do servidor e do
