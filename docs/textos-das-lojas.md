@@ -195,6 +195,21 @@ Termos de uso: https://deskside.com.br/termos
 Privacidade: https://deskside.com.br/privacidade
 ```
 
+### Novidades desta versão (até 500)
+Versão com a IA por voz (dezembro de 2026). Publicar junto do servidor e do
+agente do Windows novos: sem o agente novo, o microfone não aparece.
+```
+Novidade: IA por voz
+• Toque no microfone e peça: "abre o YouTube e procura lofi", "desce a página", "quanto de bateria tem?"
+• Rode suas automações pelo nome
+• Modo ditado: você fala, o computador escreve
+• Fale sem abrir a tela de controle: pelo widget ou segurando o ícone do app
+
+A IA roda no seu próprio computador. Precisa de Windows, do plano completo e do Deskside atualizado no computador.
+
+Também atualizamos os termos e a política de privacidade.
+```
+
 ### Categoria e contato
 - **Categoria:** Produtividade
 - **E-mail:** `contato@deskside.com.br`
