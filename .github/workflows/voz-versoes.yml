@@ -1,6 +1,7 @@
 # Descobre as versões fixas que o agente baixa para a IA por voz: o
 # llama-server do llama.cpp (Windows x64, Vulkan: placa de vídeo e, sem ela,
-# processador; Windows ARM64, só processador) e o modelo Qwen3 4B, com o
+# processador; Windows ARM64, só processador; Mac com chip Apple, na placa do
+# chip pelo Metal) e o modelo Qwen3 4B, com o
 # SHA-256 e o tamanho de cada um. O resultado vai para `agent/src/voz/arquivos.rs`
 # à mão — o agente nunca baixa "a última versão", só o que está escrito lá.
 #
@@ -21,7 +22,7 @@ jobs:
   versoes:
     runs-on: ubuntu-latest
     env:
-      # pedido: 2026-12-17f (ARM64)
+      # pedido: 2026-12-24a (Mac)
       # A mesma compilação do x64 em `agent/src/voz/arquivos.rs`.
       LLAMA_TAG: b13418
       MODELO_REPO: unsloth/Qwen3-4B-Instruct-2507-GGUF
@@ -81,3 +82,41 @@ jobs:
           echo "MODELO_LICENCA=$(jq -r '.cardData.license // "?"' <<<"$info")"
           # Confere que o endereço fixo responde e para onde redireciona.
           curl -fsSI "https://huggingface.co/$MODELO_REPO/resolve/$rev/$MODELO_ARQUIVO" | grep -iE '^(HTTP|location|x-linked-size|x-linked-etag)'
+
+  # Num Mac de verdade: além do resumo, diz o que o pacote exige (macOS mínimo,
+  # assinatura) e se o programa abre ali.
+  mac:
+    runs-on: macos-latest
+    env:
+      LLAMA_TAG: b13418
+    steps:
+      - name: llama.cpp para Mac com chip Apple (a mesma compilação)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rel=$(gh api "repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG")
+          echo "--- assets do Mac em $LLAMA_TAG"
+          jq -r '.assets[] | select(.name | test("macos")) | "\(.name) \(.size)"' <<<"$rel"
+          asset=$(jq -c '[.assets[] | select(.name | test("bin-macos-arm64\\.(tar\\.gz|zip)$"))][0]' <<<"$rel")
+          [ "$asset" != "null" ] || { echo "sem pacote de Mac arm64 em $LLAMA_TAG"; exit 1; }
+          url=$(jq -r .browser_download_url <<<"$asset")
+          curl -fsSL -o servidor "$url"
+          echo "MAC_URL=$url"
+          echo "MAC_TAMANHO=$(stat -f %z servidor)"
+          echo "MAC_SHA256=$(shasum -a 256 servidor | cut -d' ' -f1)"
+          echo "MAC_DIGEST_PUBLICADO=$(jq -r .digest <<<"$asset")"
+          mkdir x && tar -xf servidor -C x
+          echo "--- conteúdo"
+          find x | head -80
+          exe=$(find x -name llama-server -type f | head -1)
+          echo "--- $exe"
+          file "$exe"
+          vtool -show-build "$exe" || otool -l "$exe" | grep -A4 -i minos
+          codesign -dv "$exe" 2>&1 || true
+          otool -L "$exe"
+          for l in "$(dirname "$exe")"/*.dylib; do [ -L "$l" ] || { echo "$l"; vtool -show-build "$l" | grep minos; }; done
+          "$exe" --version 2>&1 || true
+          echo "--- placas"
+          "$exe" --list-devices 2>&1 || true
+          sw_vers; sysctl hw.memsize machdep.cpu.brand_string
