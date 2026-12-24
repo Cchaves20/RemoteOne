@@ -192,7 +192,7 @@ def test_sem_login_401():
     assert client.get("/api/v1/widget").status_code == 401
 
 
-def test_microfone_so_para_windows_com_plano_de_voz():
+def test_microfone_so_com_sistema_e_plano_de_voz():
     from datetime import UTC, datetime, timedelta
 
     headers, uid = _auth("widget-voz@example.com")
@@ -201,6 +201,11 @@ def test_microfone_so_para_windows_com_plano_de_voz():
 
     with SessionLocal() as db:
         db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = "macos"
+        db.commit()
+    assert client.get("/api/v1/widget", headers=headers).json()["voz"] is True
+
+    with SessionLocal() as db:
+        db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = "linux"
         db.commit()
     assert client.get("/api/v1/widget", headers=headers).json()["voz"] is False
 

@@ -19,11 +19,13 @@ import '../theme.dart';
 import 'painel_de_voz.dart';
 import 'plano.dart';
 
-/// Se o botão existe para este computador. Fase 1: só Windows, e só com o
-/// app em português — o modelo, as regras e as frases do computador são em
-/// português, e a fala é reconhecida em português.
+/// Se o botão existe para este computador: Windows ou Mac, e só com o app em
+/// português — o modelo, as regras e as frases do computador são em português,
+/// e a fala é reconhecida em português. Um Mac com Intel mostra o botão
+/// apagado, com o motivo, que é o agente quem diz.
 bool vozCabe(Device device, Strings t) =>
-    device.os.toLowerCase() == 'windows' && t.lang == AppLanguage.ptBr;
+    const {'windows', 'macos'}.contains(device.os.toLowerCase()) &&
+    t.lang == AppLanguage.ptBr;
 
 /// Com qual computador falar quando o pedido vem de fora da tela de controle
 /// (atalho do ícone, microfone do widget): o [pedido], se aceita voz; senão o

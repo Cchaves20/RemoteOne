@@ -2296,11 +2296,11 @@ class Strings {
   String get vozAtalho => _t('Falar com o computador', 'Talk to the computer',
       '对电脑说话', "Parler à l'ordinateur", 'Hablar con la computadora');
   String get vozSemComputador => _t(
-      'Nenhum computador pareado aceita a IA por voz (precisa ser Windows).',
-      'No paired computer supports voice AI (it must be Windows).',
-      '没有已配对的电脑支持语音 AI（需要 Windows）。',
-      "Aucun ordinateur associé ne prend en charge l'IA vocale (Windows requis).",
-      'Ninguna computadora vinculada admite la IA por voz (debe ser Windows).');
+      'Nenhum computador pareado aceita a IA por voz (precisa ser Windows ou Mac).',
+      'No paired computer supports voice AI (it must be Windows or Mac).',
+      '没有已配对的电脑支持语音 AI（需要 Windows 或 Mac）。',
+      "Aucun ordinateur associé ne prend en charge l'IA vocale (Windows ou Mac requis).",
+      'Ninguna computadora vinculada admite la IA por voz (debe ser Windows o Mac).');
   String get vozDitado =>
       _t('Ditado', 'Dictation', '听写', 'Dictée', 'Dictado');
   String get vozDitadoExplica => _t(

@@ -79,7 +79,7 @@ class ConfigDoWidget {
   final String? deviceName;
   final bool online;
 
-  /// O widget mostra o microfone da IA por voz (Windows, plano com voz).
+  /// O widget mostra o microfone da IA por voz (Windows ou Mac, plano com voz).
   final bool voz;
   final List<BotaoDoWidget> botoes;
 

@@ -126,17 +126,19 @@ void main() {
     });
   });
 
-  test('o botão só existe para Windows com o app em português', () {
+  test('o botão existe para Windows e Mac com o app em português', () {
     const windows = Device(deviceId: 'a', name: 'PC', os: 'windows', hostname: 'h');
     const mac = Device(deviceId: 'b', name: 'Mac', os: 'macos', hostname: 'h');
     expect(vozCabe(windows, t), isTrue);
-    expect(vozCabe(mac, t), isFalse);
+    const linux = Device(deviceId: 'c', name: 'Linux', os: 'linux', hostname: 'h');
+    expect(vozCabe(mac, t), isTrue);
+    expect(vozCabe(linux, t), isFalse);
     expect(vozCabe(windows, const Strings(AppLanguage.en)), isFalse);
   });
 
   test('fora da tela de controle, escolhe um computador que aceite voz', () {
-    const mac = Device(
-        deviceId: 'mac', name: 'Mac', os: 'macos', hostname: 'h', online: true);
+    const linux = Device(
+        deviceId: 'lin', name: 'Linux', os: 'linux', hostname: 'h', online: true);
     const sala =
         Device(deviceId: 'sala', name: 'Sala', os: 'windows', hostname: 'h');
     const escritorio = Device(
@@ -145,15 +147,15 @@ void main() {
         os: 'windows',
         hostname: 'h',
         online: true);
-    final todos = [mac, sala, escritorio];
+    final todos = [linux, sala, escritorio];
     // O do widget, quando aceita voz.
     expect(computadorParaVoz(todos, t, pedido: 'sala')?.deviceId, 'sala');
-    expect(computadorParaVoz(todos, t, pedido: 'mac')?.deviceId, 'esc');
+    expect(computadorParaVoz(todos, t, pedido: 'lin')?.deviceId, 'esc');
     // O último usado, depois o primeiro online.
     expect(computadorParaVoz(todos, t, ultimo: 'sala')?.deviceId, 'sala');
     expect(computadorParaVoz(todos, t)?.deviceId, 'esc');
     expect(computadorParaVoz([sala], t)?.deviceId, 'sala');
-    expect(computadorParaVoz([mac], t), isNull);
+    expect(computadorParaVoz([linux], t), isNull);
     expect(computadorParaVoz(todos, const Strings(AppLanguage.en)), isNull);
   });
 

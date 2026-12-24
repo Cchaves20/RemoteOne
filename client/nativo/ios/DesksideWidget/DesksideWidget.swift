@@ -63,7 +63,7 @@ struct EntradaDoWidget: TimelineEntry {
     let computador: String
     let nome: String
     let online: Bool
-    /// O microfone da IA por voz: computador Windows e plano com voz (o
+    /// O microfone da IA por voz: Windows ou Mac, e plano com voz (o
     /// servidor decide, ver `backend/app/widget.py`).
     let voz: Bool
     let botoes: [BotaoNoWidget]
