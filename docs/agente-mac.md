@@ -45,6 +45,13 @@ comum (servidor, pareamento, vídeo, automações); o que muda está atrás de
 | Atualização automática | Sozinha quando ninguém está controlando (ou pelo botão Atualizar): baixa o `.app` novo num `.zip`, confere, troca, abre e espera a prova de que conectou; sem a prova em 90 s, volta o velho | `atualizacao.rs` |
 | Publicação | O GitHub publica no pré-lançamento `agente-mac`; o servidor copia para o site com `scripts/publicar-mac.sh` | workflow, `scripts/publicar-mac.sh` |
 
+## IA por voz
+
+Só com chip Apple e macOS 13.3 ou mais novo. Ver `ia-por-voz.md`, "Mac com chip
+Apple". No terminal, sem o celular:
+
+    /Applications/Deskside.app/Contents/MacOS/deskside-agent voz "quanto de bateria tem"
+
 ## Como se monta e onde baixar
 
 O GitHub monta tudo num Mac a cada push que mexe no agente

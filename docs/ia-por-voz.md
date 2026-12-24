@@ -163,6 +163,7 @@ informações do computador:
 | Menos de 8 GB de memória | "Este computador não tem memória suficiente para a IA por voz. Ela precisa de pelo menos 8 GB." |
 | Processador sem as instruções que o modelo usa | "O processador deste computador não é compatível com a IA por voz." |
 | Pouco espaço livre | "Falta espaço no computador para a IA por voz. Libere 4 GB e tente de novo." |
+| Mac com macOS anterior ao 13.3 | "A IA por voz precisa do macOS 13.3 ou mais novo. Atualize o Mac e tente de novo." |
 | Download falhou ou veio corrompido | "Não foi possível baixar a IA por voz. Tente de novo mais tarde." |
 
 Todos terminam com "O controle remoto continua funcionando normalmente." Com
@@ -238,6 +239,32 @@ Medido no MateBook (17/12): 2,1–3,0 s por pedido, ~9 tokens/s gerando — mais
 rápido que o i7 do Dell só no processador (2,0–4,6 s, ~6 tokens/s). Primeira
 carga de todas: 36,8 s (o começo fixo do pedido, 1.466 tokens, leva 30,6 s e
 fica salvo); o modelo em si carrega em 4,9 s.
+
+## Mac com chip Apple (incluído em 24/12)
+
+O mesmo modelo, as mesmas instruções e as mesmas travas. Muda o que fala com o
+sistema:
+
+| Parte | No Mac |
+|---|---|
+| Servidor | llama.cpp b13418 (`bin-macos-arm64`), na placa do chip pelo Metal (`MTL0`). Exige macOS 13.3. Mac com Intel fica de fora ("processador não compatível") |
+| Não ficar órfão | sem o "job" do Windows, um vigia (`sh`) olha os dois processos a cada 5 s e encerra o servidor se o agente cair |
+| Ler e clicar | `AXUIElement`, a API do VoiceOver (`acessibilidade_mac.rs`), com a permissão de Acessibilidade que o agente já pede. A árvore é percorrida item a item, sem descer no que está fora da janela |
+| Chrome, Edge e programas em Electron | só montam a página para leitura 2 s depois de avisados; o aviso sai quando o celular abre o controle, uma vez por programa aberto |
+| Atalhos | `Atalho::teclas_no_mac`; fechar, minimizar e maximizar a janela vão pelos botões dela |
+| Pastas e telas | pastas da pessoa pelo `open`, telas dos Ajustes por `x-apple.systempreferences:` |
+| Tema | a função que os próprios Ajustes usam (SkyLight, não pública); se sumir, pelo "System Events", com permissão |
+| Nomes de programas | no disco eles são em inglês: "calculadora" → Calculator, "bloco de notas" → TextEdit (`NOMES_NO_MAC`) |
+| Fechar programa | pede, e o programa pergunta sobre o que não foi salvo |
+
+Testado num Mac do GitHub (`.github/workflows/voz-mac.yml` para janela,
+programas, pastas e tema; `voz-mac-modelo.yml` para o modelo), com os testes de
+`agent/src/voz/no_mac.rs`. Ele é virtual e sem a placa do chip: **os tempos num
+Mac de verdade ainda não foram medidos**, nem o caminho inteiro com o celular.
+
+Limites: com o iCloud Drive ligado, o TextEdit pode abrir numa janela de
+escolher arquivo, e o texto não teria onde cair; uma linha do Finder é
+selecionada, e não aberta (precisaria de dois cliques, como no Windows).
 
 ## Situação (17/12)
 
