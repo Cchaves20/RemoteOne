@@ -163,6 +163,9 @@ impl Quadro {
     fn vazio(self) -> bool {
         self.largura <= 0.0 || self.altura <= 0.0
     }
+    fn risco(self) -> bool {
+        !self.vazio() && (self.largura <= 1.0 || self.altura <= 1.0)
+    }
     fn toca(self, outro: Quadro) -> bool {
         self.x < outro.x + outro.largura
             && outro.x < self.x + self.largura
@@ -439,6 +442,12 @@ pub fn ler() -> Result<Janela, String> {
             if !q.vazio() && !q.toca(m) {
                 continue;
             }
+            // O Chrome encolhe para um risco de 1 ponto, na borda da página,
+            // o que ficou fora dela. Textos só para leitores de tela têm o
+            // mesmo tamanho, e a pessoa também não os vê.
+            if na_pagina && q.risco() {
+                continue;
+            }
         }
         if no.papel == "AXWebArea" {
             na_pagina = true;
@@ -479,6 +488,10 @@ pub fn ler() -> Result<Janela, String> {
                 _ => texto_de_dentro(&perguntas, &filhos, 12),
             });
             let visivel = no.quadro.is_some_and(|q| !q.vazio());
+            #[cfg(test)]
+            if nome.contains("lá embaixo") {
+                println!("  fora da tela: {:?}, janela {moldura:?}", no.quadro);
+            }
             if visivel && (!nome.is_empty() || endereco.is_some()) {
                 leitura.itens.push(Item {
                     nome,
@@ -699,5 +712,7 @@ mod tests {
         );
         assert!(!q(0.0, 100.0, 100.0, 50.0).toca(janela));
         assert!(q(0.0, 0.0, 0.0, 10.0).vazio());
+        assert!(q(100.0, 699.0, 90.0, 1.0).risco());
+        assert!(!q(100.0, 699.0, 90.0, 0.0).risco());
     }
 }

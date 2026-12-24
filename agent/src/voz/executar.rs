@@ -1577,8 +1577,13 @@ mod tests {
         };
         let clicar = |alvo: &str| Acao::LerEClicar { alvo: alvo.into() };
         let r = executar(&[clicar("pular anúncio")], false, &mut pc);
-        // Sem abrir site: lê de novo por até 3 s (6 leituras) e avisa.
-        assert_eq!((r.desfecho, pc.lidas, pc.esperas), (Desfecho::Aviso, 6, 5));
+        // Sem abrir site: lê de novo por até 3 s (6 leituras; no Mac, 6 s) e
+        // avisa.
+        let leituras = (ESPERA_DA_LISTA.as_millis() / ENTRE_LEITURAS.as_millis()) as usize;
+        assert_eq!(
+            (r.desfecho, pc.lidas, pc.esperas),
+            (Desfecho::Aviso, leituras, leituras - 1)
+        );
         let r = executar(&[clicar("inscrever-se")], false, &mut pc);
         assert_eq!(r.desfecho, Desfecho::Feito);
         assert_eq!(r.mensagem, "Clicando em \"inscrever-se\"");
