@@ -49,7 +49,7 @@ O QUE DÁ PARA FAZER
 • Arquivos nos dois sentidos, e copiar no celular para colar no computador
 • Modo apresentação: a tela não apaga e as notificações não aparecem no meio da reunião
 • O som do computador no celular, e vários monitores
-• IA por voz: fale "procura receita de bolo no YouTube" ou "quanto de bateria tem?", e o computador faz. Quem entende o pedido é uma IA que roda no próprio computador (Windows), sem serviço de IA na nuvem. Por enquanto, em português
+• IA por voz: fale "procura receita de bolo no YouTube" ou "quanto de bateria tem?", e o computador faz. Quem entende o pedido é uma IA que roda no próprio computador (Windows ou Mac com chip Apple), sem serviço de IA na nuvem. Por enquanto, em português
 • Widget na tela inicial e atalhos da Siri
 
 SEGURANÇA
@@ -178,7 +178,7 @@ O QUE DÁ PARA FAZER
 • Arquivos nos dois sentidos, e copiar no celular para colar no computador
 • Modo apresentação: a tela não apaga e as notificações não aparecem no meio da reunião
 • O som do computador no celular, e vários monitores
-• IA por voz: fale "procura receita de bolo no YouTube" ou "quanto de bateria tem?", e o computador faz. Quem entende o pedido é uma IA que roda no próprio computador (Windows), sem serviço de IA na nuvem. Por enquanto, em português
+• IA por voz: fale "procura receita de bolo no YouTube" ou "quanto de bateria tem?", e o computador faz. Quem entende o pedido é uma IA que roda no próprio computador (Windows ou Mac com chip Apple), sem serviço de IA na nuvem. Por enquanto, em português
 • Widget na tela inicial, com três botões seus
 
 SEGURANÇA
@@ -195,9 +195,9 @@ Termos de uso: https://deskside.com.br/termos
 Privacidade: https://deskside.com.br/privacidade
 ```
 
-> **IA por voz no Mac:** a descrição e as novidades ainda dizem só "Windows".
-> Depois de publicar o agente do Mac com a voz (`scripts/publicar-mac.sh`),
-> trocar por "Windows ou Mac com chip Apple" nas duas lojas.
+> **IA por voz no Mac:** o agente do Mac com a voz foi publicado no site em
+> 24/12, e os textos daqui já citam "Windows ou Mac com chip Apple". Falta colar
+> nas duas lojas, junto da versão nova do app.
 
 ### Novidades desta versão (até 500)
 Versão com a IA por voz (dezembro de 2026). Publicar junto do servidor e do
@@ -209,7 +209,7 @@ Novidade: IA por voz
 • Modo ditado: você fala, o computador escreve
 • Fale sem abrir a tela de controle: pelo widget ou segurando o ícone do app
 
-A IA roda no seu próprio computador. Precisa de Windows, do plano completo e do Deskside atualizado no computador.
+A IA roda no seu próprio computador. Precisa de Windows ou Mac com chip Apple, do plano completo e do Deskside atualizado no computador.
 
 Também atualizamos os termos e a política de privacidade.
 ```
