@@ -33,6 +33,12 @@ extern "C" {
     fn AXIsProcessTrustedWithOptions(opcoes: *const c_void) -> bool;
 }
 
+/// O que dizer quando o Mac recusa mouse, teclado e leitura da janela. No
+/// `deskside-agent voz`, quem precisa da permissão é o Terminal.
+pub const FALTA_ACESSIBILIDADE: &str = "falta a permissão de Acessibilidade no Mac. Ligue o \
+     Deskside (ou o Terminal, se foi ele que abriu) em Ajustes do Sistema › Privacidade e \
+     Segurança › Acessibilidade";
+
 /// Uma das duas permissões, com o endereço do painel que a liga.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permissao {

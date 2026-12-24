@@ -3,7 +3,9 @@
 //! A implementação real usa o `enigo`, no Windows, no Mac e no Linux com X11.
 //! No Mac ela só tem efeito depois de a pessoa liberar o Deskside em
 //! "Acessibilidade" (ver `permissoes_mac.rs`): sem isso o sistema descarta os
-//! eventos **em silêncio**, sem erro nenhum para devolver.
+//! eventos **em silêncio**, sem erro nenhum para devolver — e o `enigo` nem
+//! abre. Por isso ali ele só é criado na primeira ação, e tentado de novo a
+//! cada uma até a permissão existir.
 //!
 //! No Linux com Wayland, mouse e teclado vão pelo portal do sistema, na mesma
 //! sessão que entrega a tela (ver `wayland.rs`). Sem sessão gráfica nenhuma
@@ -38,7 +40,55 @@ mod imp {
         held: std::collections::HashSet<MouseButton>,
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
+    /// No Mac: o `enigo` se recusa a abrir sem a permissão de Acessibilidade, e
+    /// quem acabou de instalar ainda não a deu. Criado aqui na hora do uso, o
+    /// agente conecta e mostra o código de pareamento assim mesmo, e mouse e
+    /// teclado passam a funcionar quando a pessoa liberar.
+    #[cfg(target_os = "macos")]
+    #[derive(Default)]
+    struct NoMac(Option<EnigoInjector>);
+
+    #[cfg(target_os = "macos")]
+    impl NoMac {
+        fn aberto(&mut self) -> Result<&mut EnigoInjector, String> {
+            if self.0.is_none() {
+                // Sem a caixa do sistema: quem pede a permissão, uma vez, é o
+                // `permissoes_mac.rs`; aqui ela voltaria a cada movimento.
+                let enigo = Enigo::new(&Settings {
+                    open_prompt_to_get_permissions: false,
+                    ..Settings::default()
+                })
+                .map_err(|e| match e {
+                    enigo::NewConError::NoPermission => {
+                        crate::permissoes_mac::FALTA_ACESSIBILIDADE.to_string()
+                    }
+                    outro => format!("o Mac não abriu o mouse e o teclado: {outro}"),
+                })?;
+                self.0 = Some(EnigoInjector {
+                    enigo,
+                    held: std::collections::HashSet::new(),
+                });
+            }
+            Ok(self.0.as_mut().expect("acabou de abrir"))
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl InputInjector for NoMac {
+        fn apply(&mut self, action: &InputAction) -> Result<(), String> {
+            self.aberto()?.apply(action)
+        }
+        fn media(&mut self, action: MediaAction) -> Result<(), String> {
+            self.aberto()?.media(action)
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn controller() -> Box<dyn InputInjector> {
+        Box::new(NoMac::default())
+    }
+
+    #[cfg(windows)]
     pub fn controller() -> Box<dyn InputInjector> {
         let enigo = Enigo::new(&Settings::default())
             .expect("não foi possível inicializar a injeção de entrada");

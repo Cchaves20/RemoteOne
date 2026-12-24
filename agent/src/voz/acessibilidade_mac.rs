@@ -33,9 +33,6 @@ const ESPERA_POR_RESPOSTA: f32 = 1.0;
 /// O tamanho máximo do nome montado com os textos de dentro de um item.
 const MAXIMO_DO_NOME: usize = 300;
 
-const SEM_PERMISSAO: &str = "falta a permissão de Acessibilidade no Mac. Ligue o Deskside em \
-     Ajustes do Sistema › Privacidade e Segurança › Acessibilidade";
-
 type AXError = i32;
 const DEU_CERTO: AXError = 0;
 /// Os tipos de `AXValue` que interessam aqui.
@@ -104,7 +101,7 @@ pub fn exigir_permissao() -> Result<(), String> {
     if unsafe { AXIsProcessTrusted() } {
         Ok(())
     } else {
-        Err(SEM_PERMISSAO.into())
+        Err(crate::permissoes_mac::FALTA_ACESSIBILIDADE.into())
     }
 }
 

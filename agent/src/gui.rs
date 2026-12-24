@@ -820,7 +820,11 @@ mod imp {
                     (egui::Color32::from_rgb(0xd1, 0x24, 0x2f), "Sem conexão")
                 };
                 ui.horizontal(|ui| {
-                    ui.colored_label(cor, "●");
+                    // Desenhada, e não o caractere "●": no Mac a letra em uso
+                    // não o tem, e aparecia um quadradinho vazio.
+                    let (lugar, _) =
+                        ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                    ui.painter().circle_filled(lugar.center(), 5.0, cor);
                     ui.label(egui::RichText::new(texto).strong());
                 });
                 if !estado.conectado {
