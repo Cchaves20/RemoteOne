@@ -147,8 +147,9 @@ O que conferir, nesta ordem, e o que mandar se falhar:
 - [ ] Ctrl+C / Ctrl+V do app copiam e colam no Mac.
 - [ ] A área de transferência nos dois sentidos (texto e imagem).
 - [ ] Depois de reiniciar o Mac, o Deskside volta sozinho.
-- [ ] Suspender, desligar e reiniciar pelo celular (o Mac pode pedir para
-      liberar "Automação" na primeira vez).
+- [x] Desligar pelo celular (conferido em 24/12, macOS 14.3).
+- [ ] Suspender e reiniciar pelo celular (o Mac pode pedir para liberar
+      "Automação" na primeira vez).
 - [ ] A lista de programas abertos e instalados, com ícones; abrir e fechar.
 - [ ] Uma automação agendada para dali a dois minutos dispara.
 - [ ] O brilho, se for um MacBook ou iMac.

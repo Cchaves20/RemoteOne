@@ -263,7 +263,9 @@ programas, pastas e tema; `voz-mac-modelo.yml` para o modelo), com os testes de
 
 Num MacBook Pro M1 com macOS 14.3, pelo Terminal (24/12): modelo carregado em
 25,2 s, pronto em 36,0 s na primeira vez, e pedidos entre 0,6 e 1,6 s (bateria,
-modo escuro, modo claro e calculadora). Falta o caminho inteiro com o celular.
+modo escuro, modo claro e calculadora). No mesmo Mac, pelo Deskside instalado,
+"escreve oi tudo bem" derrubava o agente (o ⌘V, ver `agent/src/teclas_mac.rs`);
+corrigido e conferido em 24/12.
 
 Resultado (24/12): Chrome, Safari, programas, pastas, Ajustes e tema passam; o
 modelo responde pelo Metal e só no processador; `comparar.py` deu 96,9%
