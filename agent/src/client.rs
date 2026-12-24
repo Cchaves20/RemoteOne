@@ -730,7 +730,7 @@ pub async fn run(
                 worst_loss = 0.0;
                 loss_reports = 0;
                 if video.wants_video() {
-                    let media = (codificacoes > 0).then(|| {
+                    let media = (codificacoes > 0).then_some({
                         codificacao_soma.as_secs_f64() * 1000.0 / codificacoes as f64
                     });
                     if let Some(teto) = processador.observar(
