@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-24f
+# pedido: 2026-12-24g
 
 jobs:
   janela:
@@ -71,3 +71,8 @@ jobs:
       - name: Som
         working-directory: agent
         run: cargo test --lib audio -- --nocapture
+      # O computador mudo enquanto o celular ouve (ver `mudo.rs`).
+      - name: Mudo
+        if: always()
+        working-directory: agent
+        run: cargo test --lib mudo -- --include-ignored --nocapture --test-threads=1

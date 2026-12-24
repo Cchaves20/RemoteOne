@@ -2289,6 +2289,7 @@ class _RemoteScreenState extends State<RemoteScreen>
         // A linha do volume só existe com o som ligado: sem som, um controle
         // de volume é um botão que não faz nada.
         if (_audioOn) _gainRow(),
+        if (_audioOn && widget.device.podeFicarMudo) _muteRow(),
       ],
     );
   }
@@ -2331,23 +2332,58 @@ class _RemoteScreenState extends State<RemoteScreen>
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ),
-          Tooltip(
-            message: t.audioGainHint,
-            child: const Padding(
-              padding: EdgeInsets.only(left: 6),
-              child: Icon(Icons.info_outline, size: 16, color: Colors.white38),
+          // A dica do volume no mínimo é do Windows; nos outros há a opção de
+          // deixar o computador mudo, logo abaixo.
+          if (!widget.device.podeFicarMudo)
+            Tooltip(
+              message: t.audioGainHint,
+              child: const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child:
+                    Icon(Icons.info_outline, size: 16, color: Colors.white38),
+              ),
             ),
-          ),
         ],
       ),
     );
   }
 
+  /// Deixar o computador mudo enquanto o som sai no telefone.
+  Widget _muteRow() {
+    final t = widget.state.t;
+    return Row(
+      children: [
+        const Icon(Icons.volume_off, size: 18, color: Colors.white54),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            t.audioMuteComputer,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+        ),
+        Switch(value: widget.state.audioMute, onChanged: _applyMute),
+      ],
+    );
+  }
+
+  Future<void> _applyMute(bool mudo) async {
+    final salvo = widget.state.setAudioMute(mudo);
+    setState(() {});
+    await salvo;
+    await _reenviarSom();
+  }
+
   Future<void> _applyGain(double gain) async {
     await widget.state.setAudioGain(gain);
+    await _reenviarSom();
+  }
+
+  /// Manda ao computador o volume e o mudo escolhidos, com o som já ligado (o
+  /// agente aplica na hora, sem cortar o som).
+  Future<void> _reenviarSom() async {
     if (!_audioOn) return;
     try {
-      await widget.state.sendAudioGain(widget.device);
+      await widget.state.setAudio(widget.device, true);
     } catch (_) {
       // Sem rede: o valor fica guardado e vale no próximo "ligar".
     }

@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:deskside_client/models/device.dart';
 import 'package:deskside_client/models/system_stats.dart';
 import 'package:deskside_client/services/api_client.dart';
+import 'package:deskside_client/services/app_state.dart';
 import 'package:deskside_client/services/token_store.dart';
 
 void main() {
@@ -34,6 +36,32 @@ void main() {
 
     await client.listDevices();
     expect(seenAuth, 'Bearer tok');
+  });
+
+  test('o mudo só é pedido a computador que aguenta ficar mudo', () async {
+    // No Windows o som é capturado depois do mudo: pedir cortaria o telefone.
+    final corpos = <Map<String, dynamic>>[];
+    final state = AppState(ApiClient(
+      baseUrl: 'http://test',
+      tokenStore: InMemoryTokenStore(),
+      httpClient: MockClient((req) async {
+        corpos.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return http.Response('', 204);
+      }),
+    ))
+      ..audioMute = true;
+
+    for (final os in ['macos', 'linux', 'windows']) {
+      await state.setAudio(
+          Device(deviceId: os, name: os, os: os, hostname: os), true);
+    }
+    expect(corpos.map((c) => c['mute']), [true, true, false]);
+
+    state.audioMute = false;
+    await state.setAudio(
+        const Device(deviceId: 'm', name: 'm', os: 'macos', hostname: 'm'),
+        true);
+    expect(corpos.last, {'enabled': true, 'gain': 1.0, 'mute': false});
   });
 
   test('setPresentation manda só o campo que mudou', () async {

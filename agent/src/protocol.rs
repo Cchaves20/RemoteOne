@@ -494,6 +494,10 @@ pub enum ServerMessage {
         /// computador. Ausente em agentes/servidores antigos, daí o padrão.
         #[serde(default = "ganho_neutro")]
         gain: f32,
+        /// Deixar o computador mudo enquanto o celular ouve (ver `mudo.rs`).
+        /// Ausente em apps e servidores antigos: não mexe no computador.
+        #[serde(default)]
+        mute: bool,
     },
     /// Aciona uma tecla de mídia (play/pause, faixa, volume). Mão única: não há
     /// resposta a esperar.

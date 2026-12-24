@@ -552,8 +552,9 @@ fn main() {
         encerrar_controle: false,
     });
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     deskside_agent::sair_limpo_nos_sinais();
+    deskside_agent::mudo::recuperar();
 
     if atualizado {
         deskside_agent::atualizacao::provar_quando_conectar(estado.clone());

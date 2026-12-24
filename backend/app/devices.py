@@ -497,7 +497,12 @@ async def audio_stream(
     _owned_device_or_404(db, device_id, current_user)
     cobranca.exigir_recurso(current_user, plano.Recurso.AUDIO)
     liberar(db)
-    message = {"type": "audio", "enabled": body.enabled, "gain": body.gain}
+    message = {
+        "type": "audio",
+        "enabled": body.enabled,
+        "gain": body.gain,
+        "mute": body.mute,
+    }
     if not await manager.send_to_agent(device_id, message):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agente offline"

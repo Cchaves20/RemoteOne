@@ -148,7 +148,7 @@ pub fn reabrir() {
         .args(["-c", &comando])
         .spawn()
     {
-        Ok(_) => std::process::exit(0),
+        Ok(_) => crate::sair(0),
         Err(e) => crate::diario(&format!("não consegui reabrir: {e}")),
     }
 }

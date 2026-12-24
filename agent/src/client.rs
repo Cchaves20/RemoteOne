@@ -615,6 +615,9 @@ pub async fn run(
                     // dele e encerra o login do aparelho.
                     video.close_all().await;
                     let _ = audio.take();
+                    // Quem clicou está na frente do computador: o som dele
+                    // volta agora, sem a espera de uma conexão que caiu.
+                    crate::mudo::pedir(false);
                     streaming = false;
                     if let Ok(mut e) = estado.lock() {
                         e.controladores.clear();
@@ -640,6 +643,7 @@ pub async fn run(
                 if ultimo_sinal.elapsed() > SEM_RESPOSTA {
                     video.close_all().await;
                     let _ = audio.take();
+                    crate::mudo::sem_ninguem();
                     return Err("servidor parou de responder".into());
                 }
                 let hb = serde_json::to_string(&ClientMessage::Heartbeat)?;
@@ -1313,7 +1317,7 @@ pub async fn run(
                                 video.set_ice_servers(servers);
                             }
                             // Som do computador: ligar e desligar a captura.
-                            Some(Action::SetAudio { enabled, gain }) => {
+                            Some(Action::SetAudio { enabled, gain, mute }) => {
                                 // O ganho vale mesmo com a captura já ligada:
                                 // é assim que o controle do telefone mexe no
                                 // volume sem cortar o som.
@@ -1323,8 +1327,12 @@ pub async fn run(
                                     if audio.take().is_some() {
                                         println!("Áudio: desligado");
                                     }
+                                    crate::mudo::pedir(false);
                                 } else {
                                     ligar_som(&mut audio, &audio_tx, &audio_gain);
+                                    // Sem captura, silenciar deixaria a
+                                    // pessoa sem som em lugar nenhum.
+                                    crate::mudo::pedir(mute && audio.is_some());
                                 }
                             }
                             // Primeiro plano: pode custar um PowerShell na
@@ -1534,6 +1542,9 @@ pub async fn run(
                                     // o som ligado e o computador mudo.
                                     if sdp.contains("m=audio") {
                                         ligar_som(&mut audio, &audio_tx, &audio_gain);
+                                        if audio.is_some() {
+                                            crate::mudo::ouvindo();
+                                        }
                                     }
                                     println!(
                                         "Vídeo por WebRTC negociado (sessão {session_id}) \
@@ -1564,6 +1575,7 @@ pub async fn run(
                                 // tem por que continuar sendo capturada.
                                 if video.is_empty() && audio.take().is_some() {
                                     println!("Áudio: desligado (ninguém ouvindo)");
+                                    crate::mudo::sem_ninguem();
                                 }
                             }
                             None => {}
@@ -1577,6 +1589,7 @@ pub async fn run(
                         // `take` e não `drop`: fora do Windows a captura é um
                         // stub sem `Drop`, e o clippy reclama do descarte.
                         let _ = audio.take();
+                        crate::mudo::sem_ninguem();
                         return Ok(());
                     }
                     Some(Ok(_)) => {} // ping/pong/binário: ignorados por ora
@@ -1585,6 +1598,7 @@ pub async fn run(
                         // `take` e não `drop`: fora do Windows a captura é um
                         // stub sem `Drop`, e o clippy reclama do descarte.
                         let _ = audio.take();
+                        crate::mudo::sem_ninguem();
                         return Err(Box::new(e));
                     }
                 }
@@ -2202,10 +2216,12 @@ enum Action {
     ForegroundInfo {
         request_id: String,
     },
-    /// Ligar ou desligar a captura do som do computador, com o ganho.
+    /// Ligar ou desligar a captura do som do computador, com o ganho e com o
+    /// computador mudo ou não.
     SetAudio {
         enabled: bool,
         gain: f32,
+        mute: bool,
     },
     /// Ler a área de transferência e responder ao backend.
     ClipboardGet {
@@ -2488,8 +2504,16 @@ fn handle_server_text(
                 delta,
             });
         }
-        Ok(ServerMessage::Audio { enabled, gain }) => {
-            return Some(Action::SetAudio { enabled, gain });
+        Ok(ServerMessage::Audio {
+            enabled,
+            gain,
+            mute,
+        }) => {
+            return Some(Action::SetAudio {
+                enabled,
+                gain,
+                mute,
+            });
         }
         // Arquivos: tudo precisa do socket ou do estado das transferências, que
         // vivem no laço. Aqui só viram ação.

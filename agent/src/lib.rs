@@ -41,6 +41,7 @@ pub mod lote;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod migracao;
+pub mod mudo;
 pub mod notify;
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub mod opus_puro;
@@ -265,18 +266,20 @@ pub fn load_config() -> config::Config {
 /// Falha ao gravar é ignorada de propósito - um diário que derruba o programa
 /// que ele deveria explicar seria o pior dos dois mundos.
 /// Sai do agente arrumando o que não pode ficar para trás: no Linux, a
-/// sessão de tela aberta (ver `wayland::encerrar`). Todo `exit` do agente que
-/// roda com a tela aberta passa por aqui.
+/// sessão de tela aberta (ver `wayland::encerrar`); no Mac e no Linux, o
+/// computador que ficou mudo para o celular ouvir (ver `mudo.rs`). Todo `exit`
+/// do agente que roda com a tela aberta passa por aqui.
 pub fn sair(codigo: i32) -> ! {
+    mudo::ao_sair();
     #[cfg(target_os = "linux")]
     wayland::encerrar();
     std::process::exit(codigo)
 }
 
-/// No Linux: o encerramento pelo sistema (o `SIGTERM` do instalador, de um
+/// No Linux e no Mac: o encerramento pelo sistema (o `SIGTERM` do instalador, de um
 /// `pkill`, do fim da sessão) também passa por `sair`. Sem isto, o processo
-/// morria sem fechar a sessão de tela.
-#[cfg(target_os = "linux")]
+/// morria sem fechar a sessão de tela e sem devolver o som.
+#[cfg(unix)]
 pub fn sair_limpo_nos_sinais() {
     std::thread::Builder::new()
         .name("deskside-sinais".into())
@@ -301,7 +304,7 @@ pub fn sair_limpo_nos_sinais() {
                     _ = int.recv() => {}
                     _ = hup.recv() => {}
                 }
-                diario("encerrado pelo sistema; fechando a sessão de tela");
+                diario("encerrado pelo sistema; arrumando a saída");
                 sair(0);
             });
         })

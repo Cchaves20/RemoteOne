@@ -248,6 +248,23 @@ def test_audio_leva_o_ganho_ao_agente():
     assert agent.of_type("audio")[0]["gain"] == 12.5
 
 
+def test_audio_leva_o_mudo_ao_agente():
+    headers, uid = _auth_headers("audio9@example.com")
+    _add_device(uid, "dev-audio-9")
+    agent = InstantAgent()
+    manager.register("dev-audio-9", agent)
+    try:
+        for corpo in ({"enabled": True, "mute": True}, {"enabled": True}):
+            resp = client.post(
+                "/api/v1/devices/dev-audio-9/audio", json=corpo, headers=headers
+            )
+            assert resp.status_code == 204
+    finally:
+        manager.unregister("dev-audio-9")
+    # Um app antigo não manda o campo, e o computador dele segue tocando.
+    assert [m["mute"] for m in agent.of_type("audio")] == [True, False]
+
+
 def test_audio_recusa_ganho_absurdo():
     """Um ganho de 500x estouraria o ouvido de quem está com o fone."""
     headers, uid = _auth_headers("audio8@example.com")

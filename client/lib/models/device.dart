@@ -28,6 +28,10 @@ class Device {
   /// Se o computador é um Mac. O agente manda `macos`.
   bool get ehMac => os.toLowerCase().contains('mac');
 
+  /// Se dá para ouvir no telefone com o computador mudo. No Windows o som é
+  /// capturado depois do mudo, e silenciar cortaria os dois.
+  bool get podeFicarMudo => const {'macos', 'linux'}.contains(os.toLowerCase());
+
   /// O sistema como as pessoas o escrevem: "Windows", "macOS". O agente
   /// manda em minúsculas, que é bom para comparar e feio para mostrar.
   String get nomeDoSistema => switch (os.toLowerCase()) {

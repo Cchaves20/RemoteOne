@@ -429,7 +429,7 @@ mod imp {
                 std::thread::sleep(Duration::from_millis(200));
             }
             let _ = crate::setup::uninstall_completo();
-            std::process::exit(0);
+            crate::sair(0);
         });
     }
 
@@ -638,7 +638,7 @@ mod imp {
                         } else if evento.id == atualizar {
                             procurar_atualizacao_pela_bandeja(do_menu.clone());
                         } else if evento.id == sair {
-                            std::process::exit(0);
+                            crate::sair(0);
                         }
                     },
                 )));
@@ -761,7 +761,7 @@ mod imp {
                 } else if evento.id == self.id_sair {
                     // O agente vive numa thread solta; encerrar o processo é o
                     // jeito honesto de parar tudo de uma vez.
-                    std::process::exit(0);
+                    crate::sair(0);
                 }
             }
 
@@ -1210,7 +1210,7 @@ mod imp {
                     } else if evento.id == id_atualizar {
                         procurar_atualizacao_pela_bandeja(do_menu.clone());
                     } else if evento.id == id_sair {
-                        std::process::exit(0);
+                        crate::sair(0);
                     }
                 }
             })

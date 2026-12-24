@@ -528,10 +528,15 @@ class AudioRequest(BaseModel):
     mudo (volume no mínimo, sem silenciar) e recuperar o volume no telefone. O
     teto de 32x é o mesmo do agente - acima disso o que se amplifica já é mais
     ruído do que som.
+
+    `mute` deixa o computador mudo enquanto o telefone ouve. Só vale no Mac e no
+    Linux: no Windows o mudo cortaria também o som do telefone, e o agente de lá
+    o recusa.
     """
 
     enabled: bool
     gain: float = Field(1.0, ge=0.0, le=32.0)
+    mute: bool = False
 
 
 class ClipboardIn(BaseModel):

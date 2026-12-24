@@ -67,7 +67,33 @@ som do computador inteiro, não só o do telefone.
 manda desligar ao sair da tela. Um computador capturando som para ninguém e um
 desperdício que não aparece na tela de ninguém.
 
-## Computador quase mudo, som no telefone
+## Computador mudo, som no telefone (Mac e Linux)
+
+No Mac (ScreenCaptureKit) e no Linux (PipeWire) o som é capturado **antes** do
+volume e do mudo do sistema: silenciar o computador não tira nada do telefone.
+Conferido num MacBook M1 com macOS 14.3 (24/12/2026) e medido no Linux.
+
+Com o som ligado, o painel de mídia mostra a opção **"Deixar o computador
+mudo"**, desligada de fábrica e lembrada pelo app. Quem silencia e devolve é o
+agente (`agent/src/mudo.rs`):
+
+- Para, sai da tela, ou alguém clica em Desconectar no computador: o som volta
+  na hora.
+- A conexão cai: volta depois de 10 s. Sem a espera, o alto-falante tocaria por
+  um instante a cada reconexão (e ligar o som já é uma).
+- O computador já estava mudo: continua mudo.
+- O agente sai ou é encerrado: devolve antes de sair. Se morrer sem chance de
+  devolver, a saída silenciada está anotada em `som-silenciado.txt`, na pasta
+  de configuração, e a partida seguinte devolve.
+- Só a saída em uso é silenciada. Um fone ligado no meio passa a tocar.
+- Saída sem controle de mudo (alguns monitores HDMI, no Mac): o telefone recebe
+  um aviso e o computador segue tocando.
+
+O pedido vai no campo `mute` da mesma mensagem que liga o som. Precisa do app,
+do servidor e do agente novos; com um deles antigo, o computador só não fica
+mudo. No Linux o agente usa o `wpctl`, que vem com o WirePlumber.
+
+## Computador quase mudo, som no telefone (Windows)
 
 O jeito de ouvir só no telefone sem instalar nada: deixe o volume do Windows no
 **mínimo** - sem silenciar - e recupere o volume no controle deslizante do
@@ -124,8 +150,8 @@ perda é da rede.
 
 ## Limites conhecidos
 
-- Só Windows (e a única plataforma com agente real).
-- A placa precisa entregar float de 32 bits, que e o que o modo compartilhado
+- Windows x64, Mac e Linux com PipeWire. No Windows ARM64 não há som.
+- No Windows, a placa precisa entregar float de 32 bits, que e o que o modo compartilhado
   do WASAPI usa. Fora disso o agente recusa com uma mensagem clara em vez de
   mandar ruído.
 - Sem áudio em segundo plano: com o app fora da tela, o iOS pausa o som.

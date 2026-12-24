@@ -129,6 +129,10 @@ class AppState extends ChangeNotifier {
   /// recuperado aqui. 1 = como o computador entregou.
   double audioGain = 1;
 
+  /// Deixar o computador mudo enquanto o telefone ouve o som dele. Só vale
+  /// onde [Device.podeFicarMudo].
+  bool audioMute = false;
+
   /// Perfil de atalhos aberto por último na barra seletora (`null` = nenhum).
   /// Guardado porque quem usa o app para assistir filme abre no mesmo perfil
   /// todo dia, e reescolher a cada sessão seria um passo sem motivo.
@@ -188,6 +192,7 @@ class AppState extends ChangeNotifier {
     profileId = prefs.getString('profileId');
     ultimoComputador = prefs.getString('ultimoComputador');
     audioGain = (prefs.getDouble('audioGain') ?? 1).clamp(1.0, 32.0);
+    audioMute = prefs.getBool('audioMute') ?? false;
     clipboardSync = prefs.getBool('clipboardSync') ?? false;
     _learnedWords = _decodeLearned(prefs.getString('learnedWords'));
     language = AppLanguage.values.firstWhere(
@@ -782,11 +787,15 @@ class AppState extends ChangeNotifier {
 
   /// Liga ou desliga o som do computador no telefone, com o ganho atual.
   Future<void> setAudio(Device device, bool enabled) =>
-      api.setAudio(device.deviceId, enabled, gain: audioGain);
+      api.setAudio(device.deviceId, enabled,
+          gain: audioGain, mute: audioMute && device.podeFicarMudo);
 
-  /// Só o ganho, sem mexer no liga/desliga (o agente aplica na hora).
-  Future<void> sendAudioGain(Device device) =>
-      api.setAudio(device.deviceId, true, gain: audioGain);
+  /// Guarda se o computador fica mudo enquanto o telefone ouve.
+  Future<void> setAudioMute(bool mudo) async {
+    audioMute = mudo;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('audioMute', mudo);
+  }
 
   /// Guarda o ganho escolhido. Sem `notifyListeners`: quem manda no controle é
   /// a tela de controle, e arrastar o cursor reconstruiria o app inteiro.
