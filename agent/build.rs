@@ -1,4 +1,8 @@
-//! Embute o ícone e os dados de versão no executável do Windows.
+//! Grava quando o agente foi compilado e, no Windows, embute o ícone e os dados
+//! de versão no executável.
+//!
+//! A data serve à atualização automática (`src/atualizacao.rs`): uma versão do
+//! site publicada **antes** desta compilação é mais velha, e não a substitui.
 //!
 //! Sem isto o `.exe` fica com o ícone genérico do Windows, e todo atalho que
 //! aponte para ele herda esse ícone - inclusive o do Menu Iniciar. Não é
@@ -11,14 +15,31 @@
 //! desconhecido" e mais nada.
 
 fn main() {
+    // Só muda quando o código muda: sem mudança, o cargo não recompila, e a
+    // data continua sendo a do executável que existe.
+    for caminho in [
+        "build.rs",
+        "Cargo.toml",
+        "Cargo.lock",
+        "src",
+        "assets",
+        "vendor",
+    ] {
+        if std::path::Path::new(caminho).exists() {
+            println!("cargo:rerun-if-changed={caminho}");
+        }
+    }
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    println!("cargo:rustc-env=DESKSIDE_COMPILADO={agora}");
+
     // O recurso só existe no formato do Windows. Compilar isto ao rodar os
     // testes no Linux exigiria o `windres` do mingw, que não faz falta
     // nenhuma aqui - o alvo é outro.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-
-    println!("cargo:rerun-if-changed=assets/deskside.ico");
 
     let mut recurso = winresource::WindowsResource::new();
     recurso.set_icon("assets/deskside.ico");

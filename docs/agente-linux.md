@@ -156,7 +156,8 @@ Sem PipeWire (Linux de antes de 2022, só com PulseAudio), o celular é avisado.
 
 A mesma do Windows: o agente compara o resumo do próprio executável com o
 publicado no site (`/baixar/Deskside-linux-<arq>-agente.sha256`) 2 minutos
-depois de subir e depois a cada 6 horas. Havendo versão nova e **ninguém
+depois de subir e depois a cada 6 horas. Uma publicada antes de ele ser
+compilado não conta: é assim que uma versão de teste fica. Havendo versão nova e **ninguém
 controlando**, ele baixa o executável solto, confere, e um ajudante troca o
 arquivo em `~/.local/share/deskside/` e sobe o novo. Sem conectar ao
 servidor em 90 s, o velho volta, e aquela versão não é tentada de novo

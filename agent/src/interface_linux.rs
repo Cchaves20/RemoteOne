@@ -281,6 +281,19 @@ fn procurar_atualizacao(estado: Compartilhado) {
                 );
                 None
             }
+            Ok(Situacao::MaisNovoQueOSite) => {
+                if let Ok(mut e) = estado.lock() {
+                    e.atualizacao = crate::gui::Atualizacao::Nenhuma;
+                }
+                notificar(
+                    0,
+                    "O Deskside não vai mudar",
+                    "Esta versão é mais nova que a publicada no site.",
+                    &[],
+                    NORMAL,
+                );
+                None
+            }
             Ok(Situacao::NaoSeAplica(motivo)) => Some(motivo.to_string()),
             Err(e) => Some(e),
         };

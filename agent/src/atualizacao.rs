@@ -7,7 +7,11 @@
 //! a cada build erraria na primeira vez que esquecessem. O `atualizar.ps1
 //! -Publicar` põe ao lado de cada executável o SHA-256 dele
 //! (`/baixar/Deskside.exe.sha256`); o agente calcula o do próprio arquivo e
-//! compara. Diferente é atualização.
+//! compara. Diferente é atualização, **se foi publicado depois de este agente
+//! ser compilado**: a data de publicação é a do arquivo no site
+//! (`Last-Modified`), e a de compilação vai dentro do executável (`build.rs`).
+//! Sem isso, uma versão de teste instalada antes de ser publicada era trocada
+//! pela velha do site dois minutos depois, sem avisar.
 //!
 //! ## Como ele troca o próprio arquivo
 //!
@@ -242,6 +246,41 @@ pub struct Resposta {
     pub tamanho: Option<u64>,
     /// Veio em pedaços (`Transfer-Encoding`), que este leitor não monta.
     pub em_pedacos: bool,
+    /// Quando o arquivo foi posto no site (`Last-Modified`), em segundos
+    /// desde 1970.
+    pub modificado: Option<u64>,
+}
+
+/// Uma data de cabeçalho HTTP ("Thu, 24 Dec 2026 01:57:18 GMT"), em segundos
+/// desde 1970. Só este formato, o único que se pode mandar desde o HTTP/1.1.
+fn data_http(texto: &str) -> Option<u64> {
+    const MESES: &str = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    let partes: Vec<&str> = texto.split_whitespace().collect();
+    let [_, dia, mes, ano, hora, "GMT"] = partes[..] else {
+        return None;
+    };
+    let dia = dia.parse::<u64>().ok().filter(|d| (1..=31).contains(d))?;
+    let mes = (mes.len() == 3).then(|| MESES.find(mes)).flatten()? as u64 / 3 + 1;
+    let ano = ano
+        .parse::<u64>()
+        .ok()
+        .filter(|a| (1970..10_000).contains(a))?;
+    let mut relogio = hora.splitn(3, ':').map(|n| n.parse::<u64>().ok());
+    let (h, m, s) = (relogio.next()??, relogio.next()??, relogio.next()??);
+    // Dias desde 1970, contando o ano a partir de março: assim o 29 de
+    // fevereiro cai no fim e não atrapalha os outros meses.
+    let (a, m2) = if mes > 2 {
+        (ano, mes - 3)
+    } else {
+        (ano - 1, mes + 9)
+    };
+    let dias = a * 365 + a / 4 - a / 100 + a / 400 + (m2 * 153 + 2) / 5 + dia - 1 - 719_468;
+    Some(dias * 86_400 + h * 3_600 + m * 60 + s)
+}
+
+/// Quando este agente foi compilado, em segundos desde 1970 (ver `build.rs`).
+fn compilado_em() -> u64 {
+    env!("DESKSIDE_COMPILADO").parse().unwrap_or(0)
 }
 
 /// Lê o cabeçalho, se ele já chegou inteiro.
@@ -268,6 +307,7 @@ pub fn ler_cabecalho(bytes: &[u8]) -> Result<Option<(Resposta, usize)>, String> 
 
     let mut tamanho = None;
     let mut em_pedacos = false;
+    let mut modificado = None;
     for linha in linhas {
         let Some((nome, valor)) = linha.split_once(':') else {
             continue;
@@ -282,6 +322,8 @@ pub fn ler_cabecalho(bytes: &[u8]) -> Result<Option<(Resposta, usize)>, String> 
             );
         } else if nome == "transfer-encoding" && !valor.eq_ignore_ascii_case("identity") {
             em_pedacos = true;
+        } else if nome == "last-modified" {
+            modificado = data_http(valor);
         }
     }
     Ok(Some((
@@ -289,6 +331,7 @@ pub fn ler_cabecalho(bytes: &[u8]) -> Result<Option<(Resposta, usize)>, String> 
             status,
             tamanho,
             em_pedacos,
+            modificado,
         },
         fim + 4,
     )))
@@ -412,6 +455,21 @@ fn baixar(
     baixar_de(origem, caminho, limite, saida)
 }
 
+/// O mesmo, dizendo também quando o arquivo foi posto no site.
+fn baixar_com_data(
+    origem: &Origem,
+    caminho: &str,
+    limite: u64,
+    saida: &mut dyn Write,
+) -> Result<(u64, Option<u64>), String> {
+    let tcp = conectar(origem)?;
+    let conector = native_tls::TlsConnector::new().map_err(|e| format!("TLS: {e}"))?;
+    let tls = conector
+        .connect(&origem.host, tcp)
+        .map_err(|e| format!("TLS com {}: {e}", origem.host))?;
+    pedir(tls, origem, caminho, limite, saida)
+}
+
 /// O mesmo GET por HTTPS, para quem baixa de outro site (o codec da Cisco,
 /// ver `codec_cisco.rs`).
 pub fn baixar_de(
@@ -420,12 +478,7 @@ pub fn baixar_de(
     limite: u64,
     saida: &mut dyn Write,
 ) -> Result<u64, String> {
-    let tcp = conectar(origem)?;
-    let conector = native_tls::TlsConnector::new().map_err(|e| format!("TLS: {e}"))?;
-    let tls = conector
-        .connect(&origem.host, tcp)
-        .map_err(|e| format!("TLS com {}: {e}", origem.host))?;
-    pedir(tls, origem, caminho, limite, saida)
+    baixar_com_data(origem, caminho, limite, saida).map(|(total, _)| total)
 }
 
 /// GET **sem** TLS. Só para o codec da Cisco, que o servidor dela publica por
@@ -438,7 +491,7 @@ pub fn baixar_sem_tls(
     saida: &mut dyn Write,
 ) -> Result<u64, String> {
     let tcp = conectar(origem)?;
-    pedir(tcp, origem, caminho, limite, saida)
+    pedir(tcp, origem, caminho, limite, saida).map(|(total, _)| total)
 }
 
 fn conectar(origem: &Origem) -> Result<std::net::TcpStream, String> {
@@ -472,7 +525,7 @@ fn pedir(
     caminho: &str,
     limite: u64,
     saida: &mut dyn Write,
-) -> Result<u64, String> {
+) -> Result<(u64, Option<u64>), String> {
     tls.write_all(origem.pedido(caminho).as_bytes())
         .map_err(|e| format!("não enviei o pedido: {e}"))?;
 
@@ -508,18 +561,25 @@ fn pedir(
         return Err("o site respondeu em pedaços (chunked), que o agente não lê".into());
     }
     copiar_corpo(&recebido[inicio..], tls, resposta.tamanho, limite, saida)
+        .map(|total| (total, resposta.modificado))
 }
 
 /// O resumo que o site publica agora para esta arquitetura.
 fn resumo_publicado(origem: &Origem, nome: &str) -> Result<String, String> {
+    resumo_e_data(origem, nome).map(|(resumo, _)| resumo)
+}
+
+/// O mesmo, e quando ele foi publicado.
+fn resumo_e_data(origem: &Origem, nome: &str) -> Result<(String, Option<u64>), String> {
     let mut texto = Vec::new();
-    baixar(
+    let (_, publicado_em) = baixar_com_data(
         origem,
         &format!("/baixar/{nome}.sha256"),
         LIMITE_DO_RESUMO,
         &mut texto,
     )?;
     resumo_valido(&String::from_utf8_lossy(&texto))
+        .map(|resumo| (resumo, publicado_em))
         .ok_or_else(|| "o site não publicou um resumo válido".to_string())
 }
 
@@ -528,16 +588,28 @@ fn resumo_publicado(origem: &Origem, nome: &str) -> Result<String, String> {
 pub enum Situacao {
     /// O arquivo em uso é o publicado.
     EmDia,
-    /// O site tem outro.
+    /// O site tem outro, publicado depois deste.
     Disponivel,
+    /// O site tem outro, mas de antes de este ser compilado: aqui está uma
+    /// versão ainda não publicada, e ela fica.
+    MaisNovoQueOSite,
     /// Este agente não se atualiza sozinho, e o texto diz por quê.
     NaoSeAplica(&'static str),
 }
 
-/// Compara os dois resumos. Pura, para o teste dizer o óbvio em voz alta.
-pub fn comparar(local: &str, publicado: &str) -> Situacao {
+/// Compara os dois resumos e as duas datas. Pura, para o teste dizer o óbvio
+/// em voz alta. Sem a data do site, vale só o resumo: melhor atualizar à toa
+/// do que deixar alguém numa versão velha.
+pub fn comparar(
+    local: &str,
+    publicado: &str,
+    publicado_em: Option<u64>,
+    compilado_em: u64,
+) -> Situacao {
     if local.eq_ignore_ascii_case(publicado) {
         Situacao::EmDia
+    } else if publicado_em.is_some_and(|p| p < compilado_em) {
+        Situacao::MaisNovoQueOSite
     } else {
         Situacao::Disponivel
     }
@@ -574,8 +646,9 @@ fn consultar(backend: &str) -> Result<(Situacao, String), String> {
     };
     let local = resumo_de_arquivo(&exe)?;
     let do_executavel = nome_do_resumo_do_executavel().unwrap_or(nome);
-    let publicado = resumo_publicado(&origem, do_executavel)?;
-    Ok((comparar(&local, &publicado), publicado))
+    let (publicado, publicado_em) = resumo_e_data(&origem, do_executavel)?;
+    let situacao = comparar(&local, &publicado, publicado_em, compilado_em());
+    Ok((situacao, publicado))
 }
 
 /// Baixa, confere e passa a vez ao ajudante.
@@ -782,6 +855,12 @@ pub fn vigiar(estado: crate::gui::Compartilhado) {
                         // Uma linha a cada 6 horas: é o que separa "em dia"
                         // de "nem verificou" quando alguém olha o diário.
                         crate::diario("atualização: este computador está em dia");
+                        Some(Atualizacao::Nenhuma)
+                    }
+                    Ok((Situacao::MaisNovoQueOSite, _)) => {
+                        crate::diario(
+                            "atualização: esta versão é mais nova que a do site; fica esta",
+                        );
                         Some(Atualizacao::Nenhuma)
                     }
                     Ok((Situacao::NaoSeAplica(motivo), _)) => {
@@ -1491,7 +1570,8 @@ mod tests {
             Resposta {
                 status: 200,
                 tamanho: Some(5),
-                em_pedacos: false
+                em_pedacos: false,
+                modificado: None,
             }
         );
         assert_eq!(&bytes[inicio..], b"abcde");
@@ -1507,7 +1587,8 @@ mod tests {
             Resposta {
                 status: 404,
                 tamanho: None,
-                em_pedacos: false
+                em_pedacos: false,
+                modificado: None,
             }
         );
     }
@@ -1595,8 +1676,58 @@ mod tests {
     #[test]
     fn so_resumo_diferente_e_atualizacao() {
         let a = "a".repeat(64);
-        assert_eq!(comparar(&a, &a.to_uppercase()), Situacao::EmDia);
-        assert_eq!(comparar(&a, &"b".repeat(64)), Situacao::Disponivel);
+        let b = "b".repeat(64);
+        let maiusculo = a.to_uppercase();
+        assert_eq!(comparar(&a, &maiusculo, Some(5), 10), Situacao::EmDia);
+        // Publicada depois desta compilação, ou sem data: é atualização.
+        assert_eq!(comparar(&a, &b, Some(20), 10), Situacao::Disponivel);
+        assert_eq!(comparar(&a, &b, Some(10), 10), Situacao::Disponivel);
+        assert_eq!(comparar(&a, &b, None, 10), Situacao::Disponivel);
+        // Publicada antes: aqui está uma versão de teste, e ela fica.
+        assert_eq!(comparar(&a, &b, Some(9), 10), Situacao::MaisNovoQueOSite);
+    }
+
+    #[test]
+    fn le_a_data_do_cabecalho() {
+        assert_eq!(data_http("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
+        // O exemplo da própria norma (RFC 9110).
+        assert_eq!(
+            data_http("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777)
+        );
+        // Ano bissexto, dos dois lados do dia 29.
+        assert_eq!(
+            data_http("Thu, 29 Feb 2024 12:00:00 GMT"),
+            Some(1_709_208_000)
+        );
+        assert_eq!(
+            data_http("Fri, 01 Mar 2024 00:00:00 GMT"),
+            Some(1_709_251_200)
+        );
+        for ruim in [
+            "",
+            "ontem",
+            "Thu, 24 Dez 2026 01:57:18 GMT",
+            "Thu, 24 Dec 2026 01:57 GMT",
+        ] {
+            assert_eq!(data_http(ruim), None, "{ruim:?}");
+        }
+        let (r, _) = ler_cabecalho(
+            b"HTTP/1.1 200 OK\r\nLast-Modified: Sun, 06 Nov 1994 08:49:37 GMT\r\n\r\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(r.modificado, Some(784_111_777));
+    }
+
+    #[test]
+    fn a_data_da_compilacao_vai_no_executavel() {
+        let agora = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        // Depois de 24/12/2026, quando isto foi escrito, e nunca no futuro.
+        assert!((1_798_070_400..=agora).contains(&compilado_em()));
     }
 
     #[test]

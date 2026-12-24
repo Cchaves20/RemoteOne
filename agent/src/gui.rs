@@ -460,6 +460,12 @@ mod imp {
                     }
                     caixa("O Deskside está em dia: este computador já tem a versão mais recente.");
                 }
+                Ok(Situacao::MaisNovoQueOSite) => {
+                    if let Ok(mut e) = estado.lock() {
+                        e.atualizacao = Atualizacao::Nenhuma;
+                    }
+                    caixa("Esta versão do Deskside é mais nova que a publicada no site. Ela fica.");
+                }
                 Ok(Situacao::NaoSeAplica(motivo)) => {
                     caixa(&format!("Este Deskside não se atualiza sozinho: {motivo}."));
                 }

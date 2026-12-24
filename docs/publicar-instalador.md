@@ -184,7 +184,13 @@ pode antecipar: a janela mostra **Atualizar** e o menu da bandeja responde em
 tentada de novo sozinha; a próxima publicada é. Ver
 `agent/src/atualizacao.rs`.
 
-Por isso **publicar à mão pelo `scp` de cima não avisa ninguém**: sem o
+**Versão de teste não é trocada.** O agente só aceita a do site se ela foi
+publicada **depois** de ele ter sido compilado (a data do arquivo no site
+contra a que vai dentro do executável). Quem instala uma versão ainda não
+publicada, para testar, fica com ela até a próxima publicação. Vale para
+agentes compilados a partir de 24/12/2026.
+
+Pelo resumo, **publicar à mão pelo `scp` de cima não avisa ninguém**: sem o
 `.sha256` novo, os agentes continuam comparando com o velho. Use o
 `atualizar.cmd -Publicar`, que manda os dois, o executável primeiro.
 
