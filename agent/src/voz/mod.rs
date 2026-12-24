@@ -561,7 +561,7 @@ fn aquecer(s: &mut Servidor, c: &Caminhos, dispositivo: Option<&str>) {
         }
     }
     let inicio = Instant::now();
-    match s.conversar(&corpo_do_pedido("pausa")) {
+    match s.conversar_ate(&corpo_do_pedido("pausa"), servidor::PRIMEIRA_VEZ) {
         Ok(r) => crate::diario(&format!(
             "IA por voz: começo do pedido processado em {:.1} s ({})",
             inicio.elapsed().as_secs_f32(),

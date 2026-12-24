@@ -1011,22 +1011,10 @@ mod imp {
 
     /// Abre pelo caminho, se ele existe neste Mac; senão, pelo nome.
     pub fn launch(id: &str) -> Result<(), String> {
-        let mut abrir = Command::new("/usr/bin/open");
         if Path::new(id).exists() {
-            abrir.arg(id);
+            mac::open(&[id])
         } else {
-            abrir.args(["-a", &super::nome_para_o_mac(id)]);
-        }
-        let saida = abrir
-            .output()
-            .map_err(|e| format!("não foi possível abrir: {e}"))?;
-        if saida.status.success() {
-            Ok(())
-        } else {
-            Err(format!(
-                "o Mac não achou o programa: {}",
-                String::from_utf8_lossy(&saida.stderr).trim()
-            ))
+            mac::open(&["-a", &super::nome_para_o_mac(id)])
         }
     }
 

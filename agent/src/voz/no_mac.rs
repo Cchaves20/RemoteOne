@@ -70,11 +70,17 @@ fn no_navegador(app: &str) {
     acessibilidade::exigir_permissao().unwrap();
     let pagina = std::env::temp_dir().join("deskside-voz.html");
     std::fs::write(&pagina, PAGINA).unwrap();
-    let _ = Command::new("/usr/bin/open")
-        .args(["-a", app])
-        .arg(&pagina)
-        .status();
-    pausa(8.0);
+    let pagina = pagina.to_string_lossy();
+    let abrir = crate::mac::open(&[
+        "-a",
+        app,
+        &pagina,
+        "--args",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]);
+    println!("abrir: {abrir:?}");
+    pausa(10.0);
     let mut falhas = Vec::new();
     println!("== {app}: na frente {:?}", titulo());
     foto(&format!("{app}-1-aberto"));
@@ -360,6 +366,22 @@ fn programas_pastas_e_tema() {
     assert!(falhas.is_empty(), "{falhas:#?}");
 }
 
+fn perguntar(onde: &str, s: &mut Servidor) -> Result<(), String> {
+    for frase in [
+        "pausa",
+        "liga o modo escuro",
+        "abre as configurações do wifi",
+    ] {
+        let r = s.conversar_ate(&super::corpo_do_pedido(frase), servidor::PRIMEIRA_VEZ)?;
+        println!(
+            "{onde}: {frase:?} → {:?} ({})",
+            super::ler_resposta(&r),
+            super::tempos(&r)
+        );
+    }
+    Ok(())
+}
+
 /// O caminho inteiro do modelo: baixar, abrir o pacote, subir, responder,
 /// salvar e restaurar o começo do pedido, e o vigia.
 #[test]
@@ -372,23 +394,18 @@ fn modelo() {
     assert!(super::instalada_em(&pasta));
     println!("compatível: {:?}", super::compat::medir(&pasta, true));
     let c = Caminhos::em(&pasta);
-    let placa = servidor::dispositivo(&c.exe);
-    println!("placa: {placa:?}");
-    let inicio = Instant::now();
-    let mut s = Servidor::iniciar(&c, placa.as_deref()).unwrap();
-    println!("carregado em {:.1} s", inicio.elapsed().as_secs_f32());
-    for frase in [
-        "pausa",
-        "liga o modo escuro",
-        "abre as configurações do wifi",
-    ] {
-        let r = s.conversar(&super::corpo_do_pedido(frase)).unwrap();
-        println!(
-            "{frase:?} → {:?} ({})",
-            super::ler_resposta(&r).unwrap(),
-            super::tempos(&r)
-        );
+    println!("placa: {:?}", servidor::dispositivo(&c.exe));
+    // A placa do Mac virtual do GitHub não é escolhida (ver
+    // `escolher_dispositivo`), mas aqui vale tentar: é o caminho dos Macs de
+    // verdade.
+    match Servidor::iniciar(&c, Some("MTL0")) {
+        Ok(mut s) => println!("Metal: {:?}", perguntar("Metal", &mut s)),
+        Err(e) => println!("Metal: {e}"),
     }
+    let inicio = Instant::now();
+    let mut s = Servidor::iniciar(&c, None).unwrap();
+    println!("carregado em {:.1} s", inicio.elapsed().as_secs_f32());
+    perguntar("processador", &mut s).unwrap();
     println!("salvar: {:?}", s.vaga("save", "t.bin").unwrap());
     println!("restaurar: {:?}", s.vaga("restore", "t.bin").unwrap());
 

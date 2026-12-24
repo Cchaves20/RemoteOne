@@ -18,6 +18,10 @@ use std::time::{Duration, Instant};
 const CARREGAR: Duration = Duration::from_secs(120);
 /// Quanto uma resposta leva, no máximo.
 const RESPONDER: Duration = Duration::from_secs(60);
+/// Quanto leva, no máximo, processar as instruções pela primeira vez (depois
+/// ficam salvas, ver `voz::aquecer`). O MateBook levou 53 s: com o limite de
+/// uma resposta comum, um computador um pouco mais lento nunca começaria.
+pub const PRIMEIRA_VEZ: Duration = Duration::from_secs(300);
 
 pub struct Servidor {
     filho: Child,
@@ -155,6 +159,11 @@ impl Servidor {
 
     /// Manda um pedido de chat e devolve o corpo da resposta.
     pub fn conversar(&mut self, corpo: &str) -> Result<String, String> {
+        self.conversar_ate(corpo, RESPONDER)
+    }
+
+    /// Como [`Servidor::conversar`], esperando até `limite`.
+    pub fn conversar_ate(&mut self, corpo: &str, limite: Duration) -> Result<String, String> {
         self.ultimo_uso = Instant::now();
         let (status, texto) = http(
             self.porta,
@@ -162,7 +171,7 @@ impl Servidor {
             "/v1/chat/completions",
             &self.chave,
             Some(corpo),
-            RESPONDER,
+            limite,
         )?;
         self.ultimo_uso = Instant::now();
         if status != 200 {

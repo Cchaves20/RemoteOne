@@ -976,23 +976,9 @@ fn abrir_no_navegador(url: &str) -> Result<(), String> {
     }
 }
 
-/// Pelo `open`, que faz o mesmo que um clique no endereço ou na pasta.
-#[cfg(target_os = "macos")]
-fn abrir_com_o_mac(alvo: &str) -> Result<(), String> {
-    let saida = std::process::Command::new("/usr/bin/open")
-        .arg(alvo)
-        .output()
-        .map_err(|e| format!("não abri: {e}"))?;
-    if saida.status.success() {
-        Ok(())
-    } else {
-        Err("o Mac não abriu".into())
-    }
-}
-
 #[cfg(target_os = "macos")]
 fn abrir_no_navegador(url: &str) -> Result<(), String> {
-    abrir_com_o_mac(url)
+    crate::mac::open(&[url])
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -1168,10 +1154,10 @@ impl Computador for Real {
                 // `join` com um caminho que começa em "/" fica só com ele.
                 let casa = std::env::var_os("HOME").ok_or("não achei a sua pasta")?;
                 let caminho = std::path::PathBuf::from(casa).join(pasta);
-                return abrir_com_o_mac(&caminho.to_string_lossy());
+                return crate::mac::open(&[&caminho.to_string_lossy()]);
             }
             if destino.starts_with("x-apple.systempreferences:") {
-                return abrir_com_o_mac(destino);
+                return crate::mac::open(&[destino]);
             }
         }
         Err("lugar inválido".into())

@@ -79,6 +79,41 @@ pub fn trazer_para_frente(pid: i32) -> Result<(), String> {
     }
 }
 
+/// Roda o `open`, que abre endereços, pastas e programas.
+///
+/// Ele só volta quando o programa termina de abrir, e um que pare numa
+/// pergunta da primeira vez o prenderia para sempre. Passados alguns segundos,
+/// segue-se em frente: o pedido foi feito, e um erro de verdade ("não achei")
+/// vem na hora.
+pub fn open(args: &[&str]) -> Result<(), String> {
+    use std::io::Read;
+    let mut filho = std::process::Command::new("/usr/bin/open")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("não foi possível abrir: {e}"))?;
+    let inicio = std::time::Instant::now();
+    while inicio.elapsed() < std::time::Duration::from_secs(8) {
+        match filho.try_wait() {
+            Ok(Some(s)) if s.success() => return Ok(()),
+            Ok(Some(_)) => {
+                let mut erro = String::new();
+                if let Some(mut saida) = filho.stderr.take() {
+                    let _ = saida.read_to_string(&mut erro);
+                }
+                return Err(format!("o Mac não abriu: {}", erro.trim()));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    // Colhido quando terminar, para não sobrar um processo morto na lista.
+    std::thread::spawn(move || filho.wait());
+    Ok(())
+}
+
 /// Pede para o programa fechar; ele pergunta sobre o que não foi salvo.
 pub fn pedir_para_fechar(pid: i32) -> Result<(), String> {
     let app = pelo_pid(pid).ok_or("o programa já não estava aberto")?;

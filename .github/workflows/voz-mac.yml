@@ -16,34 +16,37 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-24a
+# pedido: 2026-12-24b
 
 jobs:
   janela:
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        teste: [chrome, safari, programas_pastas_e_tema]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: agent
+          shared-key: voz-mac
+          cache-on-failure: true
       - name: Compilar
         working-directory: agent
         run: cargo test --lib --no-run
-      - name: Ler, clicar, digitar, abrir e trocar o tema
+      - name: ${{ matrix.teste }}
+        timeout-minutes: 6
         working-directory: agent
         run: |
           export FOTOS="$RUNNER_TEMP/fotos"; mkdir -p "$FOTOS"
-          r=0
-          for t in chrome safari programas_pastas_e_tema; do
-            cargo test --lib "voz::no_mac::$t" -- --ignored --nocapture || r=1
-          done
-          exit $r
+          cargo test --lib "voz::no_mac::${{ matrix.teste }}" -- --ignored --nocapture
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: fotos
+          name: fotos-${{ matrix.teste }}
           path: ${{ runner.temp }}/fotos
           retention-days: 7
 
@@ -56,6 +59,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: agent
+          shared-key: voz-mac
+          cache-on-failure: true
       - name: Baixar, subir e perguntar
         working-directory: agent
         run: cargo test --lib voz::no_mac::modelo -- --ignored --nocapture
