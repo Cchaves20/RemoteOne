@@ -32,7 +32,7 @@ mod sistema;
 #[cfg(all(test, target_os = "macos"))]
 pub use sistema::texto_em_foco;
 #[cfg(target_os = "macos")]
-pub use sistema::{exigir_permissao, janela_do_mac, NaJanela};
+pub use sistema::{acordar_a_frente, exigir_permissao, janela_do_mac, NaJanela};
 
 #[cfg(windows)]
 mod sistema {

@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-24c
+# pedido: 2026-12-24d
 
 jobs:
   janela:

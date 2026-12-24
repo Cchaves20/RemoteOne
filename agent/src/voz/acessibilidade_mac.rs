@@ -372,7 +372,22 @@ fn janela_em_foco(app: &CFType) -> Option<Elemento> {
 /// Avisa os navegadores (e os programas feitos com o Electron) que alguém vai
 /// ler a página: sem isso eles só mostram a moldura da janela. Quem não
 /// conhece o aviso o recusa, sem efeito.
-fn acordar(app: &CFType) {
+///
+/// Uma vez só por programa aberto: o Chrome começa a montar a página 2 s
+/// **depois** do último aviso, e repeti-lo a cada leitura adiaria isso para
+/// sempre.
+fn acordar(app: &CFType, pid: i32) {
+    static ACORDADOS: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+    {
+        let mut lista = ACORDADOS.lock().unwrap_or_else(|e| e.into_inner());
+        if lista.contains(&pid) {
+            return;
+        }
+        if lista.len() >= 100 {
+            lista.clear();
+        }
+        lista.push(pid);
+    }
     let sim = CFBoolean::new(true);
     for nome in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
         let nome = CFString::from_static_str(nome);
@@ -381,10 +396,20 @@ fn acordar(app: &CFType) {
     }
 }
 
+/// Acorda o programa da frente antes de alguém pedir: quando o celular abre o
+/// controle, o Chrome já começa a montar a página.
+pub fn acordar_a_frente() {
+    if exigir_permissao().is_ok() {
+        if let Some((app, pid)) = programa_da_frente() {
+            acordar(&app, pid);
+        }
+    }
+}
+
 pub fn ler() -> Result<Janela, String> {
     exigir_permissao()?;
-    let (app, _) = programa_da_frente().ok_or("nenhum programa em primeiro plano")?;
-    acordar(&app);
+    let (app, pid) = programa_da_frente().ok_or("nenhum programa em primeiro plano")?;
+    acordar(&app, pid);
     let raiz = janela_em_foco(&app).ok_or("o programa da frente não tem janela aberta")?;
     let moldura = quadro(&raiz).filter(|q| !q.vazio());
     let mut leitura = Leitura {

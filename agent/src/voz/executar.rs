@@ -50,8 +50,10 @@ const ANTES_DE_DEVOLVER: std::time::Duration = std::time::Duration::from_millis(
 /// Mesmo sem abrir site nenhum, quanto ler de novo antes do aviso: o Chrome
 /// só monta a lista da página quando percebe que alguém a lê, e a primeira
 /// leitura pode trazer só a barra e as abas (28 itens contra 193, no Gmail
-/// do MateBook).
-pub const ESPERA_DA_LISTA: std::time::Duration = std::time::Duration::from_secs(3);
+/// do MateBook). No Mac ele só começa 2 s depois do aviso (ver
+/// `acessibilidade_mac.rs`), e precisa de mais tempo.
+pub const ESPERA_DA_LISTA: std::time::Duration =
+    std::time::Duration::from_secs(if cfg!(target_os = "macos") { 6 } else { 3 });
 /// Antes da primeira leitura depois de abrir um site: sem ela, a leitura pega
 /// a página **anterior**, ainda na frente, e clica no "primeiro vídeo" da
 /// busca velha.

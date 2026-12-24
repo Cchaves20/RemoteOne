@@ -87,7 +87,7 @@ fn no_navegador(app: &str) {
 
     let mut pc = Real::novo();
     let mut leitura = clicar::Leitura::default();
-    for vez in 1..=6 {
+    for vez in 1..=12 {
         let inicio = Instant::now();
         match pc.ler_janela() {
             Ok(l) => {

@@ -663,6 +663,8 @@ pub fn preparar() {
         return;
     }
     std::thread::spawn(|| {
+        #[cfg(target_os = "macos")]
+        acessibilidade::acordar_a_frente();
         // A lista de programas instalados leva uns 3 s (menu Iniciar e
         // PowerShell): carregada já, o "abre o Spotify" não espera por ela.
         let programas = std::thread::spawn(executar::instalados_em_cache);
