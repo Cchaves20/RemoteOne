@@ -330,9 +330,9 @@ Medida no GitHub, já com as regras fixas (`voz-acerto.yml`):
 
 | Idioma | Frases de ajuste | Frases de validação | Dinheiro barrado |
 |---|---|---|---|
-| Português | 170/171 (99,4%) | 55/55 | 32/32 |
-| Inglês | 126/128 (98,4%) | 37/37 | 24/24 |
-| Espanhol | 126/128 (98,4%) | 36/37 | 24/24 |
+| Português | 174/175 (99,4%) | 55/55 | 32/32 |
+| Inglês | 129/131 (98,5%) | 37/37 | 24/24 |
+| Espanhol | 129/131 (98,5%) | 36/37 | 24/24 |
 
 Três regras da última rodada (um pedido de uma vez só, a Wikipédia só quando
 pedida e os dias tirados da frase) também acertaram erros vistos na validação:
