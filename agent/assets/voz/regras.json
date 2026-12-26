@@ -380,5 +380,113 @@
    "clicar no",
    "clicar na"
   ]
+ },
+ "dias": {
+  "_leia": "Os dias que a pessoa disse valem mais do que os que o modelo escreveu: 'toda segunda e quarta', 'de segunda a sexta', 'às sextas'. Num pedido com 'exceto', quem decide é o modelo.",
+  "nomes": {
+   "segunda": "segunda",
+   "terca": "terca",
+   "quarta": "quarta",
+   "quinta": "quinta",
+   "sexta": "sexta",
+   "sabado": "sabado",
+   "domingo": "domingo",
+   "segundas": "segunda",
+   "tercas": "terca",
+   "quartas": "quarta",
+   "quintas": "quinta",
+   "sextas": "sexta",
+   "sabados": "sabado",
+   "domingos": "domingo"
+  },
+  "sozinhos": [
+   "segundas",
+   "tercas",
+   "quartas",
+   "quintas",
+   "sextas",
+   "sabados",
+   "domingos"
+  ],
+  "repete": [
+   "todo",
+   "toda",
+   "todos",
+   "todas",
+   "cada"
+  ],
+  "pular": [
+   "a",
+   "o",
+   "as",
+   "os",
+   "feira",
+   "feiras"
+  ],
+  "liga": [
+   "e"
+  ],
+  "ate": [
+   "a",
+   "ate"
+  ],
+  "todos": [
+   "dia",
+   "dias",
+   "noite",
+   "noites",
+   "manha",
+   "manhas",
+   "tarde",
+   "tardes"
+  ],
+  "uteis": [
+   "dia util",
+   "dias uteis",
+   "dia de semana",
+   "dias de semana"
+  ],
+  "fim_de_semana": [
+   "fim de semana",
+   "fins de semana",
+   "final de semana",
+   "finais de semana"
+  ],
+  "menos": [
+   "menos",
+   "exceto",
+   "fora"
+  ]
+ },
+ "programa": {
+  "_leia": "'Volta pro Chrome' é trocar de janela, e não o atalho de voltar. Só vale com um programa que existe no computador.",
+  "fechar": [
+   "fecha o",
+   "fecha a",
+   "fecha"
+  ],
+  "focar": [
+   "volta pro",
+   "volta pra",
+   "volta para o",
+   "volta para a",
+   "troca pro",
+   "troca para o",
+   "muda pro",
+   "muda para o"
+  ]
+ },
+ "rotina": {
+  "_leia": "O nome da automação é o que a pessoa disse depois destas palavras, quando o modelo escreve outro.",
+  "palavras": [
+   "automacao",
+   "rotina"
+  ],
+  "pular": [
+   "de",
+   "do",
+   "da",
+   "chamada"
+  ]
  }
 }

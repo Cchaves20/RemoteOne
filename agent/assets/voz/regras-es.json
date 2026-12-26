@@ -390,5 +390,91 @@
    "da clic en",
    "dale clic a"
   ]
+ },
+ "dias": {
+  "nomes": {
+   "lunes": "segunda",
+   "martes": "terca",
+   "miercoles": "quarta",
+   "jueves": "quinta",
+   "viernes": "sexta",
+   "sabado": "sabado",
+   "domingo": "domingo",
+   "sabados": "sabado",
+   "domingos": "domingo"
+  },
+  "sozinhos": [
+   "sabados",
+   "domingos"
+  ],
+  "repete": [
+   "todo",
+   "toda",
+   "todos",
+   "todas",
+   "cada"
+  ],
+  "pular": [
+   "el",
+   "la",
+   "los",
+   "las"
+  ],
+  "liga": [
+   "y"
+  ],
+  "ate": [
+   "a",
+   "hasta"
+  ],
+  "todos": [
+   "dia",
+   "dias",
+   "noche",
+   "noches",
+   "manana",
+   "mananas",
+   "tarde",
+   "tardes"
+  ],
+  "uteis": [
+   "dia laborable",
+   "dias laborables",
+   "dia habil",
+   "dias habiles",
+   "entre semana"
+  ],
+  "fim_de_semana": [
+   "fin de semana",
+   "fines de semana"
+  ],
+  "menos": [
+   "menos",
+   "excepto",
+   "salvo"
+  ]
+ },
+ "programa": {
+  "fechar": [
+   "cierra el",
+   "cierra"
+  ],
+  "focar": [
+   "vuelve a",
+   "vuelve al",
+   "cambia a",
+   "cambia al"
+  ]
+ },
+ "rotina": {
+  "palavras": [
+   "automatizacion",
+   "rutina"
+  ],
+  "pular": [
+   "de",
+   "del",
+   "llamada"
+  ]
  }
 }

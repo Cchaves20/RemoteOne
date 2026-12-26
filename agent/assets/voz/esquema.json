@@ -406,11 +406,11 @@
        },
        "hora": {
         "type": "string",
-        "maxLength": 5
+        "pattern": "^((([01][0-9])|(2[0-3])):[0-5][0-9])?$"
        },
        "dias": {
         "type": "string",
-        "maxLength": 60
+        "pattern": "^(todos|uteis|fim_de_semana|((segunda|terca|quarta|quinta|sexta|sabado|domingo)(,(segunda|terca|quarta|quinta|sexta|sabado|domingo)){0,5}))?$"
        }
       },
       "required": [

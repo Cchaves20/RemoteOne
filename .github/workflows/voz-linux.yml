@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-26c
+# pedido: 2026-12-26d
 
 jobs:
   linux:

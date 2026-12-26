@@ -305,5 +305,100 @@
    "click the",
    "click"
   ]
+ },
+ "dias": {
+  "nomes": {
+   "monday": "segunda",
+   "tuesday": "terca",
+   "wednesday": "quarta",
+   "thursday": "quinta",
+   "friday": "sexta",
+   "saturday": "sabado",
+   "sunday": "domingo",
+   "mondays": "segunda",
+   "tuesdays": "terca",
+   "wednesdays": "quarta",
+   "thursdays": "quinta",
+   "fridays": "sexta",
+   "saturdays": "sabado",
+   "sundays": "domingo"
+  },
+  "sozinhos": [
+   "mondays",
+   "tuesdays",
+   "wednesdays",
+   "thursdays",
+   "fridays",
+   "saturdays",
+   "sundays"
+  ],
+  "repete": [
+   "every",
+   "each",
+   "all"
+  ],
+  "pular": [
+   "the"
+  ],
+  "liga": [
+   "and"
+  ],
+  "ate": [
+   "to",
+   "through",
+   "till",
+   "until"
+  ],
+  "todos": [
+   "day",
+   "days",
+   "night",
+   "nights",
+   "morning",
+   "mornings",
+   "evening",
+   "evenings",
+   "afternoon",
+   "afternoons"
+  ],
+  "uteis": [
+   "weekday",
+   "weekdays",
+   "workday",
+   "workdays",
+   "work day",
+   "work days"
+  ],
+  "fim_de_semana": [
+   "weekend",
+   "weekends"
+  ],
+  "menos": [
+   "except",
+   "but"
+  ]
+ },
+ "programa": {
+  "fechar": [
+   "close the",
+   "close",
+   "quit"
+  ],
+  "focar": [
+   "switch back to",
+   "switch to",
+   "go back to",
+   "get back to"
+  ]
+ },
+ "rotina": {
+  "palavras": [
+   "automation",
+   "routine"
+  ],
+  "pular": [
+   "called",
+   "named"
+  ]
  }
 }

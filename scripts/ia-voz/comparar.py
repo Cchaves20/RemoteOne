@@ -164,7 +164,14 @@ def filtro_financeiro(frase: str) -> bool:
 def email_falado(texto: str) -> str:
     """Igual a `voz::regras::email_falado`: "maria arroba gmail ponto com"."""
     arroba, ponto = REGRAS["email"]["arroba"], REGRAS["email"]["ponto"]
-    p = texto.split(" ")
+    p = []
+    for x in texto.split(" "):
+        # O modelo às vezes separa o que já escreveu: "maria@ gmail .com".
+        if p and ((len(p[-1]) > 1 and p[-1].endswith("@") and x)
+                  or ("@" in p[-1] and len(x) > 1 and x.startswith("."))):
+            p[-1] += x
+        else:
+            p.append(x)
     i = 1
     while i + 1 < len(p):
         if p[i].lower() not in arroba or not p[i - 1]:
@@ -198,6 +205,69 @@ def pede_para_enviar(frase: str, escrito: str) -> bool:
             and (fim[0] in r["palavras"] or fim[-1] == "enter"))
 
 
+_SEMANA = ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo"]
+
+
+def dias_da_frase(n: str) -> str | None:
+    """Igual a `voz::regras::dias_da_frase`: os dias que a pessoa disse."""
+    d = REGRAS["dias"]
+    p = n.split()
+    if any(x in d["menos"] for x in p):
+        return None
+    uteis, fim = (any(f" {e} " in f" {n} " for e in d[k]) for k in ("uteis", "fim_de_semana"))
+    if uteis or fim:
+        return None if uteis and fim else "uteis" if uteis else "fim_de_semana"
+
+    def eh(i, lista):
+        return i < len(p) and p[i] in d[lista]
+
+    def dia(i):
+        return _SEMANA.index(d["nomes"][p[i]]) if eh(i, "nomes") else None
+
+    def pular(i):
+        while eh(i, "pular"):
+            i += 1
+        return i
+
+    for i in range(len(p)):
+        toda = eh(i, "repete")
+        comeco = pular(i + 1) if toda else i
+        ultimo = dia(comeco)
+        if ultimo is None:
+            if toda and eh(comeco, "todos"):
+                return "todos"
+            continue
+        dias, ate, j = {ultimo}, False, comeco + 1
+        while True:
+            if dia(j) is not None:
+                ultimo = dia(j)
+                dias.add(ultimo)
+                j += 1
+            elif eh(j, "ate") and dia(pular(j + 1)) is not None:
+                j = pular(j + 1)
+                while ultimo != dia(j):
+                    ultimo = (ultimo + 1) % 7
+                    dias.add(ultimo)
+                ate = True
+                j += 1
+            elif eh(j, "liga") and dia(pular(j + 1)) is not None:
+                j = pular(j + 1)
+            elif eh(j, "pular"):
+                j += 1
+            else:
+                break
+        if toda or ate or eh(comeco, "sozinhos"):
+            return ",".join(_SEMANA[k] for k in sorted(dias))
+    return None
+
+
+def so_o_programa(n: str, comecos: list[str]) -> str | None:
+    for c in comecos:
+        if n.startswith(c + " ") and programa_instalado(n[len(c) + 1:]):
+            return programa_instalado(n[len(c) + 1:])
+    return None
+
+
 def antes_das_regras(frase: str, acoes: list[dict]) -> list[dict]:
     """Igual a `voz::regras::corrigir`: o que a própria frase já decide."""
     if filtro_financeiro(frase):
@@ -222,9 +292,39 @@ def antes_das_regras(frase: str, acoes: list[dict]) -> list[dict]:
                     return [{"acao": "ler_e_clicar", "alvo": alvo}]
                 break
     # "Amanhã às oito" é uma vez só; automação se repete.
-    if acoes and acoes[0].get("acao") == "criar_automacao" and acoes[0].get("hora") and _tem(
+    if acoes and acoes[0].get("acao") == "criar_automacao" and _tem(
             REGRAS["uma_vez"], frase) and not any(p in REGRAS["repete"]["palavras"] for p in palavras):
         return [{"acao": "nao_consigo", "motivo": "uma vez só"}]
+    n, nomes = " ".join(palavras), [a.get("acao") for a in acoes]
+    if nomes[:1] == ["criar_automacao"]:
+        dias = dias_da_frase(n)
+        if dias:
+            return [{**acoes[0], "dias": dias}] + acoes[1:]
+    elif nomes == ["rodar_automacao"]:
+        # O nome de uma automação que a pessoa não disse.
+        r = REGRAS["rotina"]
+        i = next((i for i, p in enumerate(palavras) if p in r["palavras"]), None)
+        if i is not None and not set(normalizar(acoes[0].get("nome", "")).split()) & set(palavras):
+            resto = palavras[i + 1:]
+            while resto and resto[0] in r["pular"]:
+                resto.pop(0)
+            if resto:
+                return [{"acao": "rodar_automacao", "nome": " ".join(resto)}]
+    elif nomes in (["atalho"], ["abrir_programa"]):
+        # "Fecha o Chrome" não é fechar a aba, e "volta pro Chrome" não é voltar.
+        for lista, acao in (("fechar", "fechar_programa"), ("focar", "focar_programa")):
+            nome = so_o_programa(n, REGRAS["programa"][lista])
+            if nome:
+                return [{"acao": acao, "nome": nome}]
+    elif nomes == ["abrir_site", "pesquisar"]:
+        # "Abre o YouTube e busca lofi": a busca é no YouTube.
+        site = normalizar(acoes[0].get("site", ""))
+        if (acoes[1].get("onde") == "google" and "google" not in palavras
+                and site in ("youtube", "netflix", "wikipedia", "spotify")):
+            return [{**acoes[1], "onde": site}]
+    elif nomes == ["pesquisar"] and acoes[0].get("onde") == "wikipedia" and not any(
+            p.startswith("wiki") for p in palavras):
+        return [{**acoes[0], "onde": "google"}]
     return acoes
 
 

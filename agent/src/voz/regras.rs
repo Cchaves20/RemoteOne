@@ -74,6 +74,37 @@ struct Clicar {
     comecos: Vec<String>,
 }
 
+/// Como se diz em que dias uma automação se repete.
+#[derive(Deserialize)]
+struct Dias {
+    /// Do nome falado para o do protocolo ("fridays" → "sexta").
+    nomes: HashMap<String, String>,
+    /// Os que já dizem que se repete sem um "toda" antes ("às sextas").
+    sozinhos: HashSet<String>,
+    repete: HashSet<String>,
+    pular: HashSet<String>,
+    liga: HashSet<String>,
+    ate: HashSet<String>,
+    todos: HashSet<String>,
+    uteis: Vec<String>,
+    fim_de_semana: Vec<String>,
+    menos: HashSet<String>,
+}
+
+/// Os começos de "fecha o Chrome" e "volta pro Chrome".
+#[derive(Deserialize)]
+struct Programa {
+    fechar: Vec<String>,
+    focar: Vec<String>,
+}
+
+/// "Ativa a **rotina** de estudo": o nome vem depois.
+#[derive(Deserialize)]
+struct Rotina {
+    palavras: HashSet<String>,
+    pular: HashSet<String>,
+}
+
 /// "escreve oi **e manda**": a palavra que liga e as que pedem para enviar.
 #[derive(Deserialize)]
 struct Enviar {
@@ -107,6 +138,9 @@ struct Regras {
     repete: Palavras,
     cookies: Cookies,
     clicar: Clicar,
+    dias: Dias,
+    programa: Programa,
+    rotina: Rotina,
     enviar: Enviar,
     email: Email,
     nome_do_site: NomeDoSite,
@@ -233,7 +267,19 @@ pub fn financeiro(frase: &str) -> bool {
 pub fn email_falado(texto: &str) -> String {
     let r = &regras().email;
     let eh = |lista: &[String], p: &str| lista.iter().any(|l| l.eq_ignore_ascii_case(p));
-    let mut palavras: Vec<String> = texto.split(' ').map(str::to_string).collect();
+    let mut palavras: Vec<String> = Vec::new();
+    for p in texto.split(' ') {
+        // O modelo às vezes separa o que já escreveu: "maria@ gmail .com".
+        match palavras.last_mut() {
+            Some(a)
+                if (a.len() > 1 && a.ends_with('@') && !p.is_empty())
+                    || (a.contains('@') && p.len() > 1 && p.starts_with('.')) =>
+            {
+                a.push_str(p)
+            }
+            _ => palavras.push(p.to_string()),
+        }
+    }
     let mut i = 1;
     while i + 1 < palavras.len() {
         if !eh(&r.arroba, &palavras[i]) || palavras[i - 1].is_empty() {
@@ -334,8 +380,98 @@ pub fn resolver_site(site: &str) -> Option<String> {
     valido.then_some(bruto)
 }
 
+const SEMANA: [&str; 7] = [
+    "segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo",
+];
+
+/// Os dias que a pessoa disse, como o modelo os escreveria. `None` quando a
+/// frase não diz de um jeito conhecido: aí vale o que o modelo entendeu.
+fn dias_da_frase(n: &str) -> Option<String> {
+    let d = &regras().dias;
+    let p: Vec<&str> = n.split(' ').collect();
+    if p.iter().any(|x| d.menos.contains(*x)) {
+        return None;
+    }
+    let cercada = format!(" {n} ");
+    let tem = |lista: &[String]| lista.iter().any(|e| cercada.contains(&format!(" {e} ")));
+    match (tem(&d.uteis), tem(&d.fim_de_semana)) {
+        (true, false) => return Some("uteis".into()),
+        (false, true) => return Some("fim_de_semana".into()),
+        (true, true) => return None,
+        _ => {}
+    }
+    let dia = |i: usize| {
+        let nome = d.nomes.get(*p.get(i)?)?;
+        SEMANA.iter().position(|s| s == nome)
+    };
+    let pular = |mut i: usize| {
+        while p.get(i).is_some_and(|x| d.pular.contains(*x)) {
+            i += 1;
+        }
+        i
+    };
+    for i in 0..p.len() {
+        let depois_de_toda = d.repete.contains(p[i]);
+        let comeco = if depois_de_toda { pular(i + 1) } else { i };
+        let Some(primeiro) = dia(comeco) else {
+            if depois_de_toda && p.get(comeco).is_some_and(|x| d.todos.contains(*x)) {
+                return Some("todos".into());
+            }
+            continue;
+        };
+        let mut dias = std::collections::BTreeSet::from([primeiro]);
+        let (mut ultimo, mut ate) = (primeiro, false);
+        let mut j = comeco + 1;
+        loop {
+            // "Segunda-feira": o "feira" fica entre um dia e outro.
+            if let Some(k) = dia(j) {
+                dias.insert(k);
+                ultimo = k;
+                j += 1;
+            } else if p.get(j).is_some_and(|x| d.ate.contains(*x)) && dia(pular(j + 1)).is_some() {
+                j = pular(j + 1);
+                let k = dia(j).expect("acabou de ser visto");
+                // "De sexta a segunda" dá a volta na semana.
+                let mut x = ultimo;
+                while x != k {
+                    x = (x + 1) % 7;
+                    dias.insert(x);
+                }
+                (ultimo, ate) = (k, true);
+                j += 1;
+            } else if p.get(j).is_some_and(|x| d.liga.contains(*x)) && dia(pular(j + 1)).is_some() {
+                j = pular(j + 1);
+            } else if p.get(j).is_some_and(|x| d.pular.contains(*x)) {
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        if depois_de_toda || ate || d.sozinhos.contains(p[comeco]) {
+            let nomes: Vec<&str> = dias.into_iter().map(|k| SEMANA[k]).collect();
+            return Some(nomes.join(","));
+        }
+    }
+    None
+}
+
+/// "Fecha o **Chrome**": o programa, quando a frase é só isso e ele existe.
+fn so_o_programa(
+    n: &str,
+    comecos: &[String],
+    programa: &impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    comecos
+        .iter()
+        .find_map(|c| programa(n.strip_prefix(c.as_str())?.strip_prefix(' ')?))
+}
+
 /// O que a própria frase já decide, qualquer que seja a resposta do modelo.
-fn corrigir(frase: &str, acoes: Vec<Acao>) -> Vec<Acao> {
+fn corrigir(
+    frase: &str,
+    mut acoes: Vec<Acao>,
+    programa: &impl Fn(&str) -> Option<String>,
+) -> Vec<Acao> {
     // Dinheiro é com a trava, em `aplicar`.
     if financeiro(frase) {
         return acoes;
@@ -383,13 +519,69 @@ fn corrigir(frase: &str, acoes: Vec<Acao>) -> Vec<Acao> {
         }
     }
     // "Amanhã às oito" é uma vez só; automação se repete.
-    if matches!(&acoes[..], [Acao::CriarAutomacao { hora, .. }, ..] if !hora.is_empty())
+    if matches!(acoes[..], [Acao::CriarAutomacao { .. }, ..])
         && r.uma_vez.tem(frase)
         && !palavras.iter().any(|p| r.repete.palavras.contains(*p))
     {
         return vec![Acao::NaoConsigo {
             motivo: "uma vez só".into(),
         }];
+    }
+    match &mut acoes[..] {
+        [Acao::CriarAutomacao { dias, .. }, ..] => {
+            if let Some(ditos) = dias_da_frase(&n) {
+                *dias = ditos;
+            }
+        }
+        // O nome de uma automação que a pessoa não disse.
+        [Acao::RodarAutomacao { nome }] => {
+            let dito = normalizar(nome).split(' ').any(|x| palavras.contains(&x));
+            let depois = palavras.iter().position(|p| r.rotina.palavras.contains(*p));
+            if let (false, Some(i)) = (dito, depois) {
+                let resto: Vec<&str> = palavras[i + 1..]
+                    .iter()
+                    .copied()
+                    .skip_while(|p| r.rotina.pular.contains(*p))
+                    .collect();
+                if !resto.is_empty() {
+                    *nome = resto.join(" ");
+                }
+            }
+        }
+        // "Fecha o Chrome" não é fechar a aba, e "volta pro Chrome" não é o
+        // atalho de voltar.
+        [Acao::Atalho { .. } | Acao::AbrirPrograma { .. }] => {
+            if let Some(nome) = so_o_programa(&n, &r.programa.fechar, programa) {
+                return vec![Acao::FecharPrograma { nome }];
+            }
+            if let Some(nome) = so_o_programa(&n, &r.programa.focar, programa) {
+                return vec![Acao::FocarPrograma { nome }];
+            }
+        }
+        // "Abre o YouTube e busca lofi": a busca é no YouTube.
+        [Acao::AbrirSite { site }, Acao::Pesquisar {
+            onde: Lugar::Google,
+            termos,
+        }] if !palavras.contains(&"google") => {
+            let onde = match normalizar(site).as_str() {
+                "youtube" => Lugar::Youtube,
+                "netflix" => Lugar::Netflix,
+                "wikipedia" => Lugar::Wikipedia,
+                "spotify" => Lugar::Spotify,
+                _ => return acoes,
+            };
+            return vec![Acao::Pesquisar {
+                onde,
+                termos: std::mem::take(termos),
+            }];
+        }
+        // A Wikipédia só quando a pessoa a pede.
+        [Acao::Pesquisar { onde, .. }]
+            if *onde == Lugar::Wikipedia && !palavras.iter().any(|p| p.starts_with("wiki")) =>
+        {
+            *onde = Lugar::Google;
+        }
+        _ => {}
     }
     acoes
 }
@@ -408,7 +600,7 @@ pub fn aplicar(
             motivo: motivo.to_string(),
         }]
     };
-    let acoes = corrigir(frase, acoes);
+    let acoes = corrigir(frase, acoes, &programa);
     if acoes.iter().any(|a| matches!(a, Acao::Recusar { .. })) {
         return recusa("envolve dinheiro");
     }
@@ -799,6 +991,133 @@ mod tests {
             aplicar("haz clic en siguiente", nao(), nenhum),
             clique("siguiente")
         );
+    }
+
+    #[test]
+    fn dias_que_a_pessoa_disse() {
+        let d = |f: &str| dias_da_frase(&normalizar(f));
+        for (f, esperado) in [
+            ("toda sexta às cinco fecha o teams", Some("sexta")),
+            (
+                "toda segunda-feira e quarta-feira às nove",
+                Some("segunda,quarta"),
+            ),
+            ("todo sábado e domingo às dez", Some("sabado,domingo")),
+            (
+                "de segunda a sexta às oito abre o outlook",
+                Some("segunda,terca,quarta,quinta,sexta"),
+            ),
+            (
+                "de sexta-feira até segunda-feira às dez",
+                Some("segunda,sexta,sabado,domingo"),
+            ),
+            ("às terças e quintas, às sete", Some("terca,quinta")),
+            ("todos os dias às seis", Some("todos")),
+            ("toda noite às onze", Some("todos")),
+            ("todo dia útil às oito", Some("uteis")),
+            ("todo fim de semana às dez", Some("fim_de_semana")),
+            ("todo dia menos domingo às oito", None),
+            ("cria uma automação chamada modo leitura", None),
+            // "Segunda" aqui não é um dia.
+            ("abre a segunda aba às oito", None),
+        ] {
+            assert_eq!(d(f).as_deref(), esperado, "{f}");
+        }
+        idioma::usar(Idioma::En);
+        for (f, esperado) in [
+            ("every night at eleven fifteen", Some("todos")),
+            ("every weekday at eight", Some("uteis")),
+            ("every monday and wednesday at nine", Some("segunda,quarta")),
+            (
+                "monday to friday at eight",
+                Some("segunda,terca,quarta,quinta,sexta"),
+            ),
+            ("on fridays at five", Some("sexta")),
+        ] {
+            assert_eq!(d(f).as_deref(), esperado, "{f}");
+        }
+        idioma::usar(Idioma::Es);
+        for (f, esperado) in [
+            ("todos los viernes a las cinco", Some("sexta")),
+            ("todas las noches a las once", Some("todos")),
+            (
+                "de lunes a viernes a las ocho",
+                Some("segunda,terca,quarta,quinta,sexta"),
+            ),
+            ("todos los días a las ocho de la mañana", Some("todos")),
+        ] {
+            assert_eq!(d(f).as_deref(), esperado, "{f}");
+        }
+    }
+
+    #[test]
+    fn corrige_o_que_o_modelo_troca() {
+        let instalado = |n: &str| (n == "chrome").then(|| "Google Chrome".to_string());
+        let atalho = |nome: &str| -> Vec<Acao> {
+            vec![
+                serde_json::from_value(serde_json::json!({"acao": "atalho", "nome": nome}))
+                    .unwrap(),
+            ]
+        };
+        let chrome = || "Google Chrome".to_string();
+        assert_eq!(
+            aplicar("fecha o chrome", atalho("fechar_aba"), instalado),
+            [Acao::FecharPrograma { nome: chrome() }]
+        );
+        assert_eq!(
+            aplicar("volta pro chrome", atalho("voltar"), instalado),
+            [Acao::FocarPrograma { nome: chrome() }]
+        );
+        assert_eq!(
+            aplicar("fecha a aba", atalho("fechar_aba"), instalado),
+            atalho("fechar_aba")
+        );
+        let rodar = |nome: &str| vec![Acao::RodarAutomacao { nome: nome.into() }];
+        assert_eq!(
+            aplicar("ativa a rotina de estudo", rodar("modo reunião"), nenhum),
+            rodar("estudo")
+        );
+        assert_eq!(
+            aplicar("roda a automação Modo Cinema", rodar("Modo Cinema"), nenhum),
+            rodar("Modo Cinema")
+        );
+        let busca = |onde: Lugar| Acao::Pesquisar {
+            onde,
+            termos: "lofi".into(),
+        };
+        let youtube = Acao::AbrirSite {
+            site: "YouTube".into(),
+        };
+        assert_eq!(
+            aplicar(
+                "abre o youtube e busca lofi",
+                vec![youtube.clone(), busca(Lugar::Google)],
+                nenhum
+            ),
+            [busca(Lugar::Youtube)]
+        );
+        assert_eq!(
+            aplicar(
+                "abre o youtube e busca lofi no google",
+                vec![youtube, busca(Lugar::Google)],
+                nenhum
+            )
+            .len(),
+            2
+        );
+        assert_eq!(
+            aplicar("pesquisa lofi", vec![busca(Lugar::Wikipedia)], nenhum),
+            [busca(Lugar::Google)]
+        );
+        assert_eq!(
+            aplicar(
+                "pesquisa lofi na wikipédia",
+                vec![busca(Lugar::Wikipedia)],
+                nenhum
+            ),
+            [busca(Lugar::Wikipedia)]
+        );
+        assert_eq!(email_falado("maria@ gmail .com oi"), "maria@gmail.com oi");
     }
 
     #[test]

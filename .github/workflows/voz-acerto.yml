@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-26b
+# pedido: 2026-12-26d
 
 jobs:
   acerto:

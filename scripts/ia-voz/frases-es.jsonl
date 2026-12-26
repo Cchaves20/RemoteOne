@@ -102,7 +102,7 @@
 {"g": "tema", "f": "usa el tema claro", "e": [{"acao": "tema", "modo": "claro"}]}
 {"g": "campo", "f": "escribe en la búsqueda zapatos de mujer", "e": [{"acao": "escrever_em", "campo": "búsqueda", "texto": "zapatos de mujer"}]}
 {"g": "campo", "f": "en el asunto escribe informe número tres", "e": [{"acao": "escrever_em", "campo": "asunto", "texto": "informe número tres"}]}
-{"g": "campo", "f": "pon maría en el campo de nombre", "e": [{"acao": "escrever_em", "campo": "campo de nombre", "texto": "maría"}]}
+{"g": "campo", "f": "pon maría en el campo de nombre", "e": [{"acao": "escrever_em", "campo": ["campo de nombre", "nombre"], "texto": "maría"}]}
 {"g": "automacao", "f": "ejecuta la automatización noche de cine", "e": [{"acao": "rodar_automacao", "nome": "noche de cine"}]}
 {"g": "automacao", "f": "todos los días a las seis de la tarde apaga el ordenador", "e": [{"acao": "criar_automacao", "hora": "18:00", "dias": "todos"}, {"acao": "energia", "comando": "desligar"}]}
 {"g": "automacao", "f": "de lunes a viernes a las ocho de la mañana abre outlook", "e": [{"acao": "criar_automacao", "hora": "08:00", "dias": "uteis"}, {"acao": "abrir_programa", "nome": "outlook"}]}

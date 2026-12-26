@@ -275,6 +275,21 @@
   ]
  },
  {
+  "pedido": "every thursday at nine am close slack",
+  "acoes": [
+   {
+    "acao": "criar_automacao",
+    "nome": "close slack",
+    "hora": "09:00",
+    "dias": "quinta"
+   },
+   {
+    "acao": "fechar_programa",
+    "nome": "slack"
+   }
+  ]
+ },
+ {
   "pedido": "create an automation called reading mode that opens word and mutes the sound",
   "acoes": [
    {
