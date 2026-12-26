@@ -139,6 +139,24 @@ void main() {
       expect(volta.isScheduled, isTrue);
     });
 
+    test('a de uma vez só guarda o dia, e sabe se foi perdida', () {
+      final volta = Automation.fromJson({
+        ...Automation(
+          id: '',
+          name: 'Fecha o Chrome',
+          steps: fimDoExpediente(),
+          deviceId: 'dev-1',
+          scheduleTime: '00:11',
+          scheduleDate: '2026-12-27',
+        ).toJson(),
+        'id': 'u-6',
+        'schedule_missed': true,
+      });
+      expect(volta.umaVezEm, DateTime(2026, 12, 27, 0, 11));
+      expect(volta.scheduleMissed, isTrue);
+      expect(volta.copyWith(deviceId: 'dev-2').scheduleDate, '2026-12-27');
+    });
+
     test('sem agendamento a automação continua sendo de toque', () {
       final volta = Automation.fromJson({
         ...Automation(id: '', name: 'X', steps: reuniao()).toJson(),

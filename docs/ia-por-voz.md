@@ -348,9 +348,29 @@ o limite de plano de sempre.
 
 Entram: abrir e fechar programas ("fecha tudo" também), mídia, volume, brilho,
 atalhos, texto e energia. Pesquisar, abrir site e clicar não entram, e o aviso
-diz isso. "Daqui a dez minutos" e "amanhã às oito" viram aviso por regra fixa,
-qualquer que seja a resposta do modelo (`regras::para_depois`): as automações se
-repetem, e fazer na hora seria pior.
+diz isso.
+
+### Uma vez só
+
+"Amanhã às oito abre o Chrome", "desliga o computador em dez minutos": o agente
+separa o dia e a hora **antes** do modelo (`agent/src/voz/depois.rs`), que só
+entende o resto ("abre o Chrome"). O app mostra "Marcar para amanhã, às 08:00,
+uma vez só?" e salva com `schedule_date`.
+
+- "Às oito" sem período é a próxima vez que o relógio marcar oito, hoje; com
+  "amanhã", é de manhã. "Hoje às nove da manhã", dito ao meio-dia, avisa que já
+  passou.
+- "Escreve reunião amanhã às oito" não marca nada: a hora é do texto.
+- Se não der para ler o dia ou a hora, vira aviso. Nunca faz na hora
+  (`regras::para_depois`).
+- O servidor manda a automação com o horário vazio e o dia em `once`: um agente
+  antigo a descarta, em vez de rodá-la todo dia.
+- Terminada, o agente manda um recibo (`schedule_done`): feita ou cancelada, o
+  servidor a apaga; perdida (computador desligado ou suspenso), fica na lista
+  dizendo que não rodou. O recibo fica em `agenda-feitas.json` até o servidor
+  confirmar, porque a automação pode ser justamente desligar o computador.
+
+### As que se repetem
 
 Os dias saem da própria frase quando ela os diz ("toda sexta", "de segunda a
 sexta"), e só valem os do modelo quando não (`regras::dias_da_frase`). A hora é

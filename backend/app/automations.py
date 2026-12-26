@@ -30,6 +30,7 @@ from app import cobranca, fatias, pairing, plano
 from app.auth import get_current_user
 from app.db import get_db, liberar
 from app.models import Automation, User
+from app.protocol import ScheduleDone
 from app.rpc import pending
 from app.schemas import (
     AutomationIn,
@@ -94,18 +95,55 @@ def montar_agenda(db: Session, user_id: int, device_id: str) -> list[dict]:
             Automation.user_id == user_id,
             Automation.device_id == device_id,
             Automation.schedule_time != "",
+            Automation.schedule_missed.is_(False),
         )
     ).all()
     return [
         {
             "id": row.automation_id,
             "name": row.name,
-            "time": row.schedule_time,
+            # A de uma vez só vai com o horário vazio e o dia em `once`: um
+            # agente antigo, que não conhece `once`, descarta o item sem
+            # horário. Com o horário no lugar de sempre, ele a rodaria todo dia.
+            "time": "" if row.schedule_date else row.schedule_time,
+            "once": _quando(row),
             "days": [d for d in _loads(row.schedule_days) if isinstance(d, int)],
             "steps": _loads(row.steps),
         }
         for row in linhas
     ]
+
+
+def _quando(row: Automation) -> str:
+    """O dia e a hora da única vez ("2026-12-27T08:00"), ou vazio."""
+    return f"{row.schedule_date}T{row.schedule_time}" if row.schedule_date else ""
+
+
+def concluir_unica(db: Session, device_id: str, message: ScheduleDone) -> bool:
+    """O computador diz como terminou a automação de uma vez só.
+
+    Feita ou cancelada, ela sai da conta. Perdida, fica com a marca, para a
+    pessoa ver na lista que não rodou. Só vale para a que ainda está marcada
+    para aquele mesmo dia e hora: o recado pode chegar horas depois (o
+    computador desligou-se), e a pessoa pode tê-la remarcado nesse meio tempo.
+    """
+    device = pairing.get_device(db, device_id)
+    row = db.scalar(select(Automation).where(Automation.automation_id == message.id))
+    if (
+        device is None
+        or row is None
+        or row.user_id != device.user_id
+        or row.device_id != device_id
+        or not row.schedule_date
+        or _quando(row) != message.once
+    ):
+        return False
+    if message.result == "missed":
+        row.schedule_missed = True
+    else:
+        db.delete(row)
+    db.commit()
+    return True
 
 
 async def _reenviar_agendas(db: Session, user: User, *device_ids: str) -> None:
@@ -140,6 +178,8 @@ def _to_out(row: Automation) -> AutomationOut:
         schedule_days=[d for d in _loads(row.schedule_days) if isinstance(d, int)]
         if agendada
         else [],
+        schedule_date=row.schedule_date if agendada else "",
+        schedule_missed=agendada and row.schedule_missed,
     )
 
 
@@ -262,6 +302,7 @@ async def create_automation(
         device_id=body.device_id,
         schedule_time=body.schedule_time,
         schedule_days=json.dumps(sorted(body.schedule_days)),
+        schedule_date=body.schedule_date,
     )
     db.add(row)
     db.commit()
@@ -290,12 +331,26 @@ async def update_automation(
     # que ganhou. Guardado antes da escrita, senão só sobra o novo.
     antes = row.device_id
 
+    # Um app antigo não conhece a data e não a manda. Sem isto, mudar o nome
+    # por ele faria a de uma vez só rodar todo dia.
+    if "schedule_date" not in body.model_fields_set and not body.schedule_days:
+        if body.schedule_time == row.schedule_time:
+            body.schedule_date = row.schedule_date
+    remarcada = (body.schedule_date, body.schedule_time, body.device_id) != (
+        row.schedule_date,
+        row.schedule_time,
+        row.device_id,
+    )
+
     row.name = body.name
     row.icon = body.icon
     row.steps = _passos(body)
     row.device_id = body.device_id
     row.schedule_time = body.schedule_time
     row.schedule_days = json.dumps(sorted(body.schedule_days))
+    row.schedule_date = body.schedule_date
+    if remarcada:
+        row.schedule_missed = False
     db.commit()
     db.refresh(row)
     await _reenviar_agendas(db, current_user, antes, row.device_id)

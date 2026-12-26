@@ -36,6 +36,9 @@ pub struct Proposta {
     pub schedule_time: String,
     /// Segunda = 0. Vazio com horário = todos os dias.
     pub schedule_days: Vec<u8>,
+    /// O dia ("2026-12-27") da que roda uma vez só. Vazio = se repete.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub schedule_date: String,
     /// A frase que o app mostra. Vai no resultado, e não aqui dentro.
     #[serde(skip)]
     pub mensagem: String,
@@ -67,6 +70,12 @@ pub fn montar(acoes: &[Acao], pc: &mut dyn Computador) -> Result<Proposta, Strin
             .to_string()
         })?
     };
+    let schedule_date = if e_data(dias) {
+        dias.clone()
+    } else {
+        String::new()
+    };
+    let dias = if schedule_date.is_empty() { dias } else { "" };
     let schedule_days = ler_dias(dias).ok_or_else(|| {
         t(
             "Não entendi os dias da automação. Fale de novo.",
@@ -95,19 +104,59 @@ pub fn montar(acoes: &[Acao], pc: &mut dyn Computador) -> Result<Proposta, Strin
     };
     let faz: Vec<String> = fazer.iter().map(descrever).collect();
     let faz = faz.join(", ");
-    let quando = quando(&schedule_time, &schedule_days);
-    let mensagem = frase!(
-        "Criar a automação \"{name}\"{quando}? Passos: {faz}.",
-        "Create the automation \"{name}\"{quando}? Steps: {faz}.",
-        "¿Crear la automatización \"{name}\"{quando}? Pasos: {faz}."
-    );
+    let mensagem = if schedule_date.is_empty() {
+        let quando = quando(&schedule_time, &schedule_days);
+        frase!(
+            "Criar a automação \"{name}\"{quando}? Passos: {faz}.",
+            "Create the automation \"{name}\"{quando}? Steps: {faz}.",
+            "¿Crear la automatización \"{name}\"{quando}? Pasos: {faz}."
+        )
+    } else {
+        let dia = nome_do_dia(&schedule_date, crate::agenda::agora_local());
+        frase!(
+            "Marcar para {dia}, às {schedule_time}, uma vez só? Passos: {faz}.",
+            "Schedule for {dia} at {schedule_time}, just once? Steps: {faz}.",
+            "¿Programar para {dia}, a las {schedule_time}, una sola vez? Pasos: {faz}."
+        )
+    };
     Ok(Proposta {
         name,
         steps,
         schedule_time,
         schedule_days,
+        schedule_date,
         mensagem,
     })
+}
+
+/// "2026-12-27": no lugar dos dias, é a de uma vez só (ver `voz::depois`). O
+/// modelo não consegue escrever isto: o esquema dele só aceita dias da semana.
+pub fn e_data(dias: &str) -> bool {
+    dias.len() == 10 && dias.split('-').count() == 3
+}
+
+/// "Hoje", "amanhã" ou "segunda, 28/12".
+fn nome_do_dia(data: &str, agora: Option<(u32, u8, u16)>) -> String {
+    let numero: u32 = data.replace('-', "").parse().unwrap_or_default();
+    let faltam = agora.and_then(|(hoje, semana, _)| {
+        (0..8)
+            .find(|n| super::depois::somar_dias(hoje, *n) == numero)
+            .map(|n| (n, (semana as u32 + n) % 7))
+    });
+    let (dia, mes) = (&data[8..], &data[5..7]);
+    match faltam {
+        Some((0, _)) => t("hoje", "today", "hoy").into(),
+        Some((1, _)) => t("amanhã", "tomorrow", "mañana").into(),
+        Some((_, semana)) => {
+            let nome = nomes_dos_dias()[semana as usize];
+            frase!(
+                "{nome} ({dia}/{mes})",
+                "{nome} ({mes}/{dia})",
+                "{nome} ({dia}/{mes})"
+            )
+        }
+        None => frase!("{dia}/{mes}", "{mes}/{dia}", "{dia}/{mes}"),
+    }
 }
 
 /// O passo de automação que faz o mesmo que a ação falada.
@@ -256,12 +305,8 @@ fn ler_dias(texto: &str) -> Option<Vec<u8>> {
     Some(dias)
 }
 
-/// " (todo dia às 18:00)", " (segunda e quarta às 08:00)" ou nada.
-fn quando(hora: &str, dias: &[u8]) -> String {
-    if hora.is_empty() {
-        return String::new();
-    }
-    let nomes = t(
+fn nomes_dos_dias() -> [&'static str; 7] {
+    t(
         [
             "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo",
         ],
@@ -283,7 +328,15 @@ fn quando(hora: &str, dias: &[u8]) -> String {
             "sábado",
             "domingo",
         ],
-    );
+    )
+}
+
+/// " (todo dia às 18:00)", " (segunda e quarta às 08:00)" ou nada.
+fn quando(hora: &str, dias: &[u8]) -> String {
+    if hora.is_empty() {
+        return String::new();
+    }
+    let nomes = nomes_dos_dias();
     let dias = match dias {
         [] => t("todo dia", "every day", "todos los días").to_string(),
         [0, 1, 2, 3, 4] => t(

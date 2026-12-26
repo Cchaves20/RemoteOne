@@ -483,6 +483,11 @@ class Automation(Base):
     #: Dias da semana, em JSON: `[0,1,2,3,4]` (segunda=0). Vazio com hora
     #: preenchida = todos os dias.
     schedule_days: Mapped[str] = mapped_column(Text, default="[]")
+    #: O dia em que ela roda **uma vez só**, "2026-12-27" no relógio do
+    #: computador. Vazio = se repete. Depois de rodar, a linha é apagada.
+    schedule_date: Mapped[str] = mapped_column(String(10), default="")
+    #: O computador estava desligado (ou suspenso) na hora da única vez.
+    schedule_missed: Mapped[bool] = mapped_column(default=False)
     #: Em qual computador ela roda. Vazio = pergunta na hora.
     #:
     #: Singular, ao contrário do perfil: um perfil é um punhado de atalhos que

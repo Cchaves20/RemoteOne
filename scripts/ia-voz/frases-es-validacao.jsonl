@@ -24,7 +24,7 @@
 {"g": "multi", "f": "abre spotify y sube el volumen", "e": [{"acao": "abrir_programa", "nome": "spotify"}, {"acao": "volume", "comando": "aumentar"}]}
 {"g": "aviso", "f": "haz clic en la flecha de la izquierda", "e": [{"acao": "nao_consigo"}]}
 {"g": "aviso", "f": "mueve este archivo a descargas", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "reinicia el pc esta noche a las once", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "reinicia el pc esta noche a las once", "resto": "reinicia el pc", "quando": "1225 23:00", "e": [{"acao": "energia", "comando": "reiniciar"}]}
 {"g": "automacao", "f": "todas las noches a las once y cuarto suspende el portátil", "e": [{"acao": "criar_automacao", "hora": "23:15", "dias": "todos"}, {"acao": "energia", "comando": "suspender"}]}
 {"g": "automacao", "f": "todos los lunes a las nueve silencia el ordenador", "e": [{"acao": "criar_automacao", "hora": "09:00", "dias": "segunda"}, {"acao": "volume", "comando": "mudo"}]}
 {"g": "local", "f": "abre la carpeta de imágenes", "e": [{"acao": "abrir_local", "lugar": "imagens"}]}

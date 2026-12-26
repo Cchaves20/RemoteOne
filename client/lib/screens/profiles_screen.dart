@@ -310,13 +310,26 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
     );
   }
 
-  /// "18:00" ou "18:00 · Seg, Ter, Qua". Sem dias = todos os dias.
-  String _quando(Automation a, Strings t) => a.scheduleDays.isEmpty
-      ? a.scheduleTime
-      : t.automationScheduleSummary(
-          a.scheduleTime,
-          a.scheduleDays.map(t.weekdayShort).join(', '),
-        );
+  /// "18:00", "18:00 · Seg, Ter, Qua" ou "Uma vez só: amanhã, 08:00". Sem
+  /// dias = todos os dias.
+  String _quando(Automation a, Strings t) {
+    final umaVez = a.umaVezEm;
+    if (umaVez != null) {
+      final quando = t.automationOnce(
+          diaDaUnicaVez(context, umaVez, t), a.scheduleTime);
+      if (a.scheduleMissed) return '$quando · ${t.automationOnceMissed}';
+      // Passou da hora e o computador não disse nada: está sem internet, ou
+      // desligou antes de avisar. Ele avisa quando voltar.
+      final passou = DateTime.now().difference(umaVez).inMinutes >= 3;
+      return passou ? '$quando · ${t.automationOnceWaiting}' : quando;
+    }
+    return a.scheduleDays.isEmpty
+        ? a.scheduleTime
+        : t.automationScheduleSummary(
+            a.scheduleTime,
+            a.scheduleDays.map(t.weekdayShort).join(', '),
+          );
+  }
 
   Widget _linhaAutomacao(Automation a, Strings t) {
     final onde = widget.state.devices

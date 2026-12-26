@@ -411,31 +411,38 @@
   "espera": [
    "in"
   ],
-  "numeros": [
-   "one",
-   "two",
-   "three",
-   "four",
-   "five",
-   "six",
-   "seven",
-   "eight",
-   "nine",
-   "ten",
-   "eleven",
-   "twelve",
-   "fifteen",
-   "twenty",
-   "thirty",
-   "forty",
-   "fifty",
-   "noon",
-   "midnight",
-   "half",
-   "an",
-   "a"
+  "numeros": {
+   "zero": 0,
+   "an": 1,
+   "a": 1,
+   "one": 1,
+   "two": 2,
+   "three": 3,
+   "four": 4,
+   "five": 5,
+   "six": 6,
+   "seven": 7,
+   "eight": 8,
+   "nine": 9,
+   "ten": 10,
+   "eleven": 11,
+   "twelve": 12,
+   "thirteen": 13,
+   "fourteen": 14,
+   "fifteen": 15,
+   "sixteen": 16,
+   "seventeen": 17,
+   "eighteen": 18,
+   "nineteen": 19,
+   "twenty": 20,
+   "thirty": 30,
+   "forty": 40,
+   "fifty": 50
+  },
+  "expressoes": [
+   "at noon",
+   "at midnight"
   ],
-  "expressoes": [],
   "unidades": [
    "minute",
    "minutes",
@@ -444,6 +451,119 @@
    "hours",
    "second",
    "seconds"
+  ],
+  "meia": [
+   "half"
+  ],
+  "liga": [
+   "and"
+  ],
+  "marcos": {
+   "noon": 720,
+   "midnight": 0
+  },
+  "antes_do_marco": [
+   "at"
+  ],
+  "sufixos": [
+   "o'clock",
+   "oclock",
+   "sharp"
+  ],
+  "periodos": {
+   "am": "am",
+   "in the morning": "am",
+   "pm": "pm",
+   "in the afternoon": "pm",
+   "in the evening": "noite",
+   "at night": "noite"
+  },
+  "dias": {
+   "the day after tomorrow": [
+    2,
+    ""
+   ],
+   "day after tomorrow": [
+    2,
+    ""
+   ],
+   "tomorrow morning": [
+    1,
+    "am"
+   ],
+   "tomorrow afternoon": [
+    1,
+    "pm"
+   ],
+   "tomorrow evening": [
+    1,
+    "noite"
+   ],
+   "tomorrow night": [
+    1,
+    "noite"
+   ],
+   "tomorrow": [
+    1,
+    ""
+   ],
+   "tonight": [
+    0,
+    "noite"
+   ],
+   "this evening": [
+    0,
+    "noite"
+   ],
+   "this afternoon": [
+    0,
+    "pm"
+   ],
+   "this morning": [
+    0,
+    "am"
+   ],
+   "today": [
+    0,
+    ""
+   ]
+  },
+  "antes_do_dia": [
+   "on",
+   "this",
+   "next"
+  ],
+  "escrita": [
+   "write",
+   "type",
+   "search",
+   "look",
+   "find",
+   "click",
+   "tap",
+   "google"
+  ],
+  "sobras": [
+   "and",
+   "then"
+  ],
+  "pontuais": [
+   [
+    "half past",
+    30
+   ],
+   [
+    "quarter past",
+    15
+   ],
+   [
+    "quarter to",
+    -15
+   ]
+  ],
+  "artigos": [
+   "a",
+   "an"
   ]
  }
 }

@@ -1147,6 +1147,32 @@ class Strings {
   String get automationScheduleDays =>
       _t('Em quais dias', 'On which days', '在哪些天', 'Quels jours',
           'En qué días');
+  /// A automação marcada para um dia só (pela IA por voz). [dia] já vem
+  /// escrito: "hoje", "amanhã" ou a data.
+  String automationOnce(String dia, String hora) => _t(
+      'Uma vez só: $dia, $hora',
+      'Just once: $dia, $hora',
+      '仅一次：$dia $hora',
+      'Une seule fois : $dia, $hora',
+      'Una sola vez: $dia, $hora');
+  String get hoje => _t('hoje', 'today', '今天', "aujourd'hui", 'hoy');
+  String get amanha => _t('amanhã', 'tomorrow', '明天', 'demain', 'mañana');
+  String get automationOnceMissed => _t(
+      'Não rodou: o computador estava desligado na hora',
+      'Did not run: the computer was off at that time',
+      '未运行：当时电脑已关机',
+      "Non exécutée : l'ordinateur était éteint à ce moment",
+      'No se ejecutó: el equipo estaba apagado a esa hora');
+  String get automationOnceWaiting => _t(
+      'Aguardando o computador se conectar',
+      'Waiting for the computer to connect',
+      '正在等待电脑连接',
+      "En attente de la connexion de l'ordinateur",
+      'Esperando a que el equipo se conecte');
+  String get automationOnceDate =>
+      _t('Mudar o dia', 'Change the day', '更改日期', 'Changer le jour', 'Cambiar el día');
+  String get automationOnceRepeat => _t('Repetir todo dia', 'Repeat every day',
+      '每天重复', 'Répéter chaque jour', 'Repetir todos los días');
   String get automationScheduleEveryDay =>
       _t('Todos os dias', 'Every day', '每天', 'Tous les jours', 'Todos los días');
   /// Segunda = 0, como no servidor e no agente.

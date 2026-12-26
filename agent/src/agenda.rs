@@ -12,8 +12,18 @@
 //! quem lê o relógio é uma função de dez linhas, específica de plataforma. Sem
 //! essa separação, testar "o que acontece às 17:55" exigiria esperar até as
 //! 17:55.
+//!
+//! ## Uma vez só
+//!
+//! "Amanhã às oito abre o Chrome" tem um **dia**, e não dias da semana. Depois
+//! de rodar (ou de a pessoa cancelar, ou de a hora se perder com a máquina
+//! desligada), o agente manda um [`Recibo`] ao servidor, que a tira da conta.
+//! O recibo fica em disco até a agenda chegar sem ela: a automação pode ser
+//! justamente desligar o computador, e sem isso ela voltaria na próxima subida
+//! como se nunca tivesse rodado.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use crate::automacao::Passo;
 
@@ -41,7 +51,22 @@ pub struct Item {
     pub minuto: u8,
     /// Dias da semana em que roda, **segunda = 0**. Vazio = todos os dias.
     pub dias: Vec<u8>,
+    /// O dia (`AAAAMMDD`) da que roda uma vez só. `None` = se repete.
+    pub so_em: Option<u32>,
     pub passos: Vec<Passo>,
+}
+
+/// "2026-12-27T08:00" → (20261227, "08:00").
+fn ler_once(texto: &str) -> Option<(u32, &str)> {
+    let (data, hora) = texto.split_once('T')?;
+    let mut partes = data.split('-');
+    let mut numero = |digitos: usize| -> Option<u32> {
+        let p = partes.next()?;
+        (p.len() == digitos).then(|| p.parse().ok())?
+    };
+    let (ano, mes, dia) = (numero(4)?, numero(2)?, numero(2)?);
+    ((1..=12).contains(&mes) && (1..=31).contains(&dia))
+        .then_some((ano * 10_000 + mes * 100 + dia, hora))
 }
 
 impl Item {
@@ -52,7 +77,16 @@ impl Item {
     /// visível, e uma que dispara às 00:00 por causa de um `parse` falho é um
     /// problema que ninguém liga à causa.
     pub fn do_protocolo(item: &crate::protocol::AgendaItem) -> Option<Self> {
-        let (h, m) = item.time.split_once(':')?;
+        // A de uma vez só vem com o horário vazio e o dia e a hora em `once`:
+        // assim um agente que não conhece `once` a descarta, em vez de rodá-la
+        // todo dia.
+        let (so_em, hora_do_dia) = if item.once.is_empty() {
+            (None, item.time.as_str())
+        } else {
+            let (dia, hora) = ler_once(&item.once)?;
+            (Some(dia), hora)
+        };
+        let (h, m) = hora_do_dia.split_once(':')?;
         let hora: u8 = h.parse().ok()?;
         let minuto: u8 = m.parse().ok()?;
         if hora > 23 || minuto > 59 {
@@ -64,6 +98,7 @@ impl Item {
             hora,
             minuto,
             dias: item.days.iter().copied().filter(|d| *d <= 6).collect(),
+            so_em,
             passos: item.steps.clone(),
         })
     }
@@ -72,9 +107,45 @@ impl Item {
         self.hora as i32 * 60 + self.minuto as i32
     }
 
-    fn roda_hoje(&self, semana: u8) -> bool {
-        self.dias.is_empty() || self.dias.contains(&semana)
+    fn roda_hoje(&self, dia: u32, semana: u8) -> bool {
+        match self.so_em {
+            Some(so_em) => so_em == dia,
+            None => self.dias.is_empty() || self.dias.contains(&semana),
+        }
     }
+
+    /// O dia e a hora da única vez, como o servidor os escreveu.
+    fn once(&self) -> Option<String> {
+        self.so_em.map(|d| {
+            format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}",
+                d / 10_000,
+                d / 100 % 100,
+                d % 100,
+                self.hora,
+                self.minuto
+            )
+        })
+    }
+}
+
+/// Como terminou uma automação de uma vez só.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fim {
+    Done,
+    Cancelled,
+    /// O computador não estava ligado (ou acordado) na hora.
+    Missed,
+}
+
+/// O que o servidor precisa saber de uma automação de uma vez só. O `once` vai
+/// junto porque a pessoa pode tê-la remarcado enquanto o recibo esperava rede.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Recibo {
+    pub id: String,
+    pub once: String,
+    pub result: Fim,
 }
 
 /// O que o agente deve fazer agora.
@@ -111,6 +182,9 @@ struct Marca {
 pub struct Agenda {
     itens: Vec<Item>,
     marcas: HashMap<String, Marca>,
+    recibos: Vec<Recibo>,
+    /// Onde os recibos ficam. `None` nos testes: só na memória.
+    arquivo: Option<PathBuf>,
 }
 
 /// A agenda vista pelas duas partes que a usam.
@@ -129,9 +203,70 @@ impl Agenda {
     /// automação apagada não pode deixar para trás um "já disparou hoje" que
     /// confundiria outra criada depois com o mesmo identificador.
     pub fn substituir(&mut self, itens: Vec<Item>) {
-        self.marcas
-            .retain(|id, _| itens.iter().any(|i| &i.id == id));
+        let velhos = std::mem::take(&mut self.itens);
+        self.marcas.retain(|id, _| {
+            let quando = |lista: &[Item]| {
+                lista
+                    .iter()
+                    .find(|i| &i.id == id)
+                    .map(|i| (i.so_em, i.hora, i.minuto))
+            };
+            // Remarcada para outra hora, ela volta a valer hoje.
+            quando(&itens).is_some() && quando(&itens) == quando(&velhos)
+        });
+        let antes = self.recibos.len();
+        self.recibos.retain(|r| {
+            itens
+                .iter()
+                .any(|i| i.id == r.id && i.once().as_deref() == Some(&r.once))
+        });
         self.itens = itens;
+        if self.recibos.len() != antes {
+            self.guardar();
+        }
+    }
+
+    /// Uma agenda que lembra, entre uma execução e outra, do que já rodou.
+    pub fn com_arquivo(arquivo: PathBuf) -> Self {
+        let recibos = std::fs::read_to_string(&arquivo)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        Self {
+            recibos,
+            arquivo: Some(arquivo),
+            ..Self::default()
+        }
+    }
+
+    /// O que falta o servidor saber.
+    pub fn recibos(&self) -> &[Recibo] {
+        &self.recibos
+    }
+
+    fn terminou(&mut self, id: &str, result: Fim) {
+        let Some(once) = self.itens.iter().find(|i| i.id == id).and_then(Item::once) else {
+            return;
+        };
+        if self.recibos.iter().any(|r| r.id == id && r.once == once) {
+            return;
+        }
+        self.recibos.push(Recibo {
+            id: id.to_string(),
+            once,
+            result,
+        });
+        self.guardar();
+    }
+
+    fn guardar(&self) {
+        let Some(arquivo) = &self.arquivo else {
+            return;
+        };
+        let texto = serde_json::to_string(&self.recibos).unwrap_or_default();
+        if let Err(e) = std::fs::write(arquivo, texto) {
+            eprintln!("Agenda: não guardei o que já rodou: {e}");
+        }
     }
 
     pub fn itens(&self) -> &[Item] {
@@ -148,14 +283,30 @@ impl Agenda {
             };
         }
         marca.cancelado = true;
+        // A de uma vez só não tem amanhã.
+        self.terminou(id, Fim::Cancelled);
     }
 
     /// O que fazer agora. `semana` com segunda = 0.
     pub fn avaliar(&mut self, dia: u32, semana: u8, minuto_do_dia: u16) -> Vec<Evento> {
         let agora = minuto_do_dia as i32;
         let mut eventos = Vec::new();
+        let mut terminadas = Vec::new();
 
         for item in &self.itens {
+            if let Some(once) = item.once() {
+                if self
+                    .recibos
+                    .iter()
+                    .any(|r| r.id == item.id && r.once == once)
+                {
+                    continue;
+                }
+                if item.so_em < Some(dia) {
+                    terminadas.push((item.id.clone(), Fim::Missed));
+                    continue;
+                }
+            }
             let marca = self.marcas.entry(item.id.clone()).or_default();
             // Virou o dia: tudo o que foi avisado, disparado ou cancelado
             // pertence a ontem.
@@ -165,7 +316,7 @@ impl Agenda {
                     ..Default::default()
                 };
             }
-            if !item.roda_hoje(semana) || marca.cancelado || marca.disparado {
+            if !item.roda_hoje(dia, semana) || marca.cancelado || marca.disparado {
                 continue;
             }
 
@@ -188,6 +339,7 @@ impl Agenda {
             // e o dia passou.
             if (-ATRASO_MAXIMO_MINUTOS..=0).contains(&faltam) {
                 marca.disparado = true;
+                terminadas.push((item.id.clone(), Fim::Done));
                 eventos.push(Evento::Disparar {
                     id: item.id.clone(),
                     nome: item.nome.clone(),
@@ -197,7 +349,13 @@ impl Agenda {
                 // Perdeu o dia. Marcar evita que ela dispare se alguém mexer no
                 // relógio para trás.
                 marca.disparado = true;
+                terminadas.push((item.id.clone(), Fim::Missed));
             }
+        }
+        // Só as de uma vez só deixam recibo (ver `terminou`), e antes de os
+        // passos rodarem: um deles pode desligar o computador.
+        for (id, fim) in terminadas {
+            self.terminou(&id, fim);
         }
         eventos
     }
@@ -338,6 +496,7 @@ mod tests {
             hora,
             minuto,
             dias,
+            so_em: None,
             passos: Vec::new(),
         }
     }
@@ -444,6 +603,7 @@ mod tests {
             id: "x".into(),
             name: "n".into(),
             time: t.into(),
+            once: String::new(),
             days: vec![],
             steps: vec![],
         };
@@ -457,6 +617,117 @@ mod tests {
             ..bruto("07:30")
         };
         assert_eq!(Item::do_protocolo(&com_dia_ruim).unwrap().dias, vec![0, 3]);
+    }
+
+    fn unica(id: &str, dia: u32, hora: u8, minuto: u8) -> Item {
+        Item {
+            so_em: Some(dia),
+            ..item(id, hora, minuto, vec![])
+        }
+    }
+
+    fn fins(a: &Agenda) -> Vec<(&str, &str, Fim)> {
+        a.recibos()
+            .iter()
+            .map(|r| (r.id.as_str(), r.once.as_str(), r.result))
+            .collect()
+    }
+
+    #[test]
+    fn uma_vez_so_roda_no_dia_e_deixa_recibo() {
+        let mut a = agenda(vec![unica("x", HOJE + 1, 8, 0)]);
+        assert!(a.avaliar(HOJE, SEG, 8 * 60).is_empty());
+        assert!(a.recibos().is_empty());
+        let eventos = a.avaliar(HOJE + 1, SEG + 1, 8 * 60);
+        assert!(matches!(eventos[..], [Evento::Disparar { .. }]));
+        assert_eq!(fins(&a), [("x", "2026-08-13T08:00", Fim::Done)]);
+        // Nem de novo hoje, nem amanhã, mesmo que o servidor ainda a mande.
+        a.substituir(vec![unica("x", HOJE + 1, 8, 0)]);
+        assert!(a.avaliar(HOJE + 1, SEG + 1, 8 * 60 + 1).is_empty());
+        assert!(a.avaliar(HOJE + 2, SEG + 2, 8 * 60).is_empty());
+        assert_eq!(a.recibos().len(), 1);
+        // O servidor a tirou: o recibo não serve mais.
+        a.substituir(vec![]);
+        assert!(a.recibos().is_empty());
+    }
+
+    #[test]
+    fn uma_vez_so_perdida_ou_cancelada() {
+        // Ligou às 9h: a das 8h se perdeu, e não roda atrasada.
+        let mut a = agenda(vec![
+            unica("x", HOJE, 8, 0),
+            unica("ontem", HOJE - 1, 20, 0),
+        ]);
+        assert!(a.avaliar(HOJE, SEG, 9 * 60).is_empty());
+        assert_eq!(
+            fins(&a),
+            [
+                ("x", "2026-08-12T08:00", Fim::Missed),
+                ("ontem", "2026-08-11T20:00", Fim::Missed)
+            ]
+        );
+        let mut a = agenda(vec![unica("x", HOJE, 8, 0)]);
+        assert_eq!(a.avaliar(HOJE, SEG, 7 * 60 + 58).len(), 1);
+        a.cancelar("x", HOJE);
+        assert!(a.avaliar(HOJE, SEG, 8 * 60).is_empty());
+        assert_eq!(fins(&a), [("x", "2026-08-12T08:00", Fim::Cancelled)]);
+        // A que se repete não deixa recibo.
+        let mut a = agenda(vec![item("y", 8, 0, vec![])]);
+        a.avaliar(HOJE, SEG, 8 * 60);
+        a.cancelar("y", HOJE);
+        assert!(a.recibos().is_empty());
+    }
+
+    #[test]
+    fn remarcada_volta_a_valer_no_mesmo_dia() {
+        let mut a = agenda(vec![unica("x", HOJE, 8, 0)]);
+        a.avaliar(HOJE, SEG, 9 * 60);
+        a.substituir(vec![unica("x", HOJE, 20, 0)]);
+        assert!(a.recibos().is_empty());
+        let eventos = a.avaliar(HOJE, SEG, 20 * 60);
+        assert!(matches!(eventos[..], [Evento::Disparar { .. }]));
+    }
+
+    #[test]
+    fn o_recibo_sobrevive_ao_computador_desligar() {
+        let arquivo =
+            std::env::temp_dir().join(format!("deskside-agenda-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&arquivo);
+        let mut a = Agenda::com_arquivo(arquivo.clone());
+        a.substituir(vec![unica("x", HOJE, 23, 0)]);
+        assert_eq!(a.avaliar(HOJE, SEG, 23 * 60).len(), 1);
+
+        let mut b = Agenda::com_arquivo(arquivo.clone());
+        assert_eq!(fins(&b), [("x", "2026-08-12T23:00", Fim::Done)]);
+        b.substituir(vec![unica("x", HOJE, 23, 0)]);
+        // Ligou dentro da folga: não desliga de novo.
+        assert!(b.avaliar(HOJE, SEG, 23 * 60 + 1).is_empty());
+        b.substituir(vec![]);
+        assert!(Agenda::com_arquivo(arquivo.clone()).recibos().is_empty());
+        let _ = std::fs::remove_file(&arquivo);
+    }
+
+    #[test]
+    fn once_malformado_e_descartado() {
+        let bruto = |once: &str| crate::protocol::AgendaItem {
+            id: "x".into(),
+            name: "n".into(),
+            time: String::new(),
+            once: once.into(),
+            days: vec![],
+            steps: vec![],
+        };
+        let i = Item::do_protocolo(&bruto("2026-12-27T08:05")).unwrap();
+        assert_eq!((i.so_em, i.hora, i.minuto), (Some(20_261_227), 8, 5));
+        assert_eq!(i.once().as_deref(), Some("2026-12-27T08:05"));
+        for ruim in [
+            "2026-12-27",
+            "27-12-2026T08:00",
+            "2026-13-01T08:00",
+            "2026-12-27T25:00",
+        ] {
+            assert!(Item::do_protocolo(&bruto(ruim)).is_none(), "{ruim}");
+        }
     }
 
     #[test]

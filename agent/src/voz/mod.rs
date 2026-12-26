@@ -19,6 +19,7 @@ pub mod automacao;
 pub mod baixar;
 pub mod clicar;
 pub mod compat;
+pub mod depois;
 pub mod executar;
 pub mod idioma;
 #[cfg(all(test, target_os = "linux"))]
@@ -849,6 +850,29 @@ pub fn interpretar(
     if estado != Estado::Pronta {
         return Err(Falha::NaoPronta(estado));
     }
+    // "Amanhã às oito abre o Chrome": o dia e a hora saem da frase, e o modelo
+    // só entende o resto. O que envolve dinheiro segue inteiro, para a trava.
+    if !regras::financeiro(frase) {
+        match crate::agenda::agora_local().and_then(|agora| depois::separar(frase, agora)) {
+            Some(depois::Leitura::JaPassou) => {
+                return Ok(vec![Acao::NaoConsigo {
+                    motivo: regras::JA_PASSOU.into(),
+                }])
+            }
+            Some(depois::Leitura::Quando(d)) => {
+                let acoes = regras::aplicar(&d.resto, perguntar(&d.resto)?, &programa);
+                if let Some(acoes) = d.marcar(acoes) {
+                    return Ok(acoes);
+                }
+            }
+            None => {}
+        }
+    }
+    Ok(regras::aplicar(frase, perguntar(frase)?, programa))
+}
+
+/// O que o modelo responde, sem as regras.
+fn perguntar(frase: &str) -> Result<Vec<Acao>, Falha> {
     let resposta = {
         let mut g = carga();
         garantir_servidor(&mut g).map_err(Falha::Modelo)?;
@@ -858,8 +882,7 @@ pub fn interpretar(
             .map_err(Falha::Modelo)?
     };
     crate::diario(&format!("IA por voz: pedido ({})", tempos(&resposta)));
-    let acoes = ler_resposta(&resposta).map_err(Falha::Modelo)?;
-    Ok(regras::aplicar(frase, acoes, programa))
+    ler_resposta(&resposta).map_err(Falha::Modelo)
 }
 
 /// A resposta a um pedido de voz.
@@ -913,6 +936,8 @@ pub struct Pedido {
     pub idioma: Idioma,
     /// O app sabe mostrar e salvar uma automação proposta (os antigos não).
     pub cria_automacao: bool,
+    /// E uma que roda uma vez só, num dia marcado.
+    pub agenda_uma_vez: bool,
 }
 
 /// Atende um pedido do celular. Bloqueia (modelo e ações): chamar fora do
@@ -1003,7 +1028,16 @@ pub fn atender(pedido: &Pedido, pc: &mut dyn executar::Computador) -> Resultado 
             )
         }
         Ok(acoes) if matches!(acoes[..], [Acao::CriarAutomacao { .. }, ..]) => {
-            let proposta = if pedido.cria_automacao {
+            let uma_vez = matches!(&acoes[0], Acao::CriarAutomacao { dias, .. }
+                if automacao::e_data(dias));
+            let proposta = if uma_vez && !pedido.agenda_uma_vez {
+                Err(t(
+                    "Atualize o app do celular para marcar algo para uma vez só.",
+                    "Update the phone app to schedule something for just one time.",
+                    "Actualiza la app del móvil para programar algo para una sola vez.",
+                )
+                .to_string())
+            } else if pedido.cria_automacao {
                 automacao::montar(&acoes, pc)
             } else {
                 Err(t(
@@ -1225,6 +1259,7 @@ fn um_pedido_no_terminal(texto: &str, pc: &mut dyn executar::Computador) -> i32 
         texto: texto.to_string(),
         idioma: idioma::atual(),
         cria_automacao: true,
+        agenda_uma_vez: true,
         ..Pedido::default()
     };
     let mut r = atender(&pedido, pc);

@@ -130,5 +130,6 @@ const Map<String, String> _rotulos = {
   'name': 'nome',
   'schedule_time': 'horário',
   'schedule_days': 'dias da semana',
+  'schedule_date': 'data',
   'device_id': 'computador',
 };

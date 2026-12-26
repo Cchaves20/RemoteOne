@@ -376,6 +376,10 @@ pub async fn run(
     // e não só o `Ack`: se o backend falou, o caminho de volta está de pé.
     let mut ultimo_sinal = tokio::time::Instant::now();
 
+    // Os recibos da agenda já mandados **nesta** conexão: se ela cair antes de
+    // o servidor os tratar, a próxima manda de novo.
+    let mut recibos_mandados = Vec::new();
+
     // Injetor de entrada da plataforma (real no Windows, stub no restante).
     let mut injector = crate::injector::controller();
 
@@ -649,6 +653,10 @@ pub async fn run(
                 }
                 let hb = serde_json::to_string(&ClientMessage::Heartbeat)?;
                 ws.send(Message::text(hb)).await?;
+                for recibo in recibos_a_mandar(agenda, &mut recibos_mandados) {
+                    let msg = serde_json::to_string(&ClientMessage::ScheduleDone(recibo))?;
+                    ws.send(Message::text(msg)).await?;
+                }
                 // De carona no relógio que já existe: não vale um temporizador
                 // próprio para ler um byte do sistema.
                 awake.set(crate::awake::should_hold(
@@ -987,6 +995,14 @@ pub async fn run(
                                 );
                                 if let Ok(mut a) = agenda.lock() {
                                     a.substituir(convertidos);
+                                }
+                                // O que terminou sem rede, ou desligando o
+                                // computador, o servidor fica sabendo agora.
+                                for recibo in recibos_a_mandar(agenda, &mut recibos_mandados) {
+                                    ws.send(Message::text(serde_json::to_string(
+                                        &ClientMessage::ScheduleDone(recibo),
+                                    )?))
+                                    .await?;
                                 }
                             }
                             // A transmissão começou, parou ou trocou de fps. O
@@ -1879,6 +1895,25 @@ impl AudioStats {
 /// instante exato das 18:00.
 const RITMO_DA_AGENDA: Duration = Duration::from_secs(10);
 
+/// Os recibos que esta conexão ainda não mandou. O recibo só some quando o
+/// servidor devolve a agenda sem a automação.
+fn recibos_a_mandar(
+    agenda: &crate::agenda::Compartilhada,
+    mandados: &mut Vec<crate::agenda::Recibo>,
+) -> Vec<crate::agenda::Recibo> {
+    let Ok(a) = agenda.lock() else {
+        return Vec::new();
+    };
+    let novos: Vec<_> = a
+        .recibos()
+        .iter()
+        .filter(|r| !mandados.contains(r))
+        .cloned()
+        .collect();
+    mandados.extend(novos.iter().cloned());
+    novos
+}
+
 /// Vigia o relógio e dispara as automações agendadas. Nunca retorna.
 ///
 /// **Fora do laço da conexão, de propósito.** Dentro dele, um Wi-Fi que troca de
@@ -2615,6 +2650,7 @@ fn handle_server_text(
             ditado,
             idioma,
             cria_automacao,
+            agenda_uma_vez,
         }) => {
             return Some(Action::ComandoDeVoz {
                 request_id,
@@ -2625,6 +2661,7 @@ fn handle_server_text(
                     ditado,
                     idioma: Idioma::do_codigo(&idioma),
                     cria_automacao,
+                    agenda_uma_vez,
                 },
             });
         }

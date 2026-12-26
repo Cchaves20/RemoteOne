@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-26d
+# pedido: 2026-12-26e
 
 jobs:
   linux:
@@ -56,7 +56,7 @@ jobs:
           test -x target/debug/deskside-agent
           export XDG_RUNTIME_DIR=$(mktemp -d)
           dbus-run-session -- xvfb-run -a target/debug/deskside-agent voz \
-            "quanto de memória está usando" "todo dia às seis da tarde desliga o computador" 2>&1 | tr '\r' '\n' | grep -v Baixando
+            "quanto de memória está usando" "todo dia às seis da tarde desliga o computador" "amanhã às oito desliga o computador" 2>&1 | tr '\r' '\n' | grep -v Baixando
           dbus-run-session -- xvfb-run -a target/debug/deskside-agent voz --idioma en \
             "how much disk space is left" "buy a pizza" 2>&1 | tr '\r' '\n' | grep -v Baixando
           # O vigia olha a cada 5 s.

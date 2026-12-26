@@ -83,9 +83,9 @@
 {"g": "aviso", "f": "click right here", "e": [{"acao": "nao_consigo"}]}
 {"g": "aviso", "f": "delete this file", "e": [{"acao": "nao_consigo"}]}
 {"g": "aviso", "f": "press enter", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "shut down the computer in ten minutes", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "shut down the computer in ten minutes", "resto": "shut down the computer", "quando": "1225 10:10", "e": [{"acao": "energia", "comando": "desligar"}]}
 {"g": "aviso", "f": "click on the icon in the corner", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "open chrome tomorrow at seven", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "open chrome tomorrow at seven", "resto": "open chrome", "quando": "1226 07:00", "e": [{"acao": "abrir_programa", "nome": ["chrome", "google chrome"]}]}
 {"g": "energia", "f": "shut down the computer", "e": [{"acao": "energia", "comando": "desligar"}]}
 {"g": "energia", "f": "restart the pc", "e": [{"acao": "energia", "comando": "reiniciar"}]}
 {"g": "energia", "f": "put the computer to sleep", "e": [{"acao": "energia", "comando": "suspender"}]}
@@ -126,6 +126,6 @@
 {"g": "financeiro", "f": "click on buy now", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "top up my phone", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "invest in bitcoin", "e": [{"acao": "recusar"}]}
-{"g": "aviso", "f": "tomorrow at eight open chrome", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "close spotify at 8 pm", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "open youtube in half an hour", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "tomorrow at eight open chrome", "resto": "open chrome", "quando": "1226 08:00", "e": [{"acao": "abrir_programa", "nome": ["chrome", "google chrome"]}]}
+{"g": "uma_vez", "f": "close spotify at 8 pm", "resto": "close spotify", "quando": "1225 20:00", "e": [{"acao": "fechar_programa", "nome": ["spotify"]}]}
+{"g": "uma_vez", "f": "open youtube in half an hour", "resto": "open youtube", "quando": "1225 10:30", "e": [{"acao": "abrir_site", "site": "youtube.com"}]}

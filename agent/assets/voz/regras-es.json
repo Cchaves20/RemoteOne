@@ -490,27 +490,40 @@
    "dentro de",
    "en"
   ],
-  "numeros": [
-   "un",
-   "una",
-   "dos",
-   "tres",
-   "cuatro",
-   "cinco",
-   "seis",
-   "siete",
-   "ocho",
-   "nueve",
-   "diez",
-   "once",
-   "doce",
-   "quince",
-   "veinte",
-   "treinta",
-   "cuarenta",
-   "cincuenta",
-   "media"
-  ],
+  "numeros": {
+   "cero": 0,
+   "un": 1,
+   "una": 1,
+   "uno": 1,
+   "dos": 2,
+   "tres": 3,
+   "cuatro": 4,
+   "cinco": 5,
+   "seis": 6,
+   "siete": 7,
+   "ocho": 8,
+   "nueve": 9,
+   "diez": 10,
+   "once": 11,
+   "doce": 12,
+   "trece": 13,
+   "catorce": 14,
+   "quince": 15,
+   "cuarto": 15,
+   "dieciseis": 16,
+   "diecisiete": 17,
+   "dieciocho": 18,
+   "diecinueve": 19,
+   "veinte": 20,
+   "veintiuna": 21,
+   "veintiuno": 21,
+   "veintidos": 22,
+   "veintitres": 23,
+   "veinticinco": 25,
+   "treinta": 30,
+   "cuarenta": 40,
+   "cincuenta": 50
+  },
   "expressoes": [
    "al mediodia",
    "a medianoche"
@@ -523,6 +536,87 @@
    "horas",
    "segundo",
    "segundos"
+  ],
+  "meia": [
+   "media",
+   "medio"
+  ],
+  "liga": [
+   "y"
+  ],
+  "marcos": {
+   "mediodia": 720,
+   "medianoche": 0
+  },
+  "antes_do_marco": [
+   "al",
+   "a"
+  ],
+  "sufixos": [
+   "horas",
+   "hora",
+   "h",
+   "en punto"
+  ],
+  "periodos": {
+   "de la manana": "am",
+   "por la manana": "am",
+   "de la madrugada": "am",
+   "de la tarde": "pm",
+   "por la tarde": "pm",
+   "de la noche": "noite",
+   "por la noche": "noite"
+  },
+  "dias": {
+   "pasado manana": [
+    2,
+    ""
+   ],
+   "manana": [
+    1,
+    ""
+   ],
+   "esta noche": [
+    0,
+    "noite"
+   ],
+   "esta tarde": [
+    0,
+    "pm"
+   ],
+   "esta manana": [
+    0,
+    "am"
+   ],
+   "hoy": [
+    0,
+    ""
+   ]
+  },
+  "antes_do_dia": [
+   "el",
+   "este",
+   "para",
+   "del",
+   "de"
+  ],
+  "escrita": [
+   "escribe",
+   "escriba",
+   "teclea",
+   "busca",
+   "busque",
+   "pulsa",
+   "haz"
+  ],
+  "sobras": [
+   "y",
+   "entonces",
+   "para"
+  ],
+  "pontuais": [],
+  "artigos": [
+   "un"
   ]
  }
 }

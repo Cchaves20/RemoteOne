@@ -200,6 +200,8 @@ def _migrate() -> None:
         "automations": {
             "schedule_time": "VARCHAR(5) DEFAULT '' NOT NULL",
             "schedule_days": "TEXT DEFAULT '[]' NOT NULL",
+            "schedule_date": "VARCHAR(10) DEFAULT '' NOT NULL",
+            "schedule_missed": "BOOLEAN DEFAULT false NOT NULL",
         },
         "users": {
             "totp_secret": "VARCHAR(255)",

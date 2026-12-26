@@ -1250,6 +1250,7 @@ class ApiClient {
             'idioma': _idiomaDaVoz,
             // Este app mostra a automação que a IA montar.
             'cria_automacao': true,
+            'agenda_uma_vez': true,
           }),
         )
         .timeout(const Duration(seconds: 95));

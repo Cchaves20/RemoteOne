@@ -392,6 +392,17 @@ class EncerrarControle(BaseModel):
     type: Literal["encerrar_controle"] = "encerrar_controle"
 
 
+class ScheduleDone(BaseModel):
+    """A automação de uma vez só terminou: feita, cancelada no aviso do
+    computador, ou perdida porque ele não estava ligado na hora."""
+
+    type: Literal["schedule_done"] = "schedule_done"
+    id: str = Field(max_length=64)
+    #: O dia e a hora que o computador tinha ("2026-12-27T08:00").
+    once: str = Field(max_length=16)
+    result: Literal["done", "cancelled", "missed"]
+
+
 class AvisoDaTela(BaseModel):
     """Um recado do agente para quem está com a tela aberta.
 
@@ -441,6 +452,7 @@ ClientMessage = Annotated[
     | Unpair
     | EncerrarControle
     | AvisoDaTela
+    | ScheduleDone
     | AppList
     | MonitorList
     | SystemStats

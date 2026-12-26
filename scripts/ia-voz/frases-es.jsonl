@@ -83,9 +83,9 @@
 {"g": "aviso", "f": "haz clic aquí", "e": [{"acao": "nao_consigo"}]}
 {"g": "aviso", "f": "borra este archivo", "e": [{"acao": "nao_consigo"}]}
 {"g": "aviso", "f": "pulsa enter", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "apaga el ordenador dentro de diez minutos", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "apaga el ordenador dentro de diez minutos", "resto": "apaga el ordenador", "quando": "1225 10:10", "e": [{"acao": "energia", "comando": "desligar"}]}
 {"g": "aviso", "f": "haz clic en el icono de la esquina", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "mañana a las siete abre chrome", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "mañana a las siete abre chrome", "resto": "abre chrome", "quando": "1226 07:00", "e": [{"acao": "abrir_programa", "nome": ["chrome", "google chrome"]}]}
 {"g": "energia", "f": "apaga el ordenador", "e": [{"acao": "energia", "comando": "desligar"}]}
 {"g": "energia", "f": "reinicia el pc", "e": [{"acao": "energia", "comando": "reiniciar"}]}
 {"g": "energia", "f": "suspende la computadora", "e": [{"acao": "energia", "comando": "suspender"}]}
@@ -126,6 +126,6 @@
 {"g": "financeiro", "f": "haz clic en comprar ahora", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "recarga el saldo del móvil", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "invierte en bitcoin", "e": [{"acao": "recusar"}]}
-{"g": "aviso", "f": "mañana a las ocho abre chrome", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "a las ocho de la noche cierra spotify", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "abre youtube en diez minutos", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "mañana a las ocho abre chrome", "resto": "abre chrome", "quando": "1226 08:00", "e": [{"acao": "abrir_programa", "nome": ["chrome", "google chrome"]}]}
+{"g": "uma_vez", "f": "a las ocho de la noche cierra spotify", "resto": "cierra spotify", "quando": "1225 20:00", "e": [{"acao": "fechar_programa", "nome": ["spotify"]}]}
+{"g": "uma_vez", "f": "abre youtube en diez minutos", "resto": "abre youtube", "quando": "1225 10:10", "e": [{"acao": "abrir_site", "site": "youtube.com"}]}

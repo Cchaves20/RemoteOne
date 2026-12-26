@@ -297,3 +297,126 @@ def test_o_json_dos_dias_nao_derruba_a_leitura():
     listadas = client.get("/api/v1/automations", headers=headers).json()["automations"]
     assert listadas[0]["schedule_days"] == []
     assert json.loads("[]") == []
+
+
+# --- uma vez só ----------------------------------------------------------------
+
+
+def _unica(headers, device_id, **corpo):
+    base = {"schedule_time": "08:00", "schedule_date": "2026-12-27"}
+    return _criar(headers, device_id=device_id, **{**base, **corpo})
+
+
+def _conectar(ws, device_id, segredo=""):
+    ws.send_json(
+        {
+            "type": "hello",
+            "device_id": device_id,
+            "hostname": "pc",
+            "os": "windows",
+            "agent_version": "0.1.0",
+            "secret": segredo,
+        }
+    )
+    return [ws.receive_json() for _ in range(3)]
+
+
+def _ate(ws, tipo):
+    for _ in range(10):
+        m = ws.receive_json()
+        if m.get("type") == tipo:
+            return m
+    raise AssertionError(f"não veio {tipo}")
+
+
+def test_a_de_uma_vez_so_vai_sem_horario_para_um_agente_antigo_a_descartar():
+    """Um agente que não conhece `once` a rodaria todo dia às 8h."""
+    headers, uid = _conta("uma1@example.com")
+    _parear(uid, "dev-uma-1")
+    agente = AgenteFalso()
+    manager.register("dev-uma-1", agente)
+    try:
+        resp = _unica(headers, "dev-uma-1")
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["schedule_date"] == "2026-12-27"
+        assert resp.json()["schedule_missed"] is False
+        item = agente.agendas()[-1]["items"][0]
+        assert (item["time"], item["once"]) == ("", "2026-12-27T08:00")
+        # A que se repete continua como sempre foi.
+        _criar(headers, device_id="dev-uma-1", schedule_time="18:00")
+        item = agente.agendas()[-1]["items"][1]
+        assert (item["time"], item["once"]) == ("18:00", "")
+    finally:
+        manager.unregister("dev-uma-1", agente)
+
+
+def test_data_invalida_e_recusada():
+    headers, _ = _conta("uma2@example.com")
+    dev = _padrao("uma2@example.com")
+    assert _unica(headers, dev, schedule_date="27/12/2026").status_code == 422
+    assert _unica(headers, dev, schedule_date="2026-02-30").status_code == 422
+    assert _unica(headers, dev, schedule_time="").status_code == 422
+    assert _unica(headers, dev, schedule_days=[1]).status_code == 422
+
+
+def test_o_computador_diz_como_terminou():
+    headers, uid = _conta("uma3@example.com")
+    _parear(uid, "dev-uma-3")
+    feita = _unica(headers, "dev-uma-3").json()["id"]
+    perdida = _unica(headers, "dev-uma-3", schedule_time="09:00").json()["id"]
+
+    def lista():
+        r = client.get("/api/v1/automations", headers=headers).json()["automations"]
+        return {a["id"]: a["schedule_missed"] for a in r}
+
+    with client.websocket_connect("/ws/agent") as ws:
+        _conectar(ws, "dev-uma-3")
+
+        # Um recado de outro horário não vale: a pessoa remarcou.
+        ws.send_json({"type": "schedule_done", "id": feita, "once": "2026-12-26T08:00",
+                      "result": "done"})
+        ws.send_json({"type": "schedule_done", "id": feita, "once": "2026-12-27T08:00",
+                      "result": "done"})
+        assert len(_ate(ws, "set_schedule")["items"]) == 1
+        assert lista() == {perdida: False}
+
+        ws.send_json({"type": "schedule_done", "id": perdida, "once": "2026-12-27T09:00",
+                      "result": "missed"})
+        assert _ate(ws, "set_schedule")["items"] == []
+        assert lista() == {perdida: True}
+
+    # Remarcar a traz de volta.
+    corpo = {"name": "n", "steps": [{"kind": "close_all"}], "device_id": "dev-uma-3",
+             "schedule_time": "10:00", "schedule_date": "2026-12-28"}
+    r = client.put(f"/api/v1/automations/{perdida}", json=corpo, headers=headers)
+    assert r.json()["schedule_missed"] is False
+
+
+def test_o_recado_de_outro_computador_nao_apaga_nada():
+    headers, uid = _conta("uma4@example.com")
+    _parear(uid, "dev-uma-4")
+    minha = _unica(headers, "dev-uma-4").json()["id"]
+    _, outro = _conta("uma5@example.com")
+    _parear(outro, "dev-uma-5")
+    with client.websocket_connect("/ws/agent") as ws:
+        _conectar(ws, "dev-uma-5")
+        ws.send_json({"type": "schedule_done", "id": minha, "once": "2026-12-27T08:00",
+                      "result": "done"})
+        ws.send_json({"type": "heartbeat"})
+        ws.receive_json()
+    listadas = client.get("/api/v1/automations", headers=headers).json()["automations"]
+    assert [a["id"] for a in listadas] == [minha]
+
+
+def test_um_app_antigo_nao_transforma_a_de_uma_vez_em_diaria():
+    headers, _ = _conta("uma6@example.com")
+    dev = _padrao("uma6@example.com")
+    criada = _unica(headers, dev).json()
+    corpo = {"name": "outro nome", "steps": criada["steps"], "device_id": dev,
+             "schedule_time": "08:00", "schedule_days": []}
+    r = client.put(f"/api/v1/automations/{criada['id']}", json=corpo, headers=headers)
+    assert r.json()["schedule_date"] == "2026-12-27"
+    # Quem conhece a data pode tirá-la.
+    r = client.put(f"/api/v1/automations/{criada['id']}",
+                   json={**corpo, "schedule_date": ""}, headers=headers)
+    assert r.json()["schedule_date"] == ""

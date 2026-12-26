@@ -53,6 +53,8 @@ pub enum ClientMessage {
     /// pior dos dois mundos se a rede falhasse no meio — o computador some do
     /// disco e continua na conta, sem ninguém para desfazer o vínculo.
     Unpair,
+    /// Uma automação de uma vez só terminou (ver `agenda::Recibo`).
+    ScheduleDone(crate::agenda::Recibo),
     /// Alguém clicou em "Desconectar" na barra de controle deste computador.
     /// O servidor fecha a tela de quem está vendo e encerra o login daquele
     /// aparelho — ver `barra.rs`.
@@ -286,6 +288,10 @@ pub struct AgendaItem {
     #[serde(default)]
     pub name: String,
     pub time: String,
+    /// O dia e a hora da que roda uma vez só ("2026-12-27T08:00"). Aí `time`
+    /// vem vazio.
+    #[serde(default)]
+    pub once: String,
     #[serde(default)]
     pub days: Vec<u8>,
     #[serde(default)]
@@ -456,6 +462,9 @@ pub enum ServerMessage {
         /// O app sabe mostrar e salvar uma automação proposta.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         cria_automacao: bool,
+        /// E uma que roda uma vez só, num dia marcado.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        agenda_uma_vez: bool,
     },
     /// Baixa a IA por voz, se compatível e ainda não baixada. Responde na hora
     /// com o estado (o download segue em segundo plano).
@@ -642,6 +651,22 @@ pub enum PowerAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn o_recibo_da_agenda_vai_no_formato_do_servidor() {
+        let m = ClientMessage::ScheduleDone(crate::agenda::Recibo {
+            id: "u-1".into(),
+            once: "2026-12-27T08:00".into(),
+            result: crate::agenda::Fim::Done,
+        });
+        assert_eq!(
+            serde_json::to_value(&m).unwrap(),
+            serde_json::json!({
+                "type": "schedule_done", "id": "u-1",
+                "once": "2026-12-27T08:00", "result": "done"
+            })
+        );
+    }
 
     #[test]
     fn hello_serializes_with_type_tag() {

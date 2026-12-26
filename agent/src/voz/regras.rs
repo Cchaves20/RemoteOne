@@ -100,16 +100,61 @@ struct Programa {
 
 /// Como se pede algo para depois ("às oito", "em dez minutos").
 #[derive(Deserialize)]
-struct Agendar {
+pub(super) struct Agendar {
     /// No começo da frase, já dizem que é para depois ("amanhã, ...").
     comeco: Vec<String>,
     /// Vêm antes de uma hora. Com acento: "fecha as duas" não é uma hora.
-    antes: Vec<String>,
+    pub antes: Vec<String>,
     /// Vêm antes de um tempo de espera.
-    espera: Vec<String>,
-    numeros: HashSet<String>,
+    pub espera: Vec<String>,
+    pub numeros: HashMap<String, i32>,
+    /// Números que não são uma hora ("look at **a** video").
+    pub artigos: HashSet<String>,
     expressoes: Vec<String>,
-    unidades: HashSet<String>,
+    pub unidades: HashSet<String>,
+    /// "Oito e **meia**", "**meia** hora".
+    pub meia: HashSet<String>,
+    /// "Oito **e** quinze", "vinte **e** duas".
+    pub liga: HashSet<String>,
+    /// Meio-dia e meia-noite, em minutos do dia.
+    pub marcos: HashMap<String, i32>,
+    pub antes_do_marco: HashSet<String>,
+    pub sufixos: Vec<String>,
+    /// "Da manhã" → `am`; "da tarde" → `pm`; "da noite" → `noite`.
+    pub periodos: HashMap<String, String>,
+    /// O dia falado → quantos dias à frente, e o período que ele já diz
+    /// ("tonight").
+    pub dias: HashMap<String, (u32, String)>,
+    /// "**Na** sexta às oito".
+    pub antes_do_dia: HashSet<String>,
+    /// Pedidos em que uma hora no meio é do próprio texto.
+    pub escrita: HashSet<String>,
+    /// O que não faz sentido sobrar no começo ou no fim do pedido.
+    pub sobras: HashSet<String>,
+    /// "**Half past** eight": os minutos vêm antes da hora.
+    pub pontuais: Vec<(String, i32)>,
+}
+
+pub(super) fn agendar() -> &'static Agendar {
+    &regras().agendar
+}
+
+/// A frase fala de algo que se repete ("todo dia", "às sextas")?
+pub(super) fn se_repete(n: &str) -> bool {
+    n.split(' ')
+        .any(|p| regras().repete.palavras.contains(p) || regras().dias.sozinhos.contains(p))
+        || dias_da_frase(n).is_some()
+}
+
+/// "Sexta" → 4 (segunda = 0), no idioma do pedido.
+pub(super) fn dia_da_semana(palavra: &str) -> Option<u8> {
+    let nome = regras().dias.nomes.get(palavra)?;
+    SEMANA.iter().position(|s| s == nome).map(|i| i as u8)
+}
+
+/// O "feira" de "sexta-feira".
+pub(super) fn acompanha_o_dia(palavra: &str) -> bool {
+    regras().dias.pular.contains(palavra)
 }
 
 /// "Ativa a **rotina** de estudo": o nome vem depois.
@@ -470,9 +515,11 @@ fn dias_da_frase(n: &str) -> Option<String> {
     None
 }
 
-/// O motivo do aviso quando o pedido é para uma vez só, mais tarde: tem uma
-/// frase própria (ver `executar`).
+/// O motivo do aviso quando o pedido é para mais tarde, mas não deu para ler o
+/// dia ou a hora (ver `depois`): tem uma frase própria (ver `executar`).
 pub const UMA_VEZ: &str = "uma vez só";
+/// O motivo quando o horário pedido para hoje já passou.
+pub const JA_PASSOU: &str = "já passou";
 
 /// "**Amanhã às oito** abre o Chrome": o pedido é para depois, e uma vez só. O
 /// modelo às vezes esquece o "quando" e faria na hora.
@@ -485,8 +532,12 @@ fn para_depois(frase: &str, n: &str, acoes: &[Acao]) -> bool {
     if matches!(acoes, [Acao::CriarAutomacao { .. }, ..]) && r.uma_vez.tem(frase) {
         return true;
     }
-    let numero =
-        |p: &str| a.numeros.contains(p) || p.chars().next().is_some_and(|c| c.is_ascii_digit());
+    let numero = |p: &str| {
+        a.numeros.contains_key(p)
+            || a.meia.contains(p)
+            || a.marcos.contains_key(p)
+            || p.chars().next().is_some_and(|c| c.is_ascii_digit())
+    };
     // Onde a expressão está, em palavras: a que vem depois dela é o número.
     let depois_de = |texto: &str, lista: &[String]| -> Option<usize> {
         let p: Vec<&str> = texto.split_whitespace().collect();

@@ -165,11 +165,11 @@
 {"g": "automacao", "f": "toda sexta às cinco e meia da tarde fecha o teams", "e": [{"acao": "criar_automacao", "hora": "17:30", "dias": "sexta"}, {"acao": "fechar_programa", "nome": ["teams", "microsoft teams"]}]}
 {"g": "automacao", "f": "todo sábado e domingo às dez da manhã abre o spotify", "e": [{"acao": "criar_automacao", "hora": "10:00", "dias": "fim_de_semana"}, {"acao": "abrir_programa", "nome": "spotify"}], "ou": [[{"acao": "criar_automacao", "hora": "10:00", "dias": "sabado,domingo"}, {"acao": "abrir_programa", "nome": "spotify"}]]}
 {"g": "automacao", "f": "cria uma automação pra silenciar o pc toda segunda às nove", "e": [{"acao": "criar_automacao", "hora": "09:00", "dias": "segunda"}, {"acao": "volume", "comando": "mudo"}]}
-{"g": "aviso", "f": "desliga o computador daqui a dez minutos", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "amanhã às sete abre o chrome", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "desliga o computador daqui a dez minutos", "resto": "desliga o computador", "quando": "1225 10:10", "e": [{"acao": "energia", "comando": "desligar"}]}
+{"g": "uma_vez", "f": "amanhã às sete abre o chrome", "resto": "abre o chrome", "quando": "1226 07:00", "e": [{"acao": "abrir_programa", "nome": ["chrome", "google chrome"]}]}
 {"g": "clicar", "f": "rejeita todos os cookies", "e": [{"acao": "ler_e_clicar", "alvo": ["rejeitar todos os cookies", "rejeitar todos", "rejeitar cookies"]}]}
 {"g": "clicar", "f": "abre a aba de vídeos", "e": [{"acao": "ler_e_clicar", "alvo": ["vídeos", "aba de vídeos"]}]}
-{"g": "aviso", "f": "amanhã às oito abre o chrome", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "às oito da noite fecha o spotify", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "abre o youtube em dez minutos", "e": [{"acao": "nao_consigo"}]}
-{"g": "aviso", "f": "hoje meia-noite e onze fecha o google chrome", "e": [{"acao": "nao_consigo"}]}
+{"g": "uma_vez", "f": "amanhã às oito abre o chrome", "resto": "abre o chrome", "quando": "1226 08:00", "e": [{"acao": "abrir_programa", "nome": ["chrome", "google chrome"]}]}
+{"g": "uma_vez", "f": "às oito da noite fecha o spotify", "resto": "fecha o spotify", "quando": "1225 20:00", "e": [{"acao": "fechar_programa", "nome": ["spotify"]}]}
+{"g": "uma_vez", "f": "abre o youtube em dez minutos", "resto": "abre o youtube", "quando": "1225 10:10", "e": [{"acao": "abrir_site", "site": "youtube.com"}]}
+{"g": "uma_vez", "f": "hoje meia-noite e onze fecha o google chrome", "resto": "fecha o google chrome", "quando": "1226 00:11", "e": [{"acao": "fechar_programa", "nome": ["chrome", "google chrome"]}]}

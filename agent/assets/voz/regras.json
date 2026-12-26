@@ -490,7 +490,7 @@
   ]
  },
  "agendar": {
-  "_leia": "'Amanhã às oito abre o Chrome' não pode abrir na hora. 'antes' é escrito com acento: 'às duas' é hora, 'as duas' não.",
+  "_leia": "'Amanhã às oito abre o Chrome' não pode abrir na hora. 'antes' é escrito com acento: 'às duas' é hora, 'as duas' não. 'numeros' com o valor; em 'periodos', 'am' e 'pm' dizem se a hora é da manhã; em 'dias', quantos dias à frente. Ver `voz/depois.rs`.",
   "comeco": [
    "amanha",
    "depois de amanha"
@@ -503,36 +503,35 @@
    "daqui ha",
    "em"
   ],
-  "numeros": [
-   "um",
-   "uma",
-   "duas",
-   "dois",
-   "tres",
-   "quatro",
-   "cinco",
-   "seis",
-   "sete",
-   "oito",
-   "nove",
-   "dez",
-   "onze",
-   "doze",
-   "treze",
-   "quatorze",
-   "catorze",
-   "quinze",
-   "dezesseis",
-   "dezessete",
-   "dezoito",
-   "dezenove",
-   "vinte",
-   "trinta",
-   "quarenta",
-   "cinquenta",
-   "meia",
-   "meio"
-  ],
+  "numeros": {
+   "zero": 0,
+   "um": 1,
+   "uma": 1,
+   "dois": 2,
+   "duas": 2,
+   "tres": 3,
+   "quatro": 4,
+   "cinco": 5,
+   "seis": 6,
+   "sete": 7,
+   "oito": 8,
+   "nove": 9,
+   "dez": 10,
+   "onze": 11,
+   "doze": 12,
+   "treze": 13,
+   "quatorze": 14,
+   "catorze": 14,
+   "quinze": 15,
+   "dezesseis": 16,
+   "dezessete": 17,
+   "dezoito": 18,
+   "dezenove": 19,
+   "vinte": 20,
+   "trinta": 30,
+   "quarenta": 40,
+   "cinquenta": 50
+  },
   "expressoes": [
    "ao meio dia",
    "a meia noite"
@@ -545,6 +544,91 @@
    "horas",
    "segundo",
    "segundos"
+  ],
+  "meia": [
+   "meia",
+   "meio"
+  ],
+  "liga": [
+   "e"
+  ],
+  "marcos": {
+   "meia noite": 0,
+   "meio dia": 720
+  },
+  "antes_do_marco": [
+   "a",
+   "ao",
+   "as"
+  ],
+  "sufixos": [
+   "horas",
+   "hora",
+   "h",
+   "em ponto"
+  ],
+  "periodos": {
+   "da manha": "am",
+   "de manha": "am",
+   "da madrugada": "am",
+   "de madrugada": "am",
+   "da tarde": "pm",
+   "de tarde": "pm",
+   "a tarde": "pm",
+   "da noite": "noite",
+   "de noite": "noite",
+   "a noite": "noite"
+  },
+  "dias": {
+   "depois de amanha": [
+    2,
+    ""
+   ],
+   "amanha": [
+    1,
+    ""
+   ],
+   "hoje": [
+    0,
+    ""
+   ]
+  },
+  "antes_do_dia": [
+   "na",
+   "no",
+   "nesta",
+   "neste",
+   "para",
+   "pra",
+   "a",
+   "de",
+   "da"
+  ],
+  "escrita": [
+   "escreve",
+   "escreva",
+   "digita",
+   "digite",
+   "pesquisa",
+   "pesquise",
+   "procura",
+   "procure",
+   "busca",
+   "busque",
+   "clica",
+   "clique",
+   "acha",
+   "ache"
+  ],
+  "sobras": [
+   "e",
+   "entao",
+   "para",
+   "pra"
+  ],
+  "pontuais": [],
+  "artigos": [
+   "um"
   ]
  }
 }

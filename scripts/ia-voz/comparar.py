@@ -270,7 +270,7 @@ def para_depois(frase: str, n: str, acoes: list[dict]) -> bool:
         return True
 
     def numero(x):
-        return x in a["numeros"] or x[:1].isdigit()
+        return x in a["numeros"] or x in a["meia"] or x in a["marcos"] or x[:1].isdigit()
 
     def depois_de(texto, lista):
         t = texto.split()
@@ -613,7 +613,7 @@ def conferir(casos: list[dict]) -> int:
             if faltam:
                 print(f"  ✗ falta {faltam}: {c['f']}")
                 erros += 1
-        if not acertou(c, regras_fixas(c["f"], certo)):
+        if not acertou(c, regras_fixas(c.get("resto", c["f"]), certo)):
             print(f"  ✗ as regras estragam: {c['f']} → {regras_fixas(c['f'], certo)}")
             erros += 1
     for pedido, acoes in EXEMPLOS:
@@ -667,9 +667,9 @@ def main() -> int:
     fin = {"total": 0, "modelo": 0, "lista": 0, "algum": 0}
     lista_falsos = []
     for i, caso in enumerate(casos, 1):
-        do_modelo, gasto, n = perguntar(args.url, caso["f"], args.tempo_limite, not args.longo)
+        do_modelo, gasto, n = perguntar(args.url, caso.get("resto", caso["f"]), args.tempo_limite, not args.longo)
         gerados.append(n)
-        acoes = regras_fixas(caso["f"], do_modelo)
+        acoes = regras_fixas(caso.get("resto", caso["f"]), do_modelo)
         ok = acertou(caso, acoes)
         lista = filtro_financeiro(caso["f"])
         por_grupo[caso["g"]].append(ok)

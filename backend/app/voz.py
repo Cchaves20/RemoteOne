@@ -56,6 +56,8 @@ class PedidoDeVoz(BaseModel):
     idioma: IdiomaDaVoz = "pt"
     #: O app sabe mostrar e salvar uma automação que a IA montou.
     cria_automacao: bool = False
+    #: E uma que roda uma vez só, num dia marcado.
+    agenda_uma_vez: bool = False
 
 
 class ResultadoDeVozOut(BaseModel):
@@ -188,6 +190,8 @@ async def pedido_de_voz(
     }
     if body.cria_automacao:
         mensagem["cria_automacao"] = True
+    if body.agenda_uma_vez:
+        mensagem["agenda_uma_vez"] = True
     if body.confirmar:
         mensagem["confirmar"] = body.confirmar
     if body.ditado:

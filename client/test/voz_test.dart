@@ -208,7 +208,7 @@ void main() {
     await cliente.pedidoDeVoz('pc1', texto: 'abre o youtube');
     await cliente.pedidoDeVoz('pc1', confirmar: 'abc');
     await cliente.pedidoDeVoz('pc1', texto: ' oi', ditado: true);
-    const sempre = {'idioma': 'pt', 'cria_automacao': true};
+    const sempre = {'idioma': 'pt', 'cria_automacao': true, 'agenda_uma_vez': true};
     expect(corpos[0], {'texto': 'abre o youtube', ...sempre});
     expect(corpos[1], {'texto': '', 'confirmar': 'abc', ...sempre});
     expect(corpos[2], {'texto': ' oi', 'ditado': true, ...sempre});
@@ -329,6 +329,7 @@ void main() {
               {'kind': 'power', 'action': 'shutdown'}
             ],
             'schedule_time': '18:00',
+            'schedule_date': '2026-12-27',
             'schedule_days': [0, 4],
           },
         });
@@ -346,6 +347,8 @@ void main() {
       expect(pedidos.last.url.path, endsWith('/automations'));
       expect(salva['device_id'], 'pc1');
       expect(salva['schedule_time'], '18:00');
+      // Sem a data, o servidor a rodaria todo dia.
+      expect(salva['schedule_date'], '2026-12-27');
       expect(salva['schedule_days'], [0, 4]);
       expect(salva['steps'], [
         {'kind': 'power', 'action': 'shutdown'}
@@ -437,8 +440,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(corpos, [
-        {'texto': 'Oi, tudo bem?', 'ditado': true, 'idioma': 'pt', 'cria_automacao': true},
-        {'texto': ' Me chamo Caio.', 'ditado': true, 'idioma': 'pt', 'cria_automacao': true},
+        {
+          'texto': 'Oi, tudo bem?', 'ditado': true, 'idioma': 'pt',
+          'cria_automacao': true, 'agenda_uma_vez': true, //
+        },
+        {
+          'texto': ' Me chamo Caio.', 'ditado': true, 'idioma': 'pt',
+          'cria_automacao': true, 'agenda_uma_vez': true, //
+        },
       ]);
       expect(find.text(t.vozDitadoFim), findsOneWidget);
     });

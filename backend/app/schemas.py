@@ -844,6 +844,10 @@ class AutomationIn(BaseModel):
     schedule_time: str = Field(default="", max_length=5)
     #: Dias da semana (segunda=0). Vazio com hora preenchida = todos os dias.
     schedule_days: list[int] = Field(default_factory=list, max_length=7)
+    #: O dia em que ela roda uma vez só, "2026-12-27" no relógio do computador.
+    #: Vazio = se repete. Um dia que já passou é aceito: o servidor não sabe o
+    #: fuso do computador, e é ele quem diz que a hora se perdeu.
+    schedule_date: str = Field(default="", max_length=10)
 
     @model_validator(mode="after")
     def agendamento_coerente(self) -> "AutomationIn":
@@ -871,6 +875,15 @@ class AutomationIn(BaseModel):
                 raise ValueError("agendamento precisa de um computador escolhido")
         elif self.schedule_days:
             raise ValueError("dias da semana sem horário não agendam nada")
+        if self.schedule_date:
+            if not self.schedule_time:
+                raise ValueError("data sem horário não agenda nada")
+            if self.schedule_days:
+                raise ValueError("escolha uma data ou dias da semana, não os dois")
+            try:
+                self.schedule_date = date.fromisoformat(self.schedule_date).isoformat()
+            except ValueError as exc:
+                raise ValueError("data precisa ser AAAA-MM-DD") from exc
         if len(set(self.schedule_days)) != len(self.schedule_days):
             raise ValueError("dia da semana repetido")
         if any(d < 0 or d > 6 for d in self.schedule_days):
@@ -882,6 +895,8 @@ class AutomationOut(AutomationIn):
     """O mesmo, com o identificador que o servidor gerou."""
 
     id: str
+    #: Era para uma vez só, e o computador não estava ligado na hora.
+    schedule_missed: bool = False
 
 
 class AutomationsOut(BaseModel):

@@ -216,7 +216,11 @@ async fn laco_de_conexao(
     // A agenda nasce aqui, e não dentro de `client::run`: ela precisa
     // sobreviver às reconexões. Um Wi-Fi que troca de rede às 17:59 não pode
     // levar junto as dezoito horas.
-    let agenda = deskside_agent::agenda::Compartilhada::default();
+    let agenda = deskside_agent::agenda::Compartilhada::new(std::sync::Mutex::new(
+        deskside_agent::agenda::Agenda::com_arquivo(
+            deskside_agent::config_dir().join("agenda-feitas.json"),
+        ),
+    ));
     tokio::spawn(client::vigiar_agenda(agenda.clone(), estado.clone()));
 
     // O modo apresentação também vive fora da conexão: uma apresentação não

@@ -308,6 +308,8 @@ class Automation {
     this.deviceId = '',
     this.scheduleTime = '',
     this.scheduleDays = const [],
+    this.scheduleDate = '',
+    this.scheduleMissed = false,
   });
 
   /// Identificador gerado pelo servidor. Vazio numa automação ainda não salva.
@@ -337,7 +339,19 @@ class Automation {
   /// Dias da semana em que roda, **segunda = 0**. Vazio = todos os dias.
   final List<int> scheduleDays;
 
+  /// O dia em que ela roda **uma vez só**, "2026-12-27" no relógio do
+  /// computador. Vazio = se repete. Depois de rodar, o servidor a apaga.
+  final String scheduleDate;
+
+  /// Era para uma vez só, e o computador não estava ligado na hora.
+  final bool scheduleMissed;
+
   bool get isScheduled => scheduleTime.isNotEmpty;
+
+  /// O dia e a hora da única vez, ou `null` na que se repete.
+  DateTime? get umaVezEm => scheduleDate.isEmpty || scheduleTime.isEmpty
+      ? null
+      : DateTime.tryParse('${scheduleDate}T$scheduleTime');
 
   IconData get iconData => profileIcon(icon);
 
@@ -359,6 +373,7 @@ class Automation {
         'device_id': deviceId,
         'schedule_time': scheduleTime,
         'schedule_days': scheduleDays,
+        'schedule_date': scheduleDate,
       };
 
   factory Automation.fromJson(Map<String, dynamic> json) => Automation(
@@ -378,6 +393,8 @@ class Automation {
           for (final d in ((json['schedule_days'] as List?) ?? const []))
             if (d is num && d >= 0 && d <= 6) d.toInt(),
         ],
+        scheduleDate: (json['schedule_date'] as String?) ?? '',
+        scheduleMissed: (json['schedule_missed'] as bool?) ?? false,
       );
 
   Automation copyWith({
@@ -396,5 +413,7 @@ class Automation {
         deviceId: deviceId ?? this.deviceId,
         scheduleTime: scheduleTime ?? this.scheduleTime,
         scheduleDays: scheduleDays ?? this.scheduleDays,
+        scheduleDate: scheduleDate,
+        scheduleMissed: scheduleMissed,
       );
 }

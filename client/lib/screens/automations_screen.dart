@@ -29,6 +29,16 @@ class AutomationEditorScreen extends StatefulWidget {
   State<AutomationEditorScreen> createState() => _AutomationEditorScreenState();
 }
 
+/// "hoje", "amanhã" ou a data, no jeito do idioma.
+String diaDaUnicaVez(BuildContext context, DateTime dia, Strings t) {
+  final hoje = DateTime.now();
+  if (DateUtils.isSameDay(dia, hoje)) return t.hoje;
+  if (DateUtils.isSameDay(dia, DateTime(hoje.year, hoje.month, hoje.day + 1))) {
+    return t.amanha;
+  }
+  return MaterialLocalizations.of(context).formatMediumDate(dia);
+}
+
 class _AutomationEditorScreenState extends State<AutomationEditorScreen> {
   late final TextEditingController _nome =
       TextEditingController(text: widget.automation?.name ?? '');
@@ -46,6 +56,10 @@ class _AutomationEditorScreenState extends State<AutomationEditorScreen> {
           : '');
   late String _hora = widget.automation?.scheduleTime ?? '';
   late List<int> _dias = [...?widget.automation?.scheduleDays];
+
+  /// O dia da que roda uma vez só. Nasce pela IA por voz; aqui dá para mudar o
+  /// dia ou fazê-la se repetir.
+  late String _data = widget.automation?.scheduleDate ?? '';
   bool _salvando = false;
 
   /// Como a tela é dividida pelos passos que abrem programas.
@@ -95,6 +109,7 @@ class _AutomationEditorScreenState extends State<AutomationEditorScreen> {
       // a tela já esconde o horário nesse caso.
       scheduleTime: _deviceId.isEmpty ? '' : _hora,
       scheduleDays: _deviceId.isEmpty || _hora.isEmpty ? const [] : _dias,
+      scheduleDate: _deviceId.isEmpty || _hora.isEmpty ? '' : _data,
     );
     try {
       if (widget.automation == null) {
@@ -738,6 +753,7 @@ class _AutomationEditorScreenState extends State<AutomationEditorScreen> {
             // Os dias vão junto: dias sem horário não agendam nada, e guardá-los
             // faria a próxima edição reaparecer com uma seleção que não valia.
             _dias = [];
+            _data = '';
           }),
         ),
         _radio(
@@ -751,41 +767,79 @@ class _AutomationEditorScreenState extends State<AutomationEditorScreen> {
             child: Text(t.automationScheduleHint,
                 style: TextStyle(color: context.cores.texto3, fontSize: 12)),
           ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(t.automationScheduleDays,
-                style: TextStyle(color: context.cores.texto3, fontSize: 12)),
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (var d = 0; d < 7; d++)
-                FilterChip(
-                  selected: _dias.contains(d),
-                  label: Text(t.weekdayShort(d)),
-                  onSelected: (marcar) => setState(() {
-                    _dias = [
-                      for (final v in _dias)
-                        if (v != d) v,
-                      if (marcar) d,
-                    ]..sort();
-                  }),
-                ),
-            ],
-          ),
-          if (_dias.isEmpty)
+          if (_data.isNotEmpty)
+            ..._umaVezSo(t)
+          else ...[
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              // Nenhum dia marcado **não** é "nunca": é todos os dias, tanto no
-              // servidor quanto no agente. Deixar isso implícito faria a pessoa
-              // ler a tela como uma automação desligada.
-              child: Text(t.automationScheduleEveryDay,
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(t.automationScheduleDays,
                   style: TextStyle(color: context.cores.texto3, fontSize: 12)),
             ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var d = 0; d < 7; d++)
+                  FilterChip(
+                    selected: _dias.contains(d),
+                    label: Text(t.weekdayShort(d)),
+                    onSelected: (marcar) => setState(() {
+                      _dias = [
+                        for (final v in _dias)
+                          if (v != d) v,
+                        if (marcar) d,
+                      ]..sort();
+                    }),
+                  ),
+              ],
+            ),
+            if (_dias.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                // Nenhum dia marcado **não** é "nunca": é todos os dias, tanto no
+                // servidor quanto no agente. Deixar isso implícito faria a pessoa
+                // ler a tela como uma automação desligada.
+                child: Text(t.automationScheduleEveryDay,
+                    style: TextStyle(color: context.cores.texto3, fontSize: 12)),
+              ),
+          ],
         ],
       ],
     ];
+  }
+
+  List<Widget> _umaVezSo(Strings t) => [
+        Text(
+          t.automationOnce(
+              diaDaUnicaVez(context, DateTime.parse(_data), t), _hora),
+          style: TextStyle(color: context.cores.texto),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton(
+              onPressed: _escolherData,
+              child: Text(t.automationOnceDate),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _data = ''),
+              child: Text(t.automationOnceRepeat),
+            ),
+          ],
+        ),
+      ];
+
+  Future<void> _escolherData() async {
+    final hoje = DateUtils.dateOnly(DateTime.now());
+    final atual = DateTime.parse(_data);
+    final escolhida = await showDatePicker(
+      context: context,
+      initialDate: atual.isBefore(hoje) ? hoje : atual,
+      firstDate: hoje,
+      lastDate: hoje.add(const Duration(days: 365)),
+    );
+    if (escolhida == null || !mounted) return;
+    setState(() => _data = escolhida.toIso8601String().substring(0, 10));
   }
 
   Future<void> _escolherHora() async {

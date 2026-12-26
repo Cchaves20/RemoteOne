@@ -15,7 +15,7 @@ from app import controle, entrega, fatias, faxina, lojas, pairing, vinculos
 from app.agents import registry
 from app.auth import get_current_user
 from app.auth import router as auth_router
-from app.automations import montar_agenda
+from app.automations import concluir_unica, montar_agenda
 from app.automations import router as automations_router
 from app.compras import router as compras_router
 from app.config import settings
@@ -51,6 +51,7 @@ from app.protocol import (
     Paired,
     PresentationState,
     ResultadoDeVoz,
+    ScheduleDone,
     SystemStats,
     Unpair,
     Unpaired,
@@ -196,6 +197,7 @@ FEATURES = [
     "close-all",
     "focus-app",
     "automation-schedule",
+    "automation-once",
     "save-all",
     "presentation-mode",
     "rate-limit",
@@ -286,6 +288,11 @@ async def _mandar_agenda(device_id: str) -> None:
             await fatias.enviar_ao_agente(device_id, {"type": "set_schedule", "items": agenda})
     except Exception:
         logger.exception("falha ao enviar a agenda para %s", device_id)
+
+
+def _concluir_unica(device_id: str, message: ScheduleDone) -> bool:
+    with SessionLocal() as db:
+        return concluir_unica(db, device_id, message)
 
 
 def _agenda_do_banco(device_id: str) -> list[dict] | None:
@@ -688,6 +695,12 @@ async def agent_ws(websocket: WebSocket) -> None:
                     )
                     continue
                 await controle.encerrar(device_id)
+            elif isinstance(message, ScheduleDone):
+                # Segredo provado: este apaga uma automação da conta.
+                if autenticado and await asyncio.to_thread(
+                    _concluir_unica, device_id, message
+                ):
+                    await _mandar_agenda(device_id)
             elif isinstance(message, AvisoDaTela):
                 viewers.notify(
                     device_id, {"type": "aviso_da_tela", "mensagem": message.mensagem}

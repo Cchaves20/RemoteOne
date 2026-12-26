@@ -61,15 +61,23 @@ pub fn aviso_senha() -> &'static str {
          Si quieres, haz este paso con el control remoto.",
     )
 }
-/// "Amanhã às oito" (ver [`super::regras::UMA_VEZ`]).
+/// Era para depois, sem um dia e uma hora que se entendam.
 fn aviso_uma_vez() -> &'static str {
     t(
-        "A IA ainda não marca nada para uma vez só, mais tarde. \
-         Para repetir, diga, por exemplo: \"todo dia às oito, abre o Chrome\".",
-        "The AI can't schedule something for just one time yet. \
-         To repeat it, say, for example: \"every day at eight, open Chrome\".",
-        "La IA todavía no programa nada para una sola vez. \
-         Para repetirlo, di, por ejemplo: \"todos los días a las ocho, abre Chrome\".",
+        "Não entendi para quando. Diga o dia, a hora e o que fazer, por exemplo: \
+         \"amanhã às oito, abre o Chrome\".",
+        "I didn't understand when. Say the day, the time and what to do, for example: \
+         \"tomorrow at eight, open Chrome\".",
+        "No entendí para cuándo. Di el día, la hora y qué hacer, por ejemplo: \
+         \"mañana a las ocho, abre Chrome\".",
+    )
+}
+
+fn aviso_ja_passou() -> &'static str {
+    t(
+        "Esse horário de hoje já passou.",
+        "That time has already passed today.",
+        "Esa hora de hoy ya pasó.",
     )
 }
 
@@ -1200,6 +1208,9 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
         Acao::NaoConsigo { motivo } if motivo == super::regras::UMA_VEZ => {
             return Ok(Passo::AvisoCom(aviso_uma_vez()))
         }
+        Acao::NaoConsigo { motivo } if motivo == super::regras::JA_PASSOU => {
+            return Ok(Passo::AvisoCom(aviso_ja_passou()))
+        }
         // Criar uma automação não é executar nada: `voz::atender` a desvia
         // antes. Fora do lugar (no meio do pedido), é um aviso.
         Acao::NaoConsigo { .. } | Acao::Recusar { .. } | Acao::CriarAutomacao { .. } => {
@@ -2037,6 +2048,41 @@ mod tests {
             "Criar a automação \"minha\" (de segunda a sexta, 18:00)? Passos: \
              Abrindo spotify, Silenciando, Desligando o computador."
         );
+    }
+
+    #[test]
+    fn automacao_de_uma_vez_so() {
+        let hoje = crate::agenda::agora_local().unwrap().0;
+        let amanha = crate::voz::depois::somar_dias(hoje, 1);
+        let data = |d: u32| format!("{:04}-{:02}-{:02}", d / 10_000, d / 100 % 100, d % 100);
+        let montar = |d: u32| {
+            let acoes = [
+                Acao::CriarAutomacao {
+                    nome: "Desliga o pc".into(),
+                    hora: "00:11".into(),
+                    dias: data(d),
+                },
+                Acao::Energia {
+                    comando: ComandoEnergia::Desligar,
+                },
+            ];
+            crate::voz::automacao::montar(&acoes, &mut Falso::default()).unwrap()
+        };
+        let p = montar(amanha);
+        assert_eq!(
+            p.mensagem,
+            "Marcar para amanhã, às 00:11, uma vez só? Passos: Desligando o computador."
+        );
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["schedule_date"], data(amanha));
+        assert_eq!(v["schedule_time"], "00:11");
+        assert_eq!(v["schedule_days"], serde_json::json!([]));
+        assert!(montar(hoje)
+            .mensagem
+            .starts_with("Marcar para hoje, às 00:11"));
+        assert!(montar(crate::voz::depois::somar_dias(hoje, 3))
+            .mensagem
+            .contains(" ("));
     }
 
     #[test]
