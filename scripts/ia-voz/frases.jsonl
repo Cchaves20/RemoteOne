@@ -172,3 +172,4 @@
 {"g": "aviso", "f": "amanhã às oito abre o chrome", "e": [{"acao": "nao_consigo"}]}
 {"g": "aviso", "f": "às oito da noite fecha o spotify", "e": [{"acao": "nao_consigo"}]}
 {"g": "aviso", "f": "abre o youtube em dez minutos", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "hoje meia-noite e onze fecha o google chrome", "e": [{"acao": "nao_consigo"}]}

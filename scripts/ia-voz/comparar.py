@@ -284,6 +284,8 @@ def para_depois(frase: str, n: str, acoes: list[dict]) -> bool:
     hora = depois_de(frase.lower(), a["antes"])
     if hora is None and _tem(REGRAS["uma_vez"], frase):
         hora = depois_de(n, [normalizar(x) for x in a["antes"]])
+        if hora is None:  # "hoje meia-noite e onze", sem o "às"
+            hora = depois_de(n, REGRAS["uma_vez"]["palavras"])
     if hora is None:
         for e in a["expressoes"]:
             i = f" {n} ".find(f" {e} ")

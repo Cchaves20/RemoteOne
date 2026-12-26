@@ -505,6 +505,11 @@ fn para_depois(frase: &str, n: &str, acoes: &[Acao]) -> bool {
             r.uma_vez.tem(frase).then(|| depois_de(n, &sem_acento))?
         })
         .or_else(|| {
+            // "Hoje meia-noite e onze", "amanhã 8 horas": sem o "às".
+            let dias: Vec<String> = r.uma_vez.palavras.iter().cloned().collect();
+            depois_de(n, &dias)
+        })
+        .or_else(|| {
             let i = a
                 .expressoes
                 .iter()
@@ -1101,6 +1106,9 @@ mod tests {
             "abre o chrome em dez minutos",
             "ao meio-dia abre o chrome",
             "amanhã de manhã abre o chrome",
+            "Hoje meia-noite e 11 feche o Google Chrome",
+            "abre o chrome hoje 8 horas",
+            "abre o chrome hoje meio-dia",
         ] {
             assert!(e_aviso(f, chrome()), "{f}");
         }
