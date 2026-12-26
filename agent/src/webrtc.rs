@@ -1802,6 +1802,42 @@ mod tests {
     /// Cobre o caminho inteiro — codificador → faixa → RTP/DTLS → receptor —
     /// que é justamente o que não dá para verificar por partes. Roda no Linux,
     /// sem tela e sem Windows, porque o quadro é sintético.
+    /// O celular que some (app fechado, sem sinal) não pode travar quem fecha a
+    /// sessão depois: é o laço que fala com o servidor.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn celular_que_some_nao_trava_o_fechamento() {
+        let (mut agent, mut signals) = video();
+        let mut app = app_peer().await;
+        conectar(&mut agent, &mut signals, &mut app).await;
+        assert!(agent.wants_video());
+        // Sem `close()`: nada é avisado ao outro lado.
+        drop(app);
+        let inicio = std::time::Instant::now();
+        let quadro = EncodedFrame {
+            data: vec![0, 0, 0, 1, 0x65, 1, 2, 3].repeat(4000),
+            keyframe: true,
+        };
+        let mut pior = Duration::ZERO;
+        while inicio.elapsed() < Duration::from_secs(40) {
+            let t = std::time::Instant::now();
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                agent.write(&quadro, Duration::from_millis(33)),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("escrita travou aos {:?}", inicio.elapsed()));
+            pior = pior.max(t.elapsed());
+            tokio::time::sleep(Duration::from_millis(33)).await;
+        }
+        println!("pior escrita: {pior:?}");
+        let t = std::time::Instant::now();
+        tokio::time::timeout(Duration::from_secs(10), agent.close("s1"))
+            .await
+            .expect("o fechamento travou");
+        println!("fechou em {:?}", t.elapsed());
+    }
+
     #[tokio::test]
     async fn video_h264_atravessa_a_conexao() {
         let (mut agent, mut signals) = video();
