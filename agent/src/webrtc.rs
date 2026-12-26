@@ -1975,10 +1975,16 @@ mod tests {
         // quando o celular some.
         let mut respostas = None;
         if let Some(canal) = canais.last() {
-            canal
+            // O canal pode levar mais de um segundo para abrir.
+            let inicio = std::time::Instant::now();
+            while let Err(e) = canal
                 .send_text(r#"{"id":1,"tipo":"programas_abertos"}"#)
                 .await
-                .unwrap();
+            {
+                assert!(inicio.elapsed() < Duration::from_secs(10), "{e}");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            println!("canal aberto após mais {:?}", inicio.elapsed());
             let recebida = tokio::time::timeout(Duration::from_secs(5), perguntas_rx.recv())
                 .await
                 .expect("a pergunta não chegou")
