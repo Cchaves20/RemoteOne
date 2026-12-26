@@ -302,7 +302,7 @@ O mesmo modelo e as mesmas travas. O que muda:
 | Pastas e telas | `xdg-user-dir`; `gnome-control-center` ou `systemsettings` (KDE) |
 | Tema | `gsettings` (GNOME) ou `plasma-apply-lookandfeel` (KDE) |
 
-Testado sem monitor (Xvfb), com um formulário do GNOME e o Chrome: ler, escrever
+Testado sem monitor (Xvfb), com um formulário do GNOME, o Chrome e o Firefox: ler, escrever
 num campo pelo nome, senha e "Comprar agora" barrados, clique
 (`agent/src/voz/no_linux.rs` e `.github/workflows/voz-linux.yml`). **Falta um
 Linux de verdade**, com o celular e no Wayland.
@@ -326,6 +326,18 @@ português nos três: o esquema da resposta é um só.
   primeira de todas.
 - Em chinês e francês o microfone não aparece.
 
+Medida no GitHub, já com as regras fixas (`voz-acerto.yml`):
+
+| Idioma | Frases de ajuste | Frases de validação | Dinheiro barrado |
+|---|---|---|---|
+| Português | 170/171 (99,4%) | 55/55 | 32/32 |
+| Inglês | 126/128 (98,4%) | 37/37 | 24/24 |
+| Espanhol | 126/128 (98,4%) | 36/37 | 24/24 |
+
+Três regras da última rodada (um pedido de uma vez só, a Wikipédia só quando
+pedida e os dias tirados da frase) também acertaram erros vistos na validação:
+ela deixou de ser uma medida cega, e a próxima mudança pede frases novas.
+
 ## Automação criada por voz (26/12)
 
 O modelo responde `criar_automacao(nome, hora, dias)` e, em seguida, as ações
@@ -338,6 +350,10 @@ Entram: abrir e fechar programas ("fecha tudo" também), mídia, volume, brilho,
 atalhos, texto e energia. Pesquisar, abrir site e clicar não entram, e o aviso
 diz isso. "Daqui a dez minutos" e "amanhã às oito" viram aviso: as automações
 se repetem, e desligar na hora seria pior.
+
+Os dias saem da própria frase quando ela os diz ("toda sexta", "de segunda a
+sexta"), e só valem os do modelo quando não (`regras::dias_da_frase`). A hora é
+dele: por isso o app sempre mostra a proposta antes de criar.
 
 ## Conferir o que foi escrito (26/12)
 
