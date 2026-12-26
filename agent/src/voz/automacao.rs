@@ -97,9 +97,9 @@ pub fn montar(acoes: &[Acao], pc: &mut dyn Computador) -> Result<Proposta, Strin
     let faz = faz.join(", ");
     let quando = quando(&schedule_time, &schedule_days);
     let mensagem = frase!(
-        "Criar a automação \"{name}\"{quando}? Ela vai fazer: {faz}.",
-        "Create the automation \"{name}\"{quando}? It will do: {faz}.",
-        "¿Crear la automatización \"{name}\"{quando}? Va a hacer: {faz}."
+        "Criar a automação \"{name}\"{quando}? Passos: {faz}.",
+        "Create the automation \"{name}\"{quando}? Steps: {faz}.",
+        "¿Crear la automatización \"{name}\"{quando}? Pasos: {faz}."
     );
     Ok(Proposta {
         name,

@@ -2016,7 +2016,7 @@ mod tests {
         );
         assert_eq!(
             p.mensagem,
-            "Criar a automação \"minha\" (de segunda a sexta, 18:00)? Ela vai fazer: \
+            "Criar a automação \"minha\" (de segunda a sexta, 18:00)? Passos: \
              Abrindo spotify, Silenciando, Desligando o computador."
         );
     }

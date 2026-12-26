@@ -24,6 +24,7 @@ import '../models/stream_quality.dart';
 import '../models/remote_app.dart';
 import '../models/remote_file.dart';
 import '../models/system_stats.dart';
+import '../models/voz.dart';
 import '../services/app_state.dart';
 import '../services/diagnostico_video.dart';
 import '../services/fala.dart';
@@ -320,6 +321,7 @@ class _RemoteScreenState extends State<RemoteScreen>
         api: widget.state.api,
         deviceId: widget.device.deviceId,
         ehPago: () => widget.state.conta?.ehPago ?? false,
+        idioma: idiomaDaVoz(widget.state.t) ?? 'pt',
       )..carregar();
     }
     // Perfis criados pelo usuário, do servidor. Se falhar, a barra fica com os
@@ -3791,7 +3793,10 @@ class _RemoteScreenState extends State<RemoteScreen>
                 BotaoDeVoz(
                   voz: _voz!,
                   t: t,
-                  fala: () => _fala ??= FalaDoSistema(),
+                  fala: () => _fala ??=
+                      FalaDoSistema(() => idiomaDaVoz(widget.state.t) ?? 'pt'),
+                  programa: _exeEmFoco,
+                  aoCriarAutomacao: widget.state.loadAutomations,
                   contextoDaTela: context,
                   aoFecharPainel: () {
                     if (_audioOn) _video?.prepararSaidaDeSom();

@@ -18,6 +18,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
+import '../models/automation.dart';
 import '../models/voz.dart';
 import '../services/api_client.dart';
 import '../services/fala.dart';
@@ -33,12 +34,17 @@ Future<void> abrirPainelDeVoz(
   required String deviceId,
   required Fala fala,
   void Function(EstadoDaVoz estado)? aoMudarEstado,
+  String? programa,
+  VoidCallback? aoCriarAutomacao,
 }) async {
   // O painel devolve a frase do servidor quando o pedido esbarrou no plano.
   // O aviso do plano abre **depois** que ele fecha: um diálogo por cima de uma
   // folha que ainda está ouvindo seria duas conversas ao mesmo tempo.
   final limite = await showModalBottomSheet<String>(
     context: context,
+    // Do tamanho do que mostra, e não de meia tela: com o celular deitado,
+    // meia tela não cabe nem o microfone.
+    isScrollControlled: true,
     backgroundColor: const Color(0xFF14162C),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -49,6 +55,8 @@ Future<void> abrirPainelDeVoz(
       deviceId: deviceId,
       fala: fala,
       aoMudarEstado: aoMudarEstado,
+      programa: programa,
+      aoCriarAutomacao: aoCriarAutomacao,
     ),
   );
   if (limite != null && context.mounted) {
@@ -66,6 +74,8 @@ class PainelDeVoz extends StatefulWidget {
     required this.deviceId,
     required this.fala,
     this.aoMudarEstado,
+    this.programa,
+    this.aoCriarAutomacao,
   });
 
   final ApiClient api;
@@ -73,6 +83,13 @@ class PainelDeVoz extends StatefulWidget {
   final String deviceId;
   final Fala fala;
   final void Function(EstadoDaVoz estado)? aoMudarEstado;
+
+  /// O executável em primeiro plano no computador, quando se sabe: decide que
+  /// exemplos mostrar.
+  final String? programa;
+
+  /// Chamado depois de salvar uma automação que a IA montou.
+  final VoidCallback? aoCriarAutomacao;
 
   @override
   State<PainelDeVoz> createState() => _PainelDeVozState();
@@ -302,6 +319,43 @@ class _PainelDeVozState extends State<PainelDeVoz> {
     });
   }
 
+  /// Tocar num exemplo faz o mesmo que falar aquela frase.
+  Future<void> _usarExemplo(String frase) async {
+    if (_fase != _Fase.ouvindo) return;
+    setState(() => _texto = frase);
+    await widget.fala.cancelar();
+    await _enviar();
+  }
+
+  /// Salva na conta a automação que a IA montou, pela mesma rota da tela de
+  /// automações, presa a este computador (o horário é o dele).
+  Future<void> _criarAutomacao(Automation proposta) async {
+    setState(() => _fase = _Fase.enviando);
+    ResultadoDeVoz resultado;
+    try {
+      await widget.api
+          .createAutomation(proposta.copyWith(deviceId: widget.deviceId));
+      widget.aoCriarAutomacao?.call();
+      resultado = ResultadoDeVoz(
+          desfecho: 'feito', mensagem: t.vozAutomacaoCriada(proposta.name));
+    } catch (e) {
+      if (!mounted) return;
+      if (ehLimiteDePlano(e)) {
+        Navigator.of(context).pop(e.toString());
+        return;
+      }
+      resultado = ResultadoDeVoz(
+        desfecho: 'erro',
+        mensagem: e is ApiException ? e.message : t.vozAutomacaoFalhou,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _fase = _Fase.resultado;
+      _resultado = resultado;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -342,13 +396,15 @@ class _PainelDeVozState extends State<PainelDeVoz> {
                 ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: switch (_fase) {
-                _Fase.preparando || _Fase.ouvindo => _ouvindo(),
-                _Fase.enviando => _enviando(),
-                _Fase.resultado => _mostrarResultado(_resultado!),
-              },
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(right: 10),
+                child: switch (_fase) {
+                  _Fase.preparando || _Fase.ouvindo => _ouvindo(),
+                  _Fase.enviando => _enviando(),
+                  _Fase.resultado => _mostrarResultado(_resultado!),
+                },
+              ),
             ),
           ],
         ),
@@ -401,7 +457,37 @@ class _PainelDeVozState extends State<PainelDeVoz> {
         const SizedBox(height: 10),
         Text(_ditado ? t.vozToqueParaParar : t.vozToqueParaEnviar,
             style: const TextStyle(color: Colors.white54, fontSize: 13)),
+        if (!_ditado && _texto.isEmpty) _exemplos(),
       ],
+    );
+  }
+
+  /// O que dá para pedir agora. Some assim que a pessoa começa a falar.
+  Widget _exemplos() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        children: [
+          Text(t.vozExperimente,
+              style: const TextStyle(color: Colors.white38, fontSize: 12)),
+          // Lado a lado quando cabem (celular deitado), um por linha senão.
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              for (final frase in t.vozExemplos(widget.programa))
+                TextButton(
+                  key: Key('voz-exemplo-$frase'),
+                  onPressed: () => _usarExemplo(frase),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white70,
+                    minimumSize: const Size(0, 36),
+                  ),
+                  child: Text('"$frase"', textAlign: TextAlign.center),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -454,6 +540,7 @@ class _PainelDeVozState extends State<PainelDeVoz> {
     final (icone, cor) = switch (r.desfecho) {
       'feito' => (Icons.check_circle_outline, auroraCyan),
       'confirmar' => (Icons.help_outline, Colors.white),
+      'automacao' => (Icons.event_repeat, Colors.white),
       'recusado' => (Icons.shield_outlined, const Color(0xFFFFC857)),
       'aviso' || 'nao_pronta' => (Icons.info_outline, const Color(0xFFFFC857)),
       _ => (Icons.error_outline, const Color(0xFFFF8A80)),
@@ -484,7 +571,20 @@ class _PainelDeVozState extends State<PainelDeVoz> {
         const SizedBox(height: 16),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
-          children: r.pedeConfirmacao
+          children: r.automacao != null
+              ? [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(t.cancel),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const Key('voz-criar-automacao'),
+                    onPressed: () => _criarAutomacao(r.automacao!),
+                    child: Text(t.vozCriarAutomacao),
+                  ),
+                ]
+              : r.pedeConfirmacao
               ? [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),

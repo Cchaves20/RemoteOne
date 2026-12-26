@@ -1,12 +1,14 @@
 /// A fala da pessoa virando texto, para a IA por voz.
 ///
 /// Quem reconhece é o próprio sistema do celular (SFSpeechRecognizer no iOS,
-/// SpeechRecognizer no Android), em português: a fase 1 da IA entende só
-/// português. Só o texto sai daqui para o servidor.
+/// SpeechRecognizer no Android), no idioma do app. Só o texto sai daqui para o
+/// servidor.
 ///
 /// Uma interface pequena para o painel de voz poder ser testado sem
 /// microfone: os testes passam uma [Fala] de mentira.
 library;
+
+import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:speech_to_text/speech_to_text.dart';
 
@@ -47,7 +49,11 @@ abstract class Fala {
 
 /// A [Fala] de verdade, pelo pacote `speech_to_text`.
 class FalaDoSistema implements Fala {
-  FalaDoSistema();
+  FalaDoSistema(this.idioma);
+
+  /// `pt`, `en` ou `es`, lido a cada escuta: a pessoa pode trocar o idioma do
+  /// app sem fechá-lo.
+  final String Function() idioma;
 
   final SpeechToText _stt = SpeechToText();
   void Function(FalhaDaFala)? _aoFalhar;
@@ -103,7 +109,7 @@ class FalaDoSistema implements Fala {
         }
       },
       listenOptions: SpeechListenOptions(
-        localeId: 'pt_BR',
+        localeId: localeDaFala(idioma(), PlatformDispatcher.instance.locale),
         listenMode: ListenMode.dictation,
         partialResults: true,
         // Vírgula, ponto, interrogação e exclamação pela pausa e pela
@@ -143,4 +149,15 @@ class FalaDoSistema implements Fala {
           FalhaDaFala.semPermissao,
         _ => FalhaDaFala.outra,
       };
+}
+
+/// O idioma do reconhecimento: o do app, com o país do celular quando os dois
+/// falam a mesma língua ("es_MX" entende melhor um mexicano do que "es_ES").
+/// Em português é sempre o do Brasil, que é o que a IA conhece.
+String localeDaFala(String idioma, Locale doCelular) {
+  final pais = doCelular.countryCode ?? '';
+  if (idioma != 'pt' && doCelular.languageCode == idioma && pais.isNotEmpty) {
+    return '${idioma}_$pais';
+  }
+  return switch (idioma) { 'en' => 'en_US', 'es' => 'es_ES', _ => 'pt_BR' };
 }

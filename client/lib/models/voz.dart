@@ -6,6 +6,18 @@
 /// ficar diferente da primeira.
 library;
 
+import '../l10n/strings.dart';
+import 'automation.dart';
+
+/// O código do idioma do app para a IA por voz, ou `null` nos que ela não
+/// entende (chinês e francês): aí o microfone não aparece.
+String? idiomaDaVoz(Strings t) => switch (t.lang) {
+      AppLanguage.ptBr => 'pt',
+      AppLanguage.en => 'en',
+      AppLanguage.es => 'es',
+      _ => null,
+    };
+
 /// Como a IA está naquele computador. O agente manda `estado` e os campos do
 /// caso (`agent/src/voz/mod.rs`, `Estado`).
 class EstadoDaVoz {
@@ -15,6 +27,7 @@ class EstadoDaVoz {
     this.tentarDeNovo = false,
     this.feito = 0,
     this.total = 0,
+    this.idiomas = const ['pt'],
   });
 
   /// `incompativel`, `nao_instalada`, `baixando`, `pronta` ou `falhou`.
@@ -29,6 +42,10 @@ class EstadoDaVoz {
   /// Com `baixando`: bytes baixados e o total.
   final int feito;
   final int total;
+
+  /// Os idiomas que o Deskside daquele computador entende. As versões
+  /// anteriores não dizem: só sabiam português.
+  final List<String> idiomas;
 
   bool get incompativel => estado == 'incompativel';
   bool get pronta => estado == 'pronta';
@@ -46,6 +63,8 @@ class EstadoDaVoz {
         tentarDeNovo: json['tentar_de_novo'] as bool? ?? false,
         feito: (json['feito'] as num?)?.toInt() ?? 0,
         total: (json['total'] as num?)?.toInt() ?? 0,
+        idiomas: (json['idiomas'] as List?)?.whereType<String>().toList() ??
+            const ['pt'],
       );
 }
 
@@ -56,9 +75,11 @@ class ResultadoDeVoz {
     required this.mensagem,
     this.confirmacao,
     this.voz,
+    this.automacao,
   });
 
-  /// `feito`, `confirmar`, `aviso`, `recusado`, `erro` ou `nao_pronta`.
+  /// `feito`, `confirmar`, `aviso`, `recusado`, `erro`, `nao_pronta` ou
+  /// `automacao`.
   final String desfecho;
 
   /// A frase para a pessoa, já pronta.
@@ -70,6 +91,9 @@ class ResultadoDeVoz {
   /// Com `nao_pronta`: como a IA está naquele computador.
   final EstadoDaVoz? voz;
 
+  /// Com `automacao`: a que a IA montou. Ainda não foi salva.
+  final Automation? automacao;
+
   bool get pedeConfirmacao => desfecho == 'confirmar' && confirmacao != null;
 
   factory ResultadoDeVoz.fromJson(Map<String, dynamic> json) => ResultadoDeVoz(
@@ -78,6 +102,9 @@ class ResultadoDeVoz {
         confirmacao: json['confirmacao'] as String?,
         voz: json['voz'] is Map<String, dynamic>
             ? EstadoDaVoz.fromJson(json['voz'] as Map<String, dynamic>)
+            : null,
+        automacao: json['automacao'] is Map<String, dynamic>
+            ? Automation.fromJson(json['automacao'] as Map<String, dynamic>)
             : null,
       );
 }

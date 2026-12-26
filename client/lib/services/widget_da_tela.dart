@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 import '../l10n/strings.dart';
+import '../models/voz.dart';
 import '../models/widget_config.dart';
 import 'api_client.dart';
 
@@ -99,9 +100,9 @@ Future<void> _gravarAndroid(ConfigDoWidget? w, Strings t) async {
   );
   await HomeWidget.saveWidgetData<String>(_chaveNome, w?.deviceName ?? w?.deviceId);
   await HomeWidget.saveWidgetData<bool>(_chaveOnline, w?.online ?? false);
-  // A IA por voz só entende português por enquanto (ver `vozCabe`).
+  // Só nos idiomas que a IA por voz entende (ver `idiomaDaVoz`).
   await HomeWidget.saveWidgetData<bool>(
-      _chaveVoz, (w?.voz ?? false) && t.lang == AppLanguage.ptBr);
+      _chaveVoz, (w?.voz ?? false) && idiomaDaVoz(t) != null);
   await HomeWidget.saveWidgetData<String>(_chaveComputador, w?.deviceId);
   final botoes = w?.botoes ?? const <BotaoDoWidget>[];
   for (var i = 0; i < 3; i++) {

@@ -1195,11 +1195,15 @@ class ApiClient {
 
   // --- IA por voz -------------------------------------------------------------
 
+  /// O idioma do app, em que a pessoa fala e em que o computador responde.
+  String get _idiomaDaVoz => idiomaDaVoz(_t) ?? 'pt';
+
   /// Como a IA por voz está naquele computador. Não cobra plano: é o que
   /// desenha o botão, inclusive para quem ainda não assinou.
   Future<EstadoDaVoz> estadoDaVoz(String deviceId) async {
     final res = await _http
-        .get(_uri('/api/v1/devices/$deviceId/voz'), headers: _authHeaders)
+        .get(_uri('/api/v1/devices/$deviceId/voz?idioma=$_idiomaDaVoz'),
+            headers: _authHeaders)
         .timeout(const Duration(seconds: 15));
     final data = _decode(res) as Map<String, dynamic>;
     return EstadoDaVoz.fromJson(data['voz'] as Map<String, dynamic>);
@@ -1208,7 +1212,8 @@ class ApiClient {
   /// Começa a baixar a IA no computador; devolve o estado logo depois.
   Future<EstadoDaVoz> ativarVoz(String deviceId) async {
     final res = await _http
-        .post(_uri('/api/v1/devices/$deviceId/voz/ativar'), headers: _authHeaders)
+        .post(_uri('/api/v1/devices/$deviceId/voz/ativar?idioma=$_idiomaDaVoz'),
+            headers: _authHeaders)
         .timeout(const Duration(seconds: 15));
     final data = _decode(res) as Map<String, dynamic>;
     return EstadoDaVoz.fromJson(data['voz'] as Map<String, dynamic>);
@@ -1217,7 +1222,8 @@ class ApiClient {
   /// Pede ao computador que carregue o modelo antes do primeiro pedido.
   Future<void> prepararVoz(String deviceId) async {
     final res = await _http
-        .post(_uri('/api/v1/devices/$deviceId/voz/preparar'), headers: _authHeaders)
+        .post(_uri('/api/v1/devices/$deviceId/voz/preparar?idioma=$_idiomaDaVoz'),
+            headers: _authHeaders)
         .timeout(_timeout);
     if (res.statusCode != 204) {
       throw _error(res);
@@ -1241,6 +1247,9 @@ class ApiClient {
             'texto': texto,
             if (confirmar != null) 'confirmar': confirmar,
             if (ditado) 'ditado': true,
+            'idioma': _idiomaDaVoz,
+            // Este app mostra a automação que a IA montar.
+            'cria_automacao': true,
           }),
         )
         .timeout(const Duration(seconds: 95));

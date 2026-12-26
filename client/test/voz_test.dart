@@ -126,19 +126,58 @@ void main() {
     });
   });
 
-  test('o botão existe para Windows e Mac com o app em português', () {
+  test('o botão existe nos três sistemas e nos três idiomas da IA', () {
     const windows = Device(deviceId: 'a', name: 'PC', os: 'windows', hostname: 'h');
     const mac = Device(deviceId: 'b', name: 'Mac', os: 'macos', hostname: 'h');
     expect(vozCabe(windows, t), isTrue);
     const linux = Device(deviceId: 'c', name: 'Linux', os: 'linux', hostname: 'h');
     expect(vozCabe(mac, t), isTrue);
-    expect(vozCabe(linux, t), isFalse);
-    expect(vozCabe(windows, const Strings(AppLanguage.en)), isFalse);
+    expect(vozCabe(linux, t), isTrue);
+    expect(vozCabe(windows, const Strings(AppLanguage.en)), isTrue);
+    expect(vozCabe(windows, const Strings(AppLanguage.es)), isTrue);
+    expect(vozCabe(windows, const Strings(AppLanguage.fr)), isFalse);
+    expect(vozCabe(windows, const Strings(AppLanguage.zh)), isFalse);
+    const outro = Device(deviceId: 'd', name: 'X', os: 'freebsd', hostname: 'h');
+    expect(vozCabe(outro, t), isFalse);
+  });
+
+  test('em outro idioma, só com um agente que diga que o entende', () {
+    VozDoComputador voz(String idioma) => VozDoComputador(
+        api: api((_) async => json({})),
+        deviceId: 'pc1',
+        ehPago: () => false,
+        idioma: idioma);
+    final antigo = EstadoDaVoz.fromJson({'estado': 'pronta'});
+    final novo = EstadoDaVoz.fromJson({
+      'estado': 'pronta',
+      'idiomas': ['pt', 'en', 'es'],
+    });
+    expect((voz('en')..mudar(antigo)).estado, isNull);
+    expect((voz('en')..mudar(novo)).estado?.pronta, isTrue);
+    expect((voz('pt')..mudar(antigo)).estado?.pronta, isTrue);
+  });
+
+  test('a fala é ouvida no idioma do app e no país do celular', () {
+    expect(localeDaFala('pt', const Locale('pt', 'PT')), 'pt_BR');
+    expect(localeDaFala('es', const Locale('es', 'MX')), 'es_MX');
+    expect(localeDaFala('es', const Locale('pt', 'BR')), 'es_ES');
+    expect(localeDaFala('en', const Locale('en')), 'en_US');
+  });
+
+  test('os exemplos acompanham o programa e existem nos três idiomas', () {
+    expect(t.vozExemplos('chrome.exe'), contains('desce a página'));
+    expect(t.vozExemplos('spotify'), contains('próxima música'));
+    expect(t.vozExemplos(null), contains('quanto de bateria tem?'));
+    for (final lang in [AppLanguage.ptBr, AppLanguage.en, AppLanguage.es]) {
+      for (final p in [null, 'safari', 'vlc.exe', 'winword.exe']) {
+        expect(Strings(lang).vozExemplos(p), hasLength(3), reason: '$lang $p');
+      }
+    }
   });
 
   test('fora da tela de controle, escolhe um computador que aceite voz', () {
     const linux = Device(
-        deviceId: 'lin', name: 'Linux', os: 'linux', hostname: 'h', online: true);
+        deviceId: 'lin', name: 'Outro', os: 'freebsd', hostname: 'h', online: true);
     const sala =
         Device(deviceId: 'sala', name: 'Sala', os: 'windows', hostname: 'h');
     const escritorio = Device(
@@ -156,7 +195,7 @@ void main() {
     expect(computadorParaVoz(todos, t)?.deviceId, 'esc');
     expect(computadorParaVoz([sala], t)?.deviceId, 'sala');
     expect(computadorParaVoz([linux], t), isNull);
-    expect(computadorParaVoz(todos, const Strings(AppLanguage.en)), isNull);
+    expect(computadorParaVoz(todos, const Strings(AppLanguage.fr)), isNull);
   });
 
   test('o pedido manda o texto, e a confirmação manda só o código', () async {
@@ -169,9 +208,10 @@ void main() {
     await cliente.pedidoDeVoz('pc1', texto: 'abre o youtube');
     await cliente.pedidoDeVoz('pc1', confirmar: 'abc');
     await cliente.pedidoDeVoz('pc1', texto: ' oi', ditado: true);
-    expect(corpos[0], {'texto': 'abre o youtube'});
-    expect(corpos[1], {'texto': '', 'confirmar': 'abc'});
-    expect(corpos[2], {'texto': ' oi', 'ditado': true});
+    const sempre = {'idioma': 'pt', 'cria_automacao': true};
+    expect(corpos[0], {'texto': 'abre o youtube', ...sempre});
+    expect(corpos[1], {'texto': '', 'confirmar': 'abc', ...sempre});
+    expect(corpos[2], {'texto': ' oi', 'ditado': true, ...sempre});
   });
 
   group('painel', () {
@@ -229,6 +269,88 @@ void main() {
       await tester.pumpAndSettle();
       expect(corpos.last['confirmar'], 'cod1');
       expect(find.text('Fechei o Chrome.'), findsOneWidget);
+    });
+
+    testWidgets('tocar num exemplo manda a frase', (tester) async {
+      final corpos = <Map<String, dynamic>>[];
+      final fala = FalaFalsa();
+      await tester.pumpWidget(telaComPainel(api((req) async {
+        corpos.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return json({'desfecho': 'feito', 'mensagem': 'Bateria em 76%.'});
+      }), fala));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('voz-exemplo-quanto de bateria tem?')));
+      await tester.pumpAndSettle();
+      expect(corpos.single['texto'], 'quanto de bateria tem?');
+      expect(corpos.single['idioma'], 'pt');
+      expect(fala.cancelou, isTrue);
+      expect(find.text('Bateria em 76%.'), findsOneWidget);
+    });
+
+    testWidgets('cabe com o celular deitado', (tester) async {
+      tester.view.physicalSize = const Size(720, 330);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+          telaComPainel(api((_) async => json({})), FalaFalsa()));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      final microfone = tester.getRect(find.byKey(const Key('voz-enviar')));
+      expect(microfone.bottom, lessThan(330));
+      expect(find.text(t.vozExperimente), findsOneWidget);
+    });
+
+    testWidgets('os exemplos somem quando a pessoa fala', (tester) async {
+      final fala = FalaFalsa();
+      await tester.pumpWidget(telaComPainel(api((_) async => json({})), fala));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text(t.vozExperimente), findsOneWidget);
+      fala.dizer('abre');
+      await tester.pump();
+      expect(find.text(t.vozExperimente), findsNothing);
+    });
+
+    testWidgets('automação montada pela IA só é salva com o toque', (tester) async {
+      final pedidos = <http.Request>[];
+      final fala = FalaFalsa();
+      await tester.pumpWidget(telaComPainel(api((req) async {
+        pedidos.add(req);
+        if (req.url.path.endsWith('/automations')) {
+          return json({...jsonDecode(req.body) as Map, 'id': 'a1'}, 201);
+        }
+        return json({
+          'desfecho': 'automacao',
+          'mensagem': 'Criar a automação "desligar às 18h"?',
+          'automacao': {
+            'name': 'desligar às 18h',
+            'steps': [
+              {'kind': 'power', 'action': 'shutdown'}
+            ],
+            'schedule_time': '18:00',
+            'schedule_days': [0, 4],
+          },
+        });
+      }), fala));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      fala.dizer('segunda e sexta às 18h desliga o computador');
+      await tester.tap(find.byKey(const Key('voz-enviar')));
+      await tester.pumpAndSettle();
+      expect(jsonDecode(pedidos.single.body)['cria_automacao'], isTrue);
+
+      await tester.tap(find.byKey(const Key('voz-criar-automacao')));
+      await tester.pumpAndSettle();
+      final salva = jsonDecode(pedidos.last.body) as Map<String, dynamic>;
+      expect(pedidos.last.url.path, endsWith('/automations'));
+      expect(salva['device_id'], 'pc1');
+      expect(salva['schedule_time'], '18:00');
+      expect(salva['schedule_days'], [0, 4]);
+      expect(salva['steps'], [
+        {'kind': 'power', 'action': 'shutdown'}
+      ]);
+      expect(find.text(t.vozAutomacaoCriada('desligar às 18h')), findsOneWidget);
     });
 
     testWidgets('silêncio sem palavra nenhuma não manda nada', (tester) async {
@@ -315,8 +437,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(corpos, [
-        {'texto': 'Oi, tudo bem?', 'ditado': true},
-        {'texto': ' Me chamo Caio.', 'ditado': true},
+        {'texto': 'Oi, tudo bem?', 'ditado': true, 'idioma': 'pt', 'cria_automacao': true},
+        {'texto': ' Me chamo Caio.', 'ditado': true, 'idioma': 'pt', 'cria_automacao': true},
       ]);
       expect(find.text(t.vozDitadoFim), findsOneWidget);
     });

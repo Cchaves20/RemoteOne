@@ -2298,11 +2298,66 @@ class Strings {
   String get vozAtalho => _t('Falar com o computador', 'Talk to the computer',
       '对电脑说话', "Parler à l'ordinateur", 'Hablar con la computadora');
   String get vozSemComputador => _t(
-      'Nenhum computador pareado aceita a IA por voz (precisa ser Windows ou Mac).',
-      'No paired computer supports voice AI (it must be Windows or Mac).',
-      '没有已配对的电脑支持语音 AI（需要 Windows 或 Mac）。',
-      "Aucun ordinateur associé ne prend en charge l'IA vocale (Windows ou Mac requis).",
-      'Ninguna computadora vinculada admite la IA por voz (debe ser Windows o Mac).');
+      'Nenhum computador pareado aceita a IA por voz.',
+      'No paired computer supports voice AI.',
+      '没有已配对的电脑支持语音 AI。',
+      "Aucun ordinateur associé ne prend en charge l'IA vocale.",
+      'Ninguna computadora vinculada admite la IA por voz.');
+  String get vozAtualizeOComputador => _t(
+      'Atualize o Deskside no computador para usar a IA por voz neste idioma.',
+      'Update Deskside on the computer to use voice AI in this language.',
+      '请更新电脑上的 Deskside，才能用此语言使用语音 AI。',
+      "Mettez à jour Deskside sur l'ordinateur pour utiliser l'IA vocale dans cette langue.",
+      'Actualiza Deskside en la computadora para usar la IA por voz en este idioma.');
+  String get vozExperimente =>
+      _t('Experimente:', 'Try:', '试试：', 'Essayez :', 'Prueba:');
+
+  /// Exemplos para o painel de voz, conforme o programa que está na frente no
+  /// computador ([programa] é o executável, `chrome.exe` ou `safari`).
+  List<String> vozExemplos(String? programa) {
+    final p = (programa ?? '').toLowerCase();
+    bool eh(List<String> nomes) => nomes.any(p.contains);
+    final String frases;
+    if (eh(const ['chrome', 'msedge', 'edge', 'firefox', 'safari', 'brave', 'opera', 'chromium'])) {
+      frases = _t(
+          'abre o primeiro resultado|desce a página|procura receita de bolo no YouTube',
+          'open the first result|scroll down|search for a cake recipe on YouTube',
+          '',
+          '',
+          'abre el primer resultado|baja la página|busca receta de tarta en YouTube');
+    } else if (eh(const ['spotify', 'music', 'vlc', 'itunes', 'netflix', 'wmplayer', 'mpv'])) {
+      frases = _t('próxima música|aumenta o volume|pausa',
+          'next song|turn the volume up|pause', '', '',
+          'siguiente canción|sube el volumen|pausa');
+    } else if (eh(const ['winword', 'word', 'notepad', 'textedit', 'pages', 'gedit', 'texteditor'])) {
+      frases = _t('escreve bom dia a todos|salva o arquivo|desfaz',
+          'type good morning everyone|save the file|undo', '', '',
+          'escribe buenos días a todos|guarda el archivo|deshaz');
+    } else {
+      frases = _t(
+          'abre o YouTube e procura lofi|quanto de bateria tem?|todo dia às 18h, desliga o computador',
+          'open YouTube and search for lofi|how much battery is left?|every day at 6 pm, shut down the computer',
+          '',
+          '',
+          'abre YouTube y busca lofi|¿cuánta batería queda?|todos los días a las 18 h, apaga el ordenador');
+    }
+    return frases.split('|').where((f) => f.isNotEmpty).toList();
+  }
+
+  String get vozCriarAutomacao => _t('Criar automação', 'Create automation',
+      '创建自动化', "Créer l'automatisation", 'Crear automatización');
+  String vozAutomacaoCriada(String nome) => _t(
+      'Automação "$nome" criada. Ela está na lista de automações.',
+      'Automation "$nome" created. You can find it in your automations.',
+      '已创建自动化“$nome”。可在自动化列表中查看。',
+      'Automatisation « $nome » créée. Elle est dans la liste des automatisations.',
+      'Automatización "$nome" creada. Está en la lista de automatizaciones.');
+  String get vozAutomacaoFalhou => _t(
+      'Não foi possível criar a automação. Tente de novo.',
+      'The automation could not be created. Try again.',
+      '无法创建自动化，请重试。',
+      "Impossible de créer l'automatisation. Réessayez.",
+      'No se pudo crear la automatización. Inténtalo de nuevo.');
   String get vozDitado =>
       _t('Ditado', 'Dictation', '听写', 'Dictée', 'Dictado');
   String get vozDitadoExplica => _t(

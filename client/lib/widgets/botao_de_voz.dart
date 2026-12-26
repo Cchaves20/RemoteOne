@@ -19,13 +19,12 @@ import '../theme.dart';
 import 'painel_de_voz.dart';
 import 'plano.dart';
 
-/// Se o botão existe para este computador: Windows ou Mac, e só com o app em
-/// português — o modelo, as regras e as frases do computador são em português,
-/// e a fala é reconhecida em português. Um Mac com Intel mostra o botão
-/// apagado, com o motivo, que é o agente quem diz.
+/// Se o botão existe para este computador: Windows, Mac ou Linux, com o app
+/// num idioma que a IA entende (ver [idiomaDaVoz]). Um Mac com Intel mostra o
+/// botão apagado, com o motivo, que é o agente quem diz.
 bool vozCabe(Device device, Strings t) =>
-    const {'windows', 'macos'}.contains(device.os.toLowerCase()) &&
-    t.lang == AppLanguage.ptBr;
+    const {'windows', 'macos', 'linux'}.contains(device.os.toLowerCase()) &&
+    idiomaDaVoz(t) != null;
 
 /// Com qual computador falar quando o pedido vem de fora da tela de controle
 /// (atalho do ícone, microfone do widget): o [pedido], se aceita voz; senão o
@@ -45,6 +44,7 @@ class VozDoComputador extends ChangeNotifier {
     required this.api,
     required this.deviceId,
     required this.ehPago,
+    this.idioma = 'pt',
     this.intervalo = const Duration(seconds: 3),
     this.esperaParaTentarDeNovo = const Duration(seconds: 10),
   });
@@ -56,6 +56,9 @@ class VozDoComputador extends ChangeNotifier {
   /// aberta). Só decide se vale **preparar** o modelo de antemão: quem cobra
   /// é o servidor.
   final bool Function() ehPago;
+
+  /// O idioma do app (ver [idiomaDaVoz]).
+  final String idioma;
 
   /// De quanto em quanto tempo perguntar enquanto baixa.
   final Duration intervalo;
@@ -97,6 +100,9 @@ class VozDoComputador extends ChangeNotifier {
 
   void mudar(EstadoDaVoz novo) {
     if (_fechado) return;
+    // Um agente que não sabe o idioma do app entenderia tudo errado: sem
+    // botão até ele se atualizar.
+    if (!novo.idiomas.contains(idioma)) return;
     final terminouDeBaixar = estado?.baixando == true && novo.pronta;
     estado = novo;
     _acompanhamento?.cancel();
@@ -135,6 +141,8 @@ class BotaoDeVoz extends StatelessWidget {
     required this.fala,
     this.contextoDaTela,
     this.aoFecharPainel,
+    this.programa,
+    this.aoCriarAutomacao,
   });
 
   final VozDoComputador voz;
@@ -148,6 +156,12 @@ class BotaoDeVoz extends StatelessWidget {
   /// Chamado quando o painel de voz fecha (a tela devolve o som do
   /// computador à saída de música; ver `VideoSession.prepararSaidaDeSom`).
   final VoidCallback? aoFecharPainel;
+
+  /// O executável em primeiro plano no computador, para os exemplos do painel.
+  final String? programa;
+
+  /// Chamado quando a pessoa salva uma automação criada por voz.
+  final VoidCallback? aoCriarAutomacao;
 
   /// Criada no primeiro uso: é ela que pede o microfone ao sistema.
   final Fala Function() fala;
@@ -230,6 +244,8 @@ class BotaoDeVoz extends StatelessWidget {
       deviceId: voz.deviceId,
       fala: fala(),
       aoMudarEstado: voz.mudar,
+      programa: programa,
+      aoCriarAutomacao: aoCriarAutomacao,
     );
     aoFecharPainel?.call();
   }

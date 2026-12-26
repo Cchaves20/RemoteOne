@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-26a
+# pedido: 2026-12-26b
 
 jobs:
   linux:
@@ -33,7 +33,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libwayland-dev \
             libgbm-dev libegl-dev libxcb1-dev libclang-dev clang pkg-config at-spi2-core \
-            xvfb openbox zenity dbus-x11 libgomp1 >/dev/null
+            xvfb openbox zenity dbus-x11 libgomp1 libxkbcommon-dev >/dev/null
       - name: Compilar
         working-directory: agent
         run: cargo test --lib --no-run && cargo build
@@ -53,6 +53,7 @@ jobs:
         if: always()
         working-directory: agent
         run: |
+          test -x target/debug/deskside-agent
           export XDG_RUNTIME_DIR=$(mktemp -d)
           dbus-run-session -- xvfb-run -a target/debug/deskside-agent voz \
             "quanto de memória está usando" "todo dia às seis da tarde desliga o computador" 2>&1 | tr '\r' '\n' | grep -v Baixando

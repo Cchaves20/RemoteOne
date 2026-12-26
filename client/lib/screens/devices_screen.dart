@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../config.dart';
 import '../models/automation.dart';
 import '../models/device.dart';
+import '../models/voz.dart';
 import '../services/app_state.dart';
 import '../services/atalhos_do_icone.dart';
 import '../services/fala.dart';
@@ -159,6 +160,21 @@ class _DevicesScreenState extends State<DevicesScreen>
           );
           return;
         }
+        final idioma = idiomaDaVoz(state.t) ?? 'pt';
+        if (idioma != 'pt') {
+          // O Deskside antigo do computador só sabe português. Sem resposta,
+          // segue: o pedido dirá o que houve.
+          final estado = await state.api
+              .estadoDaVoz(d.deviceId)
+              .then<EstadoDaVoz?>((e) => e, onError: (_) => null);
+          if (!mounted) return;
+          if (estado != null && !estado.idiomas.contains(idioma)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(state.t.vozAtualizeOComputador)),
+            );
+            return;
+          }
+        }
         // O modelo começa a subir enquanto a pessoa fala, como na tela de
         // controle. Falhar aqui não importa: o pedido carrega se precisar.
         unawaited(state.api.prepararVoz(d.deviceId).then((_) {}, onError: (_) {}));
@@ -167,7 +183,8 @@ class _DevicesScreenState extends State<DevicesScreen>
           api: state.api,
           t: state.t,
           deviceId: d.deviceId,
-          fala: _fala ??= FalaDoSistema(),
+          fala: _fala ??= FalaDoSistema(() => idiomaDaVoz(state.t) ?? 'pt'),
+          aoCriarAutomacao: state.loadAutomations,
         );
       } finally {
         _rodandoAtalho = false;
