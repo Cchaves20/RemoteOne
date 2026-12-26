@@ -101,7 +101,9 @@
    "order",
    "subscribe",
    "donate",
-   "cart"
+   "cart",
+   "contratar",
+   "contrata"
   ],
   "expressoes": [
    "faz pedido",
@@ -317,5 +319,66 @@
    " ponto com"
   ],
   "do_google": " do google"
+ },
+ "uma_vez": {
+  "_leia": "'Amanhã às oito' é uma vez só, e automação se repete: sem uma palavra de 'repete', criar automação vira aviso.",
+  "palavras": [
+   "hoje",
+   "amanha"
+  ],
+  "expressoes": [
+   "daqui a",
+   "daqui ha"
+  ]
+ },
+ "repete": {
+  "palavras": [
+   "todo",
+   "toda",
+   "todos",
+   "todas",
+   "cada",
+   "sempre",
+   "diariamente",
+   "semanalmente",
+   "automacao",
+   "rotina"
+  ]
+ },
+ "cookies": {
+  "_leia": "O aviso de cookies é um item da página, e não uma recusa.",
+  "aceitar": [
+   "aceita",
+   "aceitar",
+   "aceite",
+   "permite",
+   "permitir"
+  ],
+  "rejeitar": [
+   "recusa",
+   "recusar",
+   "recuse",
+   "rejeita",
+   "rejeitar",
+   "rejeite",
+   "nega",
+   "negar"
+  ],
+  "alvo_aceitar": "aceitar cookies",
+  "alvo_rejeitar": "rejeitar cookies"
+ },
+ "clicar": {
+  "_leia": "'Clica em próximo' é sempre um clique, mesmo que o nome pareça outra coisa.",
+  "comecos": [
+   "clica em",
+   "clica no",
+   "clica na",
+   "clique em",
+   "clique no",
+   "clique na",
+   "clicar em",
+   "clicar no",
+   "clicar na"
+  ]
  }
 }

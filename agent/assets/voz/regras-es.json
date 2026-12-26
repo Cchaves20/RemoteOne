@@ -335,5 +335,60 @@
    " punto com"
   ],
   "do_google": " de google"
+ },
+ "uma_vez": {
+  "palavras": [
+   "hoy"
+  ],
+  "expressoes": [
+   "esta noche",
+   "esta tarde",
+   "manana a las",
+   "manana a la",
+   "manana por la",
+   "dentro de"
+  ]
+ },
+ "repete": {
+  "palavras": [
+   "todo",
+   "toda",
+   "todos",
+   "todas",
+   "cada",
+   "siempre",
+   "diariamente",
+   "semanalmente",
+   "automatizacion",
+   "rutina"
+  ]
+ },
+ "cookies": {
+  "aceitar": [
+   "acepta",
+   "aceptar",
+   "acepte",
+   "permite",
+   "permitir"
+  ],
+  "rejeitar": [
+   "rechaza",
+   "rechazar",
+   "rechace",
+   "niega"
+  ],
+  "alvo_aceitar": "aceptar cookies",
+  "alvo_rejeitar": "rechazar cookies"
+ },
+ "clicar": {
+  "comecos": [
+   "haz clic en el",
+   "haz clic en la",
+   "haz clic en",
+   "haz click en",
+   "clic en",
+   "da clic en",
+   "dale clic a"
+  ]
  }
 }

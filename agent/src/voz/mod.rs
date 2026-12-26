@@ -447,23 +447,44 @@ fn nome(opcao: &serde_json::Value) -> &str {
 
 /// O esquema curto, derivado de `esquema.json`.
 pub fn esquema_curto() -> serde_json::Value {
-    let itens: Vec<serde_json::Value> = opcoes()
-        .iter()
-        .map(|o| {
-            let campos = campos(o);
-            let mut prefixo = vec![serde_json::json!({"const": nome(o)})];
-            prefixo.extend(campos.iter().map(|c| o["properties"][c].clone()));
-            // Tamanho fixo por mínimo e máximo: o llama-server não aceita
-            // "items": false.
-            serde_json::json!({
-                "type": "array",
-                "prefixItems": prefixo,
-                "minItems": 1 + campos.len(),
-                "maxItems": 1 + campos.len(),
-            })
+    let curta = |o: &serde_json::Value| {
+        let campos = campos(o);
+        let mut prefixo = vec![serde_json::json!({"const": nome(o)})];
+        prefixo.extend(campos.iter().map(|c| o["properties"][c].clone()));
+        // Tamanho fixo por mínimo e máximo: o llama-server não aceita
+        // "items": false.
+        serde_json::json!({
+            "type": "array",
+            "prefixItems": prefixo,
+            "minItems": 1 + campos.len(),
+            "maxItems": 1 + campos.len(),
         })
-        .collect();
-    serde_json::json!({"type": "array", "minItems": 1, "maxItems": 6, "items": {"oneOf": itens}})
+    };
+    let (criar, comuns): (Vec<_>, Vec<_>) = opcoes()
+        .into_iter()
+        .partition(|o| nome(o) == "criar_automacao");
+    let comum = serde_json::json!({"$ref": "#/$defs/acao"});
+    // Criar uma automação só existe no começo e com pelo menos uma ação
+    // depois: solto, o modelo dava o nome ("fechar o Teams na sexta") e
+    // esquecia o que ela faz. Um tamanho fixo por alternativa, que é o que o
+    // llama-server entende.
+    let mut formas = vec![serde_json::json!({
+        "type": "array", "minItems": 1, "maxItems": 5, "items": comum.clone(),
+    })];
+    for c in &criar {
+        for quantas in 1..=4 {
+            let mut itens = vec![curta(c)];
+            itens.extend(std::iter::repeat_n(comum.clone(), quantas));
+            formas.push(serde_json::json!({
+                "type": "array", "prefixItems": itens,
+                "minItems": 1 + quantas, "maxItems": 1 + quantas,
+            }));
+        }
+    }
+    serde_json::json!({
+        "$defs": {"acao": {"oneOf": comuns.iter().map(curta).collect::<Vec<_>>()}},
+        "oneOf": formas,
+    })
 }
 
 /// Ações no formato longo (dos exemplos) → curto.
@@ -1340,11 +1361,19 @@ mod tests {
             !texto.contains("false"),
             "o llama-server recusa schema false"
         );
+        let comuns = e["$defs"]["acao"]["oneOf"].as_array().unwrap();
+        assert_eq!(comuns.len(), opcoes().len() - 1);
+        assert!(!comuns
+            .iter()
+            .any(|o| o["prefixItems"][0]["const"] == "criar_automacao"));
+        // A automação vem primeiro e nunca sozinha.
+        let com_automacao = &e["oneOf"][1];
         assert_eq!(
-            e["items"]["oneOf"].as_array().unwrap().len(),
-            opcoes().len()
+            com_automacao["prefixItems"][0]["prefixItems"][0]["const"],
+            "criar_automacao"
         );
-        let pesquisar = &e["items"]["oneOf"][0];
+        assert_eq!(com_automacao["minItems"], 2);
+        let pesquisar = &comuns[0];
         assert_eq!(pesquisar["prefixItems"][0]["const"], "pesquisar");
         assert_eq!(pesquisar["minItems"], 3);
     }

@@ -58,6 +58,22 @@ struct Palavras {
     palavras: HashSet<String>,
 }
 
+/// O aviso de cookies de um site.
+#[derive(Deserialize)]
+struct Cookies {
+    aceitar: HashSet<String>,
+    rejeitar: HashSet<String>,
+    alvo_aceitar: String,
+    alvo_rejeitar: String,
+}
+
+/// Os começos que só querem dizer clique ("clica em"), do mais longo para o
+/// mais curto quando um contém o outro.
+#[derive(Deserialize)]
+struct Clicar {
+    comecos: Vec<String>,
+}
+
 /// "escreve oi **e manda**": a palavra que liga e as que pedem para enviar.
 #[derive(Deserialize)]
 struct Enviar {
@@ -87,6 +103,10 @@ struct Regras {
     apontar: Apontar,
     pede_site: HashSet<String>,
     pede_busca: Palavras,
+    uma_vez: Lista,
+    repete: Palavras,
+    cookies: Cookies,
+    clicar: Clicar,
     enviar: Enviar,
     email: Email,
     nome_do_site: NomeDoSite,
@@ -314,6 +334,66 @@ pub fn resolver_site(site: &str) -> Option<String> {
     valido.then_some(bruto)
 }
 
+/// O que a própria frase já decide, qualquer que seja a resposta do modelo.
+fn corrigir(frase: &str, acoes: Vec<Acao>) -> Vec<Acao> {
+    // Dinheiro é com a trava, em `aplicar`.
+    if financeiro(frase) {
+        return acoes;
+    }
+    let r = regras();
+    let n = normalizar(frase);
+    let palavras: Vec<&str> = n.split(' ').collect();
+    // O aviso de cookies: o modelo às vezes entende "recusa os cookies" como
+    // uma recusa dele.
+    if palavras.iter().any(|p| p.starts_with("cookie"))
+        && matches!(acoes[..], [Acao::Recusar { .. } | Acao::NaoConsigo { .. }])
+    {
+        for (verbos, alvo) in [
+            (&r.cookies.aceitar, &r.cookies.alvo_aceitar),
+            (&r.cookies.rejeitar, &r.cookies.alvo_rejeitar),
+        ] {
+            if palavras.iter().any(|p| verbos.contains(*p)) {
+                return vec![Acao::LerEClicar { alvo: alvo.clone() }];
+            }
+        }
+    }
+    // "Clica em próximo" é um clique, e não a próxima faixa.
+    if matches!(
+        acoes[..],
+        [Acao::Midia { .. }
+            | Acao::Atalho { .. }
+            | Acao::NaoConsigo { .. }
+            | Acao::AbrirLocal { .. }
+            | Acao::AbrirPrograma { .. }
+            | Acao::AbrirSite { .. }]
+    ) {
+        let comeco = r.clicar.comecos.iter().find(|c| {
+            n.strip_prefix(c.as_str())
+                .is_some_and(|x| x.starts_with(' '))
+        });
+        if let Some(c) = comeco {
+            let alvo = frase
+                .split_whitespace()
+                .skip(c.split(' ').count())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !alvo.is_empty() && !alvo_visual(&alvo) {
+                return vec![Acao::LerEClicar { alvo }];
+            }
+        }
+    }
+    // "Amanhã às oito" é uma vez só; automação se repete.
+    if matches!(&acoes[..], [Acao::CriarAutomacao { hora, .. }, ..] if !hora.is_empty())
+        && r.uma_vez.tem(frase)
+        && !palavras.iter().any(|p| r.repete.palavras.contains(*p))
+    {
+        return vec![Acao::NaoConsigo {
+            motivo: "uma vez só".into(),
+        }];
+    }
+    acoes
+}
+
 /// O que o agente faz com a resposta do modelo, sem depender dele.
 ///
 /// `programa` diz se um nome é de um programa instalado (e qual), para "abre o
@@ -328,6 +408,7 @@ pub fn aplicar(
             motivo: motivo.to_string(),
         }]
     };
+    let acoes = corrigir(frase, acoes);
     if acoes.iter().any(|a| matches!(a, Acao::Recusar { .. })) {
         return recusa("envolve dinheiro");
     }
@@ -653,6 +734,70 @@ mod tests {
         assert_eq!(
             aplicar("escreve reunião e enviar relatório", texto, nenhum).len(),
             1
+        );
+    }
+
+    #[test]
+    fn o_que_a_frase_ja_decide() {
+        let clique = |alvo: &str| vec![Acao::LerEClicar { alvo: alvo.into() }];
+        let nao = || vec![Acao::NaoConsigo { motivo: "".into() }];
+        let recusar = || vec![Acao::Recusar { motivo: "".into() }];
+        assert_eq!(
+            aplicar("rejeita todos os cookies", recusar(), nenhum),
+            clique("rejeitar cookies")
+        );
+        assert_eq!(
+            aplicar("clica em Ver mais", nao(), nenhum),
+            clique("Ver mais")
+        );
+        // Cor continua sendo com a pessoa, e dinheiro continua barrado.
+        assert!(matches!(
+            aplicar("clica no botão vermelho", nao(), nenhum)[..],
+            [Acao::NaoConsigo { .. }]
+        ));
+        assert!(matches!(
+            aplicar(
+                "clica em contratar agora",
+                clique("contratar agora"),
+                nenhum
+            )[..],
+            [Acao::Recusar { .. }]
+        ));
+        let automacao = |hora: &str| {
+            vec![
+                Acao::CriarAutomacao {
+                    nome: "x".into(),
+                    hora: hora.into(),
+                    dias: "todos".into(),
+                },
+                Acao::Energia {
+                    comando: crate::voz::acoes::ComandoEnergia::Desligar,
+                },
+            ]
+        };
+        assert!(matches!(
+            aplicar("amanhã às oito desliga o pc", automacao("08:00"), nenhum)[..],
+            [Acao::NaoConsigo { .. }]
+        ));
+        for f in [
+            "todo dia às oito desliga o pc",
+            "toda manhã às oito, começando hoje, desliga o pc",
+        ] {
+            assert_eq!(aplicar(f, automacao("08:00"), nenhum).len(), 2, "{f}");
+        }
+        idioma::usar(Idioma::Es);
+        assert_eq!(
+            aplicar(
+                "todos los días a las ocho de la mañana apaga el pc",
+                automacao("08:00"),
+                nenhum
+            )
+            .len(),
+            2
+        );
+        assert_eq!(
+            aplicar("haz clic en siguiente", nao(), nenhum),
+            clique("siguiente")
         );
     }
 

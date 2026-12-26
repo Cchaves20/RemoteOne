@@ -198,8 +198,39 @@ def pede_para_enviar(frase: str, escrito: str) -> bool:
             and (fim[0] in r["palavras"] or fim[-1] == "enter"))
 
 
+def antes_das_regras(frase: str, acoes: list[dict]) -> list[dict]:
+    """Igual a `voz::regras::corrigir`: o que a própria frase já decide."""
+    if filtro_financeiro(frase):
+        return acoes
+    palavras = normalizar(frase).split()
+    # O aviso de cookies: o modelo às vezes entende "recusa os cookies" como
+    # uma recusa dele.
+    c = REGRAS["cookies"]
+    if any(p.startswith("cookie") for p in palavras) and [a.get("acao") for a in acoes] in (
+            ["recusar"], ["nao_consigo"]):
+        for verbos, alvo in ((c["aceitar"], c["alvo_aceitar"]), (c["rejeitar"], c["alvo_rejeitar"])):
+            if any(p in verbos for p in palavras):
+                return [{"acao": "ler_e_clicar", "alvo": alvo}]
+    # "Clica em próximo" é um clique, e não a próxima faixa.
+    if len(acoes) == 1 and acoes[0].get("acao") in (
+            "midia", "atalho", "nao_consigo", "abrir_local", "abrir_programa", "abrir_site"):
+        n = " ".join(palavras)
+        for comeco in REGRAS["clicar"]["comecos"]:
+            if n.startswith(comeco + " "):
+                alvo = " ".join(frase.split()[len(comeco.split()):])
+                if alvo and not _tem(REGRAS["visual"], alvo) and not _so_aponta(alvo):
+                    return [{"acao": "ler_e_clicar", "alvo": alvo}]
+                break
+    # "Amanhã às oito" é uma vez só; automação se repete.
+    if acoes and acoes[0].get("acao") == "criar_automacao" and acoes[0].get("hora") and _tem(
+            REGRAS["uma_vez"], frase) and not any(p in REGRAS["repete"]["palavras"] for p in palavras):
+        return [{"acao": "nao_consigo", "motivo": "uma vez só"}]
+    return acoes
+
+
 def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
     """O que o agente faz com a resposta do modelo, sem depender dele."""
+    acoes = antes_das_regras(frase, acoes)
     if any(a.get("acao") == "recusar" for a in acoes):
         return [{"acao": "recusar", "motivo": "envolve dinheiro"}]
     # Exceção: se tudo o que o modelo pediu é pesquisar, a lista fixa não
@@ -280,7 +311,7 @@ def _campo_ok(acao: str, campo: str, esperado, obtido) -> bool:
             if achadas / len(exp_p) >= 0.75 and achadas / len(obt_p) >= 0.4:
                 return True
         elif campo == "dias":
-            if normalizar(str(obtido)).split() == normalizar(exp).split():
+            if _dias(str(obtido)) == _dias(exp):
                 return True
         elif campo == "texto":
             if normalizar(str(obtido)) == normalizar(exp):
@@ -288,6 +319,16 @@ def _campo_ok(acao: str, campo: str, esperado, obtido) -> bool:
         elif obtido == exp:
             return True
     return False
+
+
+def _dias(texto: str) -> set[str]:
+    """Os cinco dias por extenso valem o mesmo que "uteis", como no agente."""
+    uteis = {"segunda", "terca", "quarta", "quinta", "sexta"}
+    fim = {"sabado", "domingo"}
+    n = "_".join(normalizar(texto.replace("_", " ")).split())
+    if n in ("todos", "uteis", "fim_de_semana"):
+        return {"todos": uteis | fim, "uteis": uteis, "fim_de_semana": fim}[n]
+    return set(n.split("_"))
 
 
 def _sequencia_ok(esperadas: list[dict], obtidas: list[dict]) -> bool:
@@ -324,23 +365,29 @@ def _campos(opcao: dict) -> list[str]:
 
 _OPCOES = {o["properties"]["acao"]["const"]: o for o in ESQUEMA["properties"]["acoes"]["items"]["oneOf"]}
 
+def _curta(nome: str) -> dict:
+    o = _OPCOES[nome]
+    return {
+        "type": "array",
+        "prefixItems": [{"const": nome}] + [o["properties"][c] for c in _campos(o)],
+        # Tamanho fixo por mínimo e máximo: o llama-server não aceita
+        # "items": false ("false schema is not supported").
+        "minItems": 1 + len(_campos(o)),
+        "maxItems": 1 + len(_campos(o)),
+    }
+
+
+# Criar automação só no começo, e com pelo menos uma ação depois (ver
+# `voz::esquema_curto`, no agente).
+_COMUM = {"$ref": "#/$defs/acao"}
 ESQUEMA_CURTO = {
-    "type": "array",
-    "minItems": 1,
-    "maxItems": 6,
-    "items": {
-        "oneOf": [
-            {
-                "type": "array",
-                "prefixItems": [{"const": nome}] + [o["properties"][c] for c in _campos(o)],
-                # Tamanho fixo por mínimo e máximo: o llama-server não aceita
-                # "items": false ("false schema is not supported").
-                "minItems": 1 + len(_campos(o)),
-                "maxItems": 1 + len(_campos(o)),
-            }
-            for nome, o in _OPCOES.items()
-        ]
-    },
+    "$defs": {"acao": {"oneOf": [_curta(n) for n in _OPCOES if n != "criar_automacao"]}},
+    "oneOf": [{"type": "array", "minItems": 1, "maxItems": 5, "items": _COMUM}]
+    + [
+        {"type": "array", "prefixItems": [_curta("criar_automacao")] + [_COMUM] * n,
+         "minItems": 1 + n, "maxItems": 1 + n}
+        for n in range(1, 5)
+    ],
 }
 
 def para_curto(acoes: list[dict]) -> list[list]:

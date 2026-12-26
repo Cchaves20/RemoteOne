@@ -198,6 +198,13 @@ Privacidade: https://deskside.com.br/privacidade
 > **IA por voz no Mac:** o agente do Mac com a voz foi publicado no site em
 > 24/12, e os textos daqui já citam "Windows ou Mac com chip Apple". Falta colar
 > nas duas lojas, junto da versão nova do app.
+>
+> **Próxima versão (26/12):** a IA passa a funcionar também no Linux e com o app
+> em inglês e em espanhol, cria automações e mostra exemplos. Quando o app, o
+> servidor e os agentes novos estiverem no ar, trocar "Windows ou Mac com chip
+> Apple" por "Windows, Linux ou Mac com chip Apple", "Por enquanto, em
+> português" por "Em português, inglês e espanhol", e "Voice AI (Portuguese
+> only)" nas notas da revisão.
 
 ### Novidades desta versão (até 500)
 Versão com a IA por voz (dezembro de 2026). Publicar junto do servidor e do

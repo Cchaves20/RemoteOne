@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-26a
+# pedido: 2026-12-26b
 
 jobs:
   acerto:
@@ -50,7 +50,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgomp1 >/dev/null
           ~/voz/servidor/llama-server -m ~/voz/modelo.gguf -c 4096 -np 1 --port 8080 --device none > /tmp/s.log 2>&1 &
           for i in $(seq 90); do curl -sf http://127.0.0.1:8080/health && break; sleep 2; done
-          FIM=$([ "$IDIOMA" = pt ] || echo "-$IDIOMA")
+          FIM=""; [ "$IDIOMA" = pt ] || FIM="-$IDIOMA"
           for f in "frases$FIM" "frases$FIM-validacao"; do
             python3 scripts/ia-voz/comparar.py --idioma "$IDIOMA" --frases "scripts/ia-voz/$f.jsonl" \
               --parte "$PARTE" --nome "$f $PARTE" -v --tempo-limite 300 2>&1 | tr '\r' '\n' | grep -vE '^[0-9]+/[0-9]+$'

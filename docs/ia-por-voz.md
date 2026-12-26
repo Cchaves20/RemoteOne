@@ -2,8 +2,8 @@
 
 Botão de microfone na tela de controle remoto: a pessoa fala livremente
 ("procura receita de bolo no YouTube", "aumenta o som") e o computador faz.
-Sem palavras fixas. Recurso do plano pago, para computadores Windows e Macs com chip
-Apple.
+Sem palavras fixas. Recurso do plano pago, para computadores Windows, Macs com
+chip Apple e Linux, em português, inglês e espanhol.
 
 Tudo é gratuito para o Deskside: a voz vira texto no celular, e quem entende o
 pedido é um modelo aberto pequeno rodando no computador do usuário. Nenhuma IA
@@ -29,16 +29,25 @@ para onde o cursor estiver no computador, sem passar pela IA, com um espaço
 entre uma frase e outra, e o painel volta a ouvir sozinho. Toque no
 microfone encerra. Número de cartão continua recusado.
 
+**Exemplos.** Enquanto a pessoa não fala, o painel mostra três frases que
+combinam com o programa que está na frente do computador (navegador, música,
+editor de texto ou nenhum destes). Tocar em uma faz o mesmo que falar.
+
+**Criar automação.** "Todo dia às 18h, desliga o computador" ou "cria uma
+automação chamada modo leitura que abre o Word e tira o som": a IA monta, o app
+mostra o nome, o horário e os passos, e **só salva com o toque** em "Criar
+automação". Ver "Automação criada por voz", abaixo.
+
 **Sem abrir a tela de controle.** Segurar o ícone do app mostra "Falar com o
-computador" (quando algum computador pareado é Windows ou Mac), e o widget mostra um
-microfone ao lado do nome do computador (Windows ou Mac, e plano com voz). Os dois
+computador" (quando algum computador pareado aceita a voz), e o widget mostra um
+microfone ao lado do nome do computador (plano com voz). Os dois
 abrem o painel de voz na lista de computadores, depois do desbloqueio do app.
 O atalho do ícone fala com o último computador usado (senão, o primeiro
 online); o widget, com o computador dele.
 
 ## Peças
 
-**Celular.** Reconhecimento de voz do próprio sistema, em português. Só o texto
+**Celular.** Reconhecimento de voz do próprio sistema, no idioma do app. Só o texto
 sai do celular. Permissão de microfone pedida no primeiro uso do botão.
 
 **Servidor.** Repassa a mensagem `comando_de_voz` (id + texto) ao agente, como
@@ -277,6 +286,65 @@ mas não avisa que não envia).
 Limites: com o iCloud Drive ligado, o TextEdit pode abrir numa janela de
 escolher arquivo, e o texto não teria onde cair; uma linha do Finder é
 selecionada, e não aberta (precisaria de dois cliques, como no Windows).
+
+## Linux (incluído em 26/12)
+
+O mesmo modelo e as mesmas travas. O que muda:
+
+| Parte | No Linux |
+|---|---|
+| Servidor | llama.cpp b13418 (`bin-ubuntu-vulkan`, x64 e ARM64): na placa dedicada, ou no processador. Exige glibc 2.34 (Ubuntu 22.04, Debian 12 em diante) e os pacotes `libgomp1` e `libssl3`; se faltarem, o aviso diz, antes de baixar o modelo |
+| Não ficar órfão | o mesmo vigia (`sh`) do Mac |
+| Ler e clicar | AT-SPI, a via do leitor de tela Orca, por D-Bus (`acessibilidade_linux.rs`). Funciona no Wayland e no X11 porque aciona o item pela própria acessibilidade, sem o mouse |
+| Chrome, Edge, Brave | só publicam a página quando abertos com `--force-renderer-accessibility`. A IA os abre assim; um que já estava aberto precisa ser reaberto, e o aviso diz isso |
+| Programas do GNOME novo (GTK 4) | não marcam a janela da frente: ela é a que tem o cursor |
+| Trazer um programa para a frente | abre de novo pelo atalho, que é o que o Wayland permite |
+| Pastas e telas | `xdg-user-dir`; `gnome-control-center` ou `systemsettings` (KDE) |
+| Tema | `gsettings` (GNOME) ou `plasma-apply-lookandfeel` (KDE) |
+
+Testado sem monitor (Xvfb), com um formulário do GNOME e o Chrome: ler, escrever
+num campo pelo nome, senha e "Comprar agora" barrados, clique
+(`agent/src/voz/no_linux.rs` e `.github/workflows/voz-linux.yml`). **Falta um
+Linux de verdade**, com o celular e no Wayland.
+
+## Idiomas (26/12)
+
+O app manda o idioma em cada pedido (`idioma`: `pt`, `en` ou `es`), e o agente
+atende inteiro nele: instruções e exemplos do modelo, listas das regras fixas,
+nomes de sites e as frases que voltam (`agent/src/voz/idioma.rs`, e os arquivos
+`-en` e `-es` em `agent/assets/voz/`). Os nomes das ações continuam em
+português nos três: o esquema da resposta é um só.
+
+- A trava de dinheiro tem uma lista de frases por idioma. A dos botões
+  ("Comprar", "Buy now", "Tramitar pedido") e a dos endereços valem juntas em
+  qualquer idioma, porque o idioma da página não é o de quem fala.
+- O agente diz quais idiomas entende (`idiomas`, no estado). O app em inglês ou
+  espanhol só mostra o microfone para um agente que saiba o idioma: um antigo
+  leria tudo como português.
+- O começo fixo do pedido é salvo um por idioma. Trocar de idioma restaura o
+  outro em menos de um segundo; a primeira vez em cada um leva o mesmo que a
+  primeira de todas.
+- Em chinês e francês o microfone não aparece.
+
+## Automação criada por voz (26/12)
+
+O modelo responde `criar_automacao(nome, hora, dias)` e, em seguida, as ações
+comuns. O agente (`agent/src/voz/automacao.rs`) troca cada uma pelo passo de
+automação equivalente e devolve a proposta (`desfecho: automacao`); o app a
+salva por `POST /automations`, presa àquele computador, com as conferências e
+o limite de plano de sempre.
+
+Entram: abrir e fechar programas ("fecha tudo" também), mídia, volume, brilho,
+atalhos, texto e energia. Pesquisar, abrir site e clicar não entram, e o aviso
+diz isso. "Daqui a dez minutos" e "amanhã às oito" viram aviso: as automações
+se repetem, e desligar na hora seria pior.
+
+## Conferir o que foi escrito (26/12)
+
+Depois de colar um texto, o agente lê o campo em foco e, se tiver certeza de que
+nada mudou, avisa em vez de dizer "Digitando...". Só tem certeza quando o
+programa informa o conteúdo antes e depois; campo que não se deixa ler, ou que se
+diz vazio (Google Docs), segue como antes.
 
 ## Situação (17/12)
 

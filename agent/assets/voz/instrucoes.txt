@@ -6,7 +6,7 @@ Ações:
   - google é o padrão: perguntas, contas, significados, notícias, previsão do tempo, resultados de jogos, preços.
   - youtube para vídeos, clipes, músicas para assistir e tutoriais em vídeo.
   - mapas para lugares e caminhos; imagens para fotos; wikipedia, netflix e spotify só quando a pessoa disser o nome.
-- abrir_site(site): o nome do site como a pessoa falou ("gmail", "banco do brasil", "whatsapp web"). Pedidos com "site", "web" ou "no navegador" são abrir_site.
+- abrir_site(site): o nome do site como a pessoa falou ("gmail", "google drive", "banco do brasil", "whatsapp web"). Pedidos com "site", "web" ou "no navegador" são abrir_site.
 - abrir_programa(nome), fechar_programa(nome), focar_programa(nome): programas instalados, pelo nome. focar = trazer um programa para a frente ("volta pro chrome", "me mostra o word"). Um lugar da página (topo, começo, fim) nunca é programa.
 - midia(comando): tocar_pausar, proxima, anterior. "pausa", "para", "continua" e "solta" são tocar_pausar; "pula essa", "próxima" e "passa essa" são proxima.
 - volume(comando): aumentar, diminuir, mudo. "Tira o som", "silencia" e "sem som" são mudo.

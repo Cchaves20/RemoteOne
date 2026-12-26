@@ -257,5 +257,53 @@
    " dot com"
   ],
   "do_google": " from google"
+ },
+ "uma_vez": {
+  "palavras": [
+   "today",
+   "tomorrow",
+   "tonight"
+  ],
+  "expressoes": [
+   "this evening",
+   "this afternoon",
+   "later today"
+  ]
+ },
+ "repete": {
+  "palavras": [
+   "every",
+   "each",
+   "always",
+   "daily",
+   "weekly",
+   "weekdays",
+   "weekday",
+   "weekends",
+   "automation",
+   "routine"
+  ]
+ },
+ "cookies": {
+  "aceitar": [
+   "accept",
+   "allow"
+  ],
+  "rejeitar": [
+   "reject",
+   "decline",
+   "refuse",
+   "deny"
+  ],
+  "alvo_aceitar": "accept cookies",
+  "alvo_rejeitar": "reject cookies"
+ },
+ "clicar": {
+  "comecos": [
+   "click on the",
+   "click on",
+   "click the",
+   "click"
+  ]
  }
 }
