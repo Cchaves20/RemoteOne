@@ -2,7 +2,7 @@
 
 ## webrtc 0.21.1
 
-Cópia da versão publicada, com **um** acréscimo: o repasse (TURN) por TCP.
+Cópia da versão publicada, com o repasse (TURN) por TCP e um conserto.
 
 Na versão publicada, o repassador só conhece UDP: uma URL
 `turn:...?transport=tcp` é pulada com o aviso "Skipping unsupported non-UDP
@@ -24,6 +24,12 @@ faltava a camada de cima. O que mudou, e é tudo:
 - `src/peer_connection/driver.rs`: depois da coleta, registra os fluxos TCP
   do repassador no transporte TCP.
 - `src/peer_connection/transport/mod.rs`: a declaração do módulo.
+- **O celular que some no Windows** (26/12): `tcp_transport.rs` lia de novo,
+  para sempre, uma conexão TCP que o outro lado derrubou
+  (`tcp_read_error_is_transient`), e o laço do condutor (`driver.rs`) girava
+  sem dar a vez: o agente inteiro parava, com um núcleo a 100%. Agora a conexão
+  derrubada é fechada, e o laço dá a vez a cada 64 voltas. Vale avisar o
+  webrtc-rs: é um defeito da versão publicada.
 - `Cargo.toml`: sem os exemplos, os testes de integração e as dependências
   deles, que não vieram junto.
 

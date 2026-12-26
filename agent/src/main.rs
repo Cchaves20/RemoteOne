@@ -127,6 +127,11 @@ fn parse_args(args: &[String]) -> Cmd {
             atualizado: false,
             abrir: false,
         },
+        // Entra no lugar de um agente que parou (ver `batida.rs`).
+        Some(a) if a == deskside_agent::batida::ARG_RECOMECAR => Cmd::Run {
+            atualizado: false,
+            abrir: false,
+        },
         Some("abrir") => Cmd::Run {
             atualizado: false,
             abrir: true,
@@ -241,6 +246,7 @@ async fn laco_de_conexao(
     loop {
         // `stream` é clonado a cada tentativa: a config carrega a lista de
         // servidores STUN, então não é mais `Copy`.
+        deskside_agent::batida::bater();
         let erro = client::run(
             &url,
             &identity,
@@ -431,7 +437,18 @@ fn main() {
     //
     // `_guarda` e não `_`: o sublinhado sozinho descartaria o guarda na hora,
     // liberando o nome de volta - o oposto do que se quer.
-    let _guarda = match deskside_agent::instance::reivindicar() {
+    let recomecando =
+        std::env::args().nth(1).as_deref() == Some(deskside_agent::batida::ARG_RECOMECAR);
+    let mut inicio = deskside_agent::instance::reivindicar();
+    // O parado leva até uns 5 s para sair.
+    for _ in 0..20 {
+        if !recomecando || !matches!(inicio, deskside_agent::instance::Start::JaRodando) {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        inicio = deskside_agent::instance::reivindicar();
+    }
+    let _guarda = match inicio {
         deskside_agent::instance::Start::JaRodando => {
             println!("O Deskside já está rodando neste computador.");
             return;
@@ -566,6 +583,7 @@ fn main() {
         deskside_agent::atualizacao::limpar_sobras();
     }
     deskside_agent::atualizacao::vigiar(estado.clone());
+    deskside_agent::batida::vigiar();
     // O codec H.264 da Cisco, se ainda não estiver na pasta: baixa em segundo
     // plano, para a primeira sessão de vídeo já o encontrar pronto.
     deskside_agent::codec_cisco::preparar();

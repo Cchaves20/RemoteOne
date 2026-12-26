@@ -1,5 +1,5 @@
 use crate::peer_connection::driver::PeerConnectionDriverEvent;
-use crate::peer_connection::transport::{TcpReadResult, is_retryable_socket_recv_error};
+use crate::peer_connection::transport::TcpReadResult;
 use crate::runtime::{AsyncTcpListener, AsyncTcpStream, Runtime, Sender};
 use bytes::BytesMut;
 use futures::FutureExt;
@@ -24,6 +24,20 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const TCP_READ_BUF_LEN: usize = 4096;
+
+/// Deskside: se vale a pena ler de novo depois deste erro.
+///
+/// A versão publicada usava aqui a lista do UDP (`is_retryable_socket_recv_error`),
+/// em que "conexão reiniciada" é passageira: lá é só um pacote que não achou a
+/// porta. Num TCP, é o fim da conexão. No Linux a leitura seguinte devolve zero
+/// e o fluxo é fechado, mas no Windows o mesmo erro volta para sempre, na hora:
+/// o condutor girava sem dar a vez a ninguém, e o runtime inteiro parava.
+pub(crate) fn tcp_read_error_is_transient(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+    )
+}
 
 pub(crate) type TcpAcceptResult = (
     SocketAddr,
@@ -271,7 +285,7 @@ impl RTCTcpTransport {
                 err,
                 buf: _,
             } => {
-                if is_retryable_socket_recv_error(&err) {
+                if tcp_read_error_is_transient(&err) {
                     trace!("Transient TCP read error on {:?}: {}", four_tuple, err);
                     if let Some(stream) = self.streams.get(&four_tuple).cloned() {
                         self.arm_read(four_tuple, stream);
@@ -363,5 +377,59 @@ impl RTCTcpTransport {
                 }
             }));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Uma conexão derrubada, como o Windows a mostra: o mesmo erro a cada leitura.
+    #[derive(Debug)]
+    struct Derrubada;
+
+    impl AsyncTcpStream for Derrubada {
+        fn read<'a, 'b>(
+            &'a self,
+            _buf: &'b mut [u8],
+        ) -> Pin<Box<dyn Future<Output = io::Result<usize>> + Send + 'b>>
+        where
+            'a: 'b,
+        {
+            Box::pin(async { Err(io::ErrorKind::ConnectionReset.into()) })
+        }
+
+        fn write_all<'a, 'b>(
+            &'a self,
+            _buf: &'b [u8],
+        ) -> Pin<Box<dyn Future<Output = io::Result<()>> + Send + 'b>>
+        where
+            'a: 'b,
+        {
+            Box::pin(async { Err(io::ErrorKind::ConnectionReset.into()) })
+        }
+
+        fn local_addr(&self) -> io::Result<SocketAddr> {
+            Ok("127.0.0.1:1".parse().unwrap())
+        }
+
+        fn peer_addr(&self) -> io::Result<SocketAddr> {
+            Ok("127.0.0.1:2".parse().unwrap())
+        }
+    }
+
+    #[test]
+    fn conexao_derrubada_nao_e_lida_de_novo() {
+        use futures::StreamExt;
+        let four_tuple = FourTuple {
+            local_addr: "127.0.0.1:1".parse().unwrap(),
+            peer_addr: "127.0.0.1:2".parse().unwrap(),
+        };
+        let mut transporte = RTCTcpTransport::new(HashMap::new());
+        transporte.register_stream(four_tuple, Arc::new(Derrubada));
+        let res = futures::executor::block_on(transporte.read_futures.next()).unwrap();
+        assert!(transporte.on_read(Instant::now(), res).is_empty());
+        assert!(!transporte.has_stream_for(&four_tuple));
+        assert!(transporte.read_futures.is_empty());
     }
 }

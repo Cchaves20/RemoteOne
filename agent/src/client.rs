@@ -651,6 +651,7 @@ pub async fn run(
                     crate::mudo::sem_ninguem();
                     return Err("servidor parou de responder".into());
                 }
+                crate::batida::bater();
                 let hb = serde_json::to_string(&ClientMessage::Heartbeat)?;
                 ws.send(Message::text(hb)).await?;
                 for recibo in recibos_a_mandar(agenda, &mut recibos_mandados) {

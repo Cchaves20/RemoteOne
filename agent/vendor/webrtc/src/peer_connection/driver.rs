@@ -831,8 +831,19 @@ where
             .max()
             .unwrap_or(UDP_RECV_BUF_LEN);
         let mut burst_buf = vec![0u8; burst_buf_len];
+        // Deskside: ver logo abaixo.
+        let mut voltas: u32 = 0;
 
         loop {
+            // Deskside: dá a vez de tempos em tempos. Se algo neste laço ficar
+            // sempre pronto (já aconteceu, ver `tcp_read_error_is_transient`),
+            // ele não pode prender a thread: no tokio, a que gira pode ser a
+            // que olha a rede e os relógios de todos os outros.
+            voltas = voltas.wrapping_add(1);
+            if voltas % 64 == 0 {
+                self.inner.runtime.yield_now().await;
+            }
+
             // Shutdown safety-net. `close()`/`Drop` set this flag and best-effort
             // wake the driver with a `Close` event. If that wake was dropped (a
             // momentarily full channel), this check still guarantees the loop —
