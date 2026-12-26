@@ -1,0 +1,56 @@
+# O celular que some no meio do vídeo não pode deixar o agente preso (visto num
+# MateBook em 26/12: um núcleo a 100% e o computador offline para sempre). Só
+# aparece no Windows, onde uma conexão TCP derrubada devolve o mesmo erro a cada
+# leitura.
+#
+# Só roda quando este arquivo ou a biblioteca de vídeo muda.
+
+name: Celular que some
+
+on:
+  push:
+    paths:
+      - ".github/workflows/agente-queda.yml"
+      - "agent/vendor/webrtc/**"
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+# pedido: 2026-12-26a
+
+jobs:
+  queda:
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [windows-latest, windows-11-arm, ubuntu-latest]
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+          shared-key: agente-queda
+          cache-on-failure: true
+      - name: Preparar o Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libwayland-dev \
+            libgbm-dev libegl-dev libxcb1-dev libclang-dev clang pkg-config libxkbcommon-dev >/dev/null
+      - name: Compilar
+        working-directory: agent
+        run: cargo test --lib --no-run
+      - name: Leitura de uma conexão derrubada
+        if: always()
+        timeout-minutes: 3
+        working-directory: agent
+        run: cargo test --lib leitura_de_conexao_tcp_derrubada -- --ignored --nocapture
+      - name: Celular que some
+        if: always()
+        timeout-minutes: 5
+        working-directory: agent
+        run: cargo test --lib celular_que_some -- --ignored --nocapture

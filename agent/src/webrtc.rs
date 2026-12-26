@@ -1213,6 +1213,7 @@ mod tests {
                     rtp: rtp_tx,
                 }))
                 .with_udp_addrs(vec!["0.0.0.0:0"])
+                .with_tcp_addrs(vec!["0.0.0.0:0"])
                 .build()
                 .await
                 .unwrap(),
@@ -1802,40 +1803,165 @@ mod tests {
     /// Cobre o caminho inteiro — codificador → faixa → RTP/DTLS → receptor —
     /// que é justamente o que não dá para verificar por partes. Roda no Linux,
     /// sem tela e sem Windows, porque o quadro é sintético.
-    /// O celular que some (app fechado, sem sinal) não pode travar quem fecha a
-    /// sessão depois: é o laço que fala com o servidor.
-    #[tokio::test(flavor = "multi_thread")]
+    async fn servidor_turn(
+        ouvinte: tokio::net::TcpListener,
+    ) -> tokio::task::JoinHandle<turn::server::Server> {
+        let lidos_no_servidor = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let ip_do_repasse = ip_da_rede()
+            .await
+            .unwrap_or(std::net::IpAddr::from([127, 0, 0, 1]));
+        tokio::spawn(async move {
+            let (fluxo, _) = ouvinte.accept().await.unwrap();
+            turn::server::Server::new(turn::server::config::ServerConfig {
+                conn_configs: vec![turn::server::config::ConnConfig {
+                    conn: Arc::new(ServidorTcp::sobre(fluxo, lidos_no_servidor)),
+                    relay_addr_generator: Box::new(
+                        turn::relay::relay_static::RelayAddressGeneratorStatic {
+                            relay_address: ip_do_repasse,
+                            address: ip_do_repasse.to_string(),
+                            net: Arc::new(webrtc_util::vnet::net::Net::new(None)),
+                        },
+                    ),
+                }],
+                realm: "deskside".to_owned(),
+                auth_handler: Arc::new(Senha),
+                channel_bind_timeout: Duration::from_secs(0),
+                alloc_close_notify: None,
+            })
+            .await
+            .unwrap()
+        })
+    }
+
+    /// O que cada sistema devolve ao ler, várias vezes, uma conexão TCP que o
+    /// outro lado derrubou. No Windows, o mesmo erro sempre: por isso ele não
+    /// pode ser tratado como passageiro (ver `tcp_transport.rs`, na cópia da
+    /// `webrtc`).
+    #[tokio::test]
     #[ignore]
-    async fn celular_que_some_nao_trava_o_fechamento() {
-        let (mut agent, mut signals) = video();
-        let mut app = app_peer().await;
+    async fn leitura_de_conexao_tcp_derrubada() {
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endereco = ouvinte.local_addr().unwrap();
+        let (daqui, de_la) =
+            tokio::join!(tokio::net::TcpStream::connect(endereco), ouvinte.accept());
+        let (daqui, (de_la, _)) = (daqui.unwrap(), de_la.unwrap());
+        // Fechar com algo por ler manda um RST, e não um fim comum.
+        daqui.writable().await.unwrap();
+        daqui.try_write(&[1; 64]).unwrap();
+        de_la.readable().await.unwrap();
+        drop(de_la);
+        for i in 0..6 {
+            let lido = tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    daqui.readable().await?;
+                    match daqui.try_read(&mut [0; 64]) {
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                        outro => return outro,
+                    }
+                }
+            })
+            .await;
+            println!("leitura {i}: {lido:?}");
+        }
+    }
+
+    /// O celular que some (app fechado, sem sinal) não pode travar quem fecha a
+    /// sessão depois: é o laço que fala com o servidor. Leva 40 s.
+    async fn celular_que_some(com_canais: bool, com_turn: bool) {
+        let (tx, mut signals) = mpsc::unbounded_channel();
+        let (input_tx, _input_rx) = mpsc::unbounded_channel();
+        let (perguntas_tx, mut perguntas_rx) = mpsc::unbounded_channel();
+        let (keyframe_tx, _keyframe_rx) = mpsc::unbounded_channel();
+        let (loss_tx, _loss_rx) = mpsc::unbounded_channel();
+        let mut agent =
+            Video::new(tx, input_tx, perguntas_tx, keyframe_tx, loss_tx, vec![]).unwrap();
+        let mut _servidor = None;
+        if com_turn {
+            let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let porta = ouvinte.local_addr().unwrap().port();
+            _servidor = Some(servidor_turn(ouvinte).await);
+            agent.set_ice_servers(vec![crate::protocol::IceServer {
+                urls: vec![format!("turn:127.0.0.1:{porta}?transport=tcp")],
+                username: Some("usuario".to_owned()),
+                credential: Some("senha".to_owned()),
+            }]);
+        }
+        // O "celular" num ambiente só dele: derrubá-lo fecha as portas sem
+        // avisar ninguém, como o app que o sistema matou.
+        let celular = tokio::runtime::Runtime::new().unwrap();
+        let mut app = celular.spawn(app_peer_com_som()).await.unwrap();
+        let mut canais = Vec::new();
+        if com_canais {
+            for nome in [INPUT_CHANNEL, PERGUNTAS_CHANNEL] {
+                canais.push(app.pc.create_data_channel(nome, None).await.unwrap());
+            }
+        }
         conectar(&mut agent, &mut signals, &mut app).await;
         assert!(agent.wants_video());
-        // Sem `close()`: nada é avisado ao outro lado.
-        drop(app);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // O agente responde perguntas o tempo todo: algumas estão a caminho
+        // quando o celular some.
+        let mut respostas = None;
+        if let Some(canal) = canais.last() {
+            canal
+                .send_text(r#"{"id":1,"tipo":"programas_abertos"}"#)
+                .await
+                .unwrap();
+            let recebida = tokio::time::timeout(Duration::from_secs(5), perguntas_rx.recv())
+                .await
+                .expect("a pergunta não chegou")
+                .unwrap();
+            respostas = Some(tokio::spawn(async move {
+                let texto = "x".repeat(20_000);
+                loop {
+                    let _ = recebida.canal.send_text(&texto).await;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            }));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        celular.shutdown_background();
         let inicio = std::time::Instant::now();
         let quadro = EncodedFrame {
             data: [0, 0, 0, 1, 0x65, 1, 2, 3].repeat(4000),
             keyframe: true,
         };
-        let mut pior = Duration::ZERO;
-        while inicio.elapsed() < Duration::from_secs(40) {
-            let t = std::time::Instant::now();
+        while inicio.elapsed() < Duration::from_secs(38) {
             tokio::time::timeout(
                 Duration::from_secs(5),
                 agent.write(&quadro, Duration::from_millis(33)),
             )
             .await
             .unwrap_or_else(|_| panic!("escrita travou aos {:?}", inicio.elapsed()));
-            pior = pior.max(t.elapsed());
             tokio::time::sleep(Duration::from_millis(33)).await;
         }
-        println!("pior escrita: {pior:?}");
         let t = std::time::Instant::now();
         tokio::time::timeout(Duration::from_secs(10), agent.close("s1"))
             .await
             .expect("o fechamento travou");
+        if let Some(r) = respostas {
+            r.abort();
+        }
         println!("fechou em {:?}", t.elapsed());
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore]
+    async fn celular_que_some_simples() {
+        celular_que_some(false, false).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore]
+    async fn celular_que_some_com_canais() {
+        celular_que_some(true, false).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore]
+    async fn celular_que_some_com_turn() {
+        celular_que_some(true, true).await;
     }
 
     #[tokio::test]
