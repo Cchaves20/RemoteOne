@@ -1,5 +1,5 @@
 {
- "_leia": "Usado pelo agente (src/voz/regras.rs) e por scripts/ia-voz/comparar.py. Palavras e expressões já normalizadas: minúsculas, sem acento.",
+ "_leia": "Usado pelo agente (src/voz/regras.rs) e por scripts/ia-voz/comparar.py. Palavras e expressões já normalizadas: minúsculas, sem acento. Um arquivo por idioma: este é o do português; os outros são regras-en.json e regras-es.json, com os mesmos campos.",
  "financeiro": {
   "palavras": [
    "compra",
@@ -242,5 +242,80 @@
   "web",
   "navegador",
   "pagina"
- ]
+ ],
+ "pede_busca": {
+  "_leia": "Com uma destas na frase, 'pesquisar chatgpt' é mesmo uma busca. Sem nenhuma, uma busca no Google por um site conhecido ('vai pro chatgpt') abre o site.",
+  "palavras": [
+   "procura",
+   "procure",
+   "procurar",
+   "pesquisa",
+   "pesquise",
+   "pesquisar",
+   "busca",
+   "busque",
+   "buscar",
+   "acha",
+   "ache",
+   "achar",
+   "encontra",
+   "encontre",
+   "google",
+   "sobre",
+   "que",
+   "quem",
+   "qual",
+   "quando",
+   "como",
+   "onde"
+  ]
+ },
+ "enviar": {
+  "_leia": "'escreve oi e manda': a IA escreve e avisa que não envia, mesmo se o modelo esquecer do aviso.",
+  "liga": [
+   "e"
+  ],
+  "palavras": [
+   "manda",
+   "mande",
+   "mandar",
+   "envia",
+   "envie",
+   "enviar",
+   "enter"
+  ]
+ },
+ "email": {
+  "_leia": "Um e-mail ditado: 'maria arroba gmail ponto com'.",
+  "arroba": [
+   "arroba"
+  ],
+  "ponto": [
+   "ponto"
+  ]
+ },
+ "nome_do_site": {
+  "_leia": "O que sai do nome do site falado, um grupo por vez.",
+  "prefixos": [
+   [
+    "o ",
+    "a "
+   ],
+   [
+    "site ",
+    "pagina "
+   ],
+   [
+    "do ",
+    "da ",
+    "de "
+   ]
+  ],
+  "sufixos": [
+   " web",
+   " no navegador",
+   " ponto com"
+  ],
+  "do_google": " do google"
+ }
 }

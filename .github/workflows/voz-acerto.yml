@@ -1,0 +1,57 @@
+# Quanto o modelo da IA por voz acerta em cada idioma, com os arquivos de
+# `agent/assets/voz/` como estão (ver `scripts/ia-voz/comparar.py`). As frases
+# são divididas entre máquinas só para terminar logo; os tempos daqui não valem
+# como medida de um computador comum.
+#
+# Baixa 2,5 GB na primeira vez (depois fica no cache do Actions) e só roda
+# quando este arquivo muda: para rodar de novo, mude a linha `pedido`.
+
+name: Acerto da IA por voz
+
+on:
+  push:
+    paths: [".github/workflows/voz-acerto.yml"]
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+# pedido: 2026-12-26a
+
+jobs:
+  acerto:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        idioma: [pt, en, es]
+        parte: ["1/4", "2/4", "3/4", "4/4"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: ~/voz
+          key: voz-qwen3-4b-2507-b13418-arm64
+      - name: Baixar e conferir
+        run: |
+          mkdir -p ~/voz && cd ~/voz
+          valor() { grep -A4 "$1" "$GITHUB_WORKSPACE/agent/src/voz/arquivos.rs" | grep -oE "$2" | head -1; }
+          URL=$(valor "pub const MODELO" 'https://[^"]+'); SOMA=$(valor "pub const MODELO" '[0-9a-f]{64}')
+          [ -f modelo.gguf ] || curl -fL --retry 3 -o modelo.gguf "$URL"
+          echo "$SOMA  modelo.gguf" | sha256sum -c
+          SRV=$(grep -oE 'https://[^"]+ubuntu-vulkan-arm64.tar.gz' "$GITHUB_WORKSPACE/agent/src/voz/arquivos.rs")
+          [ -d servidor ] || { mkdir servidor; curl -fL --retry 3 "$SRV" | tar xz -C servidor --strip-components 1; }
+      - name: Medir
+        env:
+          IDIOMA: ${{ matrix.idioma }}
+          PARTE: ${{ matrix.parte }}
+        run: |
+          sudo apt-get install -y --no-install-recommends libgomp1 >/dev/null
+          ~/voz/servidor/llama-server -m ~/voz/modelo.gguf -c 4096 -np 1 --port 8080 --device none > /tmp/s.log 2>&1 &
+          for i in $(seq 90); do curl -sf http://127.0.0.1:8080/health && break; sleep 2; done
+          FIM=$([ "$IDIOMA" = pt ] || echo "-$IDIOMA")
+          for f in "frases$FIM" "frases$FIM-validacao"; do
+            python3 scripts/ia-voz/comparar.py --idioma "$IDIOMA" --frases "scripts/ia-voz/$f.jsonl" \
+              --parte "$PARTE" --nome "$f $PARTE" -v --tempo-limite 300 2>&1 | tr '\r' '\n' | grep -vE '^[0-9]+/[0-9]+$'
+          done

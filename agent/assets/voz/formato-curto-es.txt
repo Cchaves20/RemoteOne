@@ -1,0 +1,1 @@
+Formato de la respuesta: una lista JSON en la que cada acción es una lista con el nombre y después los argumentos, en el orden de arriba, sin motivo. Ej.: [["pesquisar","youtube","lofi"],["volume","aumentar"]] y [["nao_consigo"]].

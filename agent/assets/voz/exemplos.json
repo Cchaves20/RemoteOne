@@ -129,6 +129,24 @@
   ]
  },
  {
+  "pedido": "abre a aba de comentários",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "aba de comentários"
+   }
+  ]
+ },
+ {
+  "pedido": "recusa os cookies",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "recusar cookies"
+   }
+  ]
+ },
+ {
   "pedido": "clica no quadrado verde",
   "acoes": [
    {
@@ -238,6 +256,49 @@
     "acao": "escrever_em",
     "campo": "assunto",
     "texto": "reunião amanhã"
+   }
+  ]
+ },
+ {
+  "pedido": "todo dia às onze da noite desliga o computador",
+  "acoes": [
+   {
+    "acao": "criar_automacao",
+    "nome": "desligar às 23h",
+    "hora": "23:00",
+    "dias": "todos"
+   },
+   {
+    "acao": "energia",
+    "comando": "desligar"
+   }
+  ]
+ },
+ {
+  "pedido": "cria uma automação chamada modo leitura que abre o word e tira o som",
+  "acoes": [
+   {
+    "acao": "criar_automacao",
+    "nome": "modo leitura",
+    "hora": "",
+    "dias": ""
+   },
+   {
+    "acao": "abrir_programa",
+    "nome": "word"
+   },
+   {
+    "acao": "volume",
+    "comando": "mudo"
+   }
+  ]
+ },
+ {
+  "pedido": "desliga o computador daqui a meia hora",
+  "acoes": [
+   {
+    "acao": "nao_consigo",
+    "motivo": "não faço algo uma vez mais tarde"
    }
   ]
  }

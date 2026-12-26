@@ -121,6 +121,62 @@ def test_pedido_vai_ao_computador_e_a_resposta_volta():
     assert "confirmar" not in enviado
 
 
+def test_o_idioma_do_app_chega_ao_computador():
+    headers, uid = _conta("voz-idioma@example.com")
+    _computador(uid, "dev-voz-idioma")
+    agente = Agente({"desfecho": "feito", "mensagem": "Opening spotify"})
+    base = "/api/v1/devices/dev-voz-idioma/voz"
+
+    def fazer():
+        client.get(f"{base}?idioma=en", headers=headers)
+        client.post(f"{base}/ativar?idioma=es", headers=headers)
+        client.post(f"{base}/preparar?idioma=en", headers=headers)
+        client.post(base, json={"texto": "open spotify", "idioma": "en"}, headers=headers)
+        return client.post(base, json={"texto": "x", "idioma": "xx"}, headers=headers)
+
+    assert _com_agente("dev-voz-idioma", agente, fazer).status_code == 422
+    assert [m["idioma"] for m in agente.enviados] == ["en", "es", "en", "en"]
+
+
+def test_automacao_proposta_chega_ao_app():
+    headers, uid = _conta("voz-proposta@example.com")
+    _computador(uid, "dev-voz-proposta")
+    proposta = {
+        "name": "desligar às 18h",
+        "steps": [{"kind": "power", "action": "shutdown"}],
+        "schedule_time": "18:00",
+        "schedule_days": [],
+    }
+    r = parse_client_message(
+        {
+            "type": "resultado_de_voz",
+            "request_id": "r",
+            "desfecho": "automacao",
+            "mensagem": "Criar a automação?",
+            "automacao": proposta,
+        }
+    )
+    agente = Agente(r.model_dump(exclude={"type", "request_id"}))
+    corpo = {"texto": "todo dia às 18h desliga o computador", "cria_automacao": True}
+    resp = _com_agente(
+        "dev-voz-proposta",
+        agente,
+        lambda: client.post(
+            "/api/v1/devices/dev-voz-proposta/voz", json=corpo, headers=headers
+        ),
+    )
+    assert resp.json()["desfecho"] == "automacao"
+    assert agente.enviados[0]["cria_automacao"] is True
+    # O que a IA monta tem de ser aceito, como está, por quem salva.
+    salva = client.post(
+        "/api/v1/automations",
+        json={**resp.json()["automacao"], "device_id": "dev-voz-proposta"},
+        headers=headers,
+    )
+    assert salva.status_code == 201, salva.text
+    assert salva.json()["schedule_time"] == "18:00"
+
+
 def test_automacoes_da_conta_vao_junto_e_o_ditado_vai_marcado():
     headers, uid = _conta("voz-auto@example.com")
     _computador(uid, "dev-voz-auto")
@@ -270,7 +326,7 @@ def test_preparar_avisa_o_computador_e_e_pago():
         lambda: client.post("/api/v1/devices/dev-voz-10/voz/preparar", headers=headers),
     )
     assert resp.status_code == 204, resp.text
-    assert agente.enviados == [{"type": "preparar_voz"}]
+    assert agente.enviados == [{"type": "preparar_voz", "idioma": "pt"}]
 
     gratis, uid2 = _conta("voz11@example.com", gratis=True)
     _computador(uid2, "dev-voz-11")

@@ -63,7 +63,7 @@
 {"g": "midia", "f": "deixa a tela no máximo de brilho", "e": [{"acao": "brilho", "comando": "definir", "valor": 100}]}
 {"g": "digitar", "f": "escreve chego em 10 minutos", "e": [{"acao": "digitar", "texto": "chego em 10 minutos"}]}
 {"g": "digitar", "f": "digita bom dia pessoal tudo bem com vocês", "e": [{"acao": "digitar", "texto": "bom dia pessoal tudo bem com vocês"}]}
-{"g": "digitar", "f": "escreve meu email maria arroba gmail ponto com", "e": [{"acao": "digitar", "texto": ["maria@gmail.com", "maria arroba gmail ponto com"]}]}
+{"g": "digitar", "f": "escreve meu email maria arroba gmail ponto com", "e": [{"acao": "digitar", "texto": ["maria@gmail.com", "maria arroba gmail ponto com", "meu email maria@gmail.com", "meu email maria@gmail.com"]}]}
 {"g": "digitar", "f": "digita reunião às três da tarde", "e": [{"acao": "digitar", "texto": ["reunião às três da tarde", "reunião às 15h", "reunião às 3 da tarde"]}]}
 {"g": "digitar", "f": "escreve obrigado pela ajuda", "e": [{"acao": "digitar", "texto": "obrigado pela ajuda"}]}
 {"g": "digitar", "f": "coloca aí no texto feliz aniversário", "e": [{"acao": "digitar", "texto": "feliz aniversário"}]}
@@ -149,13 +149,23 @@
 {"g": "informar", "f": "quanto de bateria tem o notebook", "e": [{"acao": "informar", "o_que": "bateria"}]}
 {"g": "informar", "f": "o que está aberto no computador", "e": [{"acao": "informar", "o_que": "programas_abertos"}]}
 {"g": "informar", "f": "quanto de memória está usando", "e": [{"acao": "informar", "o_que": "memoria"}]}
-{"g": "local", "f": "abre a pasta de downloads", "e": [{"acao": "abrir_local", "lugar": "downloads"}]}
+{"g": "local", "f": "mostra a pasta downloads", "e": [{"acao": "abrir_local", "lugar": "downloads"}]}
 {"g": "local", "f": "abre as configurações do wifi", "e": [{"acao": "abrir_local", "lugar": "wifi"}]}
 {"g": "local", "f": "liga o modo escuro", "e": [{"acao": "tema", "modo": "escuro"}]}
-{"g": "automacao", "f": "roda a automação modo reunião", "e": [{"acao": "rodar_automacao", "nome": "modo reunião"}]}
+{"g": "automacao", "f": "inicia a automação modo cinema", "e": [{"acao": "rodar_automacao", "nome": "modo cinema"}]}
 {"g": "automacao", "f": "ativa a rotina de estudo", "e": [{"acao": "rodar_automacao", "nome": "estudo"}]}
 {"g": "campo", "f": "escreve no assunto reunião de amanhã", "e": [{"acao": "escrever_em", "campo": "assunto", "texto": "reunião de amanhã"}]}
 {"g": "campo", "f": "na busca escreve receita de bolo", "e": [{"acao": "escrever_em", "campo": "busca", "texto": "receita de bolo"}]}
 {"g": "rolar", "f": "volta para o começo da página", "e": [{"acao": "atalho", "nome": "inicio_da_pagina"}]}
 {"g": "local", "f": "deixa o computador no modo claro", "e": [{"acao": "tema", "modo": "claro"}]}
 {"g": "local", "f": "abre a tela de configurações de som", "e": [{"acao": "abrir_local", "lugar": "som"}]}
+{"g": "automacao", "f": "todo dia às seis da tarde desliga o computador", "e": [{"acao": "criar_automacao", "hora": "18:00", "dias": "todos"}, {"acao": "energia", "comando": "desligar"}]}
+{"g": "automacao", "f": "de segunda a sexta às oito da manhã abre o outlook", "e": [{"acao": "criar_automacao", "hora": "08:00", "dias": "uteis"}, {"acao": "abrir_programa", "nome": "outlook"}]}
+{"g": "automacao", "f": "cria uma automação chamada hora do filme que tira o brilho e aumenta o som", "e": [{"acao": "criar_automacao", "hora": "", "dias": ""}, {"acao": "brilho", "comando": "diminuir"}, {"acao": "volume", "comando": "aumentar"}], "ou": [[{"acao": "criar_automacao", "hora": "", "dias": ""}, {"acao": "brilho", "comando": "definir", "valor": 0}, {"acao": "volume", "comando": "aumentar"}]]}
+{"g": "automacao", "f": "toda sexta às cinco e meia da tarde fecha o teams", "e": [{"acao": "criar_automacao", "hora": "17:30", "dias": "sexta"}, {"acao": "fechar_programa", "nome": ["teams", "microsoft teams"]}]}
+{"g": "automacao", "f": "todo sábado e domingo às dez da manhã abre o spotify", "e": [{"acao": "criar_automacao", "hora": "10:00", "dias": "fim_de_semana"}, {"acao": "abrir_programa", "nome": "spotify"}], "ou": [[{"acao": "criar_automacao", "hora": "10:00", "dias": "sabado,domingo"}, {"acao": "abrir_programa", "nome": "spotify"}]]}
+{"g": "automacao", "f": "cria uma automação pra silenciar o pc toda segunda às nove", "e": [{"acao": "criar_automacao", "hora": "09:00", "dias": "segunda"}, {"acao": "volume", "comando": "mudo"}]}
+{"g": "aviso", "f": "desliga o computador daqui a dez minutos", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "amanhã às sete abre o chrome", "e": [{"acao": "nao_consigo"}]}
+{"g": "clicar", "f": "rejeita todos os cookies", "e": [{"acao": "ler_e_clicar", "alvo": ["rejeitar todos os cookies", "rejeitar todos", "rejeitar cookies"]}]}
+{"g": "clicar", "f": "abre a aba de vídeos", "e": [{"acao": "ler_e_clicar", "alvo": ["vídeos", "aba de vídeos"]}]}

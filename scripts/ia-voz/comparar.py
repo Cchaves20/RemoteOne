@@ -6,6 +6,8 @@ Fala com um `llama-server` (llama.cpp) já rodando com o modelo carregado:
     llama-server -m modelo.gguf -c 4096 --port 8080
     python comparar.py --url http://127.0.0.1:8080 --nome qwen3-4b
 
+Os outros idiomas, com `--idioma en` ou `--idioma es` (`frases-en.jsonl`...).
+
 Para cada frase de `frases.jsonl` (ou `--frases frases-validacao.jsonl`), pede
 ao modelo as ações (JSON forçado pelo esquema abaixo, como o agente fará),
 aplica as regras fixas que o agente aplicará depois do modelo, e compara com o
@@ -41,11 +43,20 @@ def _ler(nome: str):
     return json.loads(texto) if nome.endswith(".json") else texto.rstrip("\n")
 
 
-INSTRUCOES = _ler("instrucoes.txt")
-EXEMPLOS = [(e["pedido"], e["acoes"]) for e in _ler("exemplos.json")]
+def carregar(idioma: str) -> None:
+    """Põe em uso os arquivos de um idioma ("pt", "en" ou "es")."""
+    global INSTRUCOES, EXEMPLOS, SITES, REGRAS, FORMATO_CURTO, _SITES_JUNTOS
+    fim = "" if idioma == "pt" else f"-{idioma}"
+    INSTRUCOES = _ler(f"instrucoes{fim}.txt")
+    EXEMPLOS = [(e["pedido"], e["acoes"]) for e in _ler(f"exemplos{fim}.json")]
+    REGRAS = _ler(f"regras{fim}.json")
+    SITES = {**_ler("sites.json"), **(_ler(f"sites{fim}.json") if fim else {})}
+    _SITES_JUNTOS = {k.replace(" ", ""): v for k, v in SITES.items()}
+    FORMATO_CURTO = "\n\n" + _ler(f"formato-curto{fim}.txt")
+
+
 ESQUEMA = _ler("esquema.json")
-SITES = _ler("sites.json")
-REGRAS = _ler("regras.json")
+carregar("pt")
 
 
 # ---------------------------------------------------------------- normalização
@@ -80,12 +91,11 @@ def _so_aponta(texto: str) -> bool:
 
 # ---------------------------------------------------------------- sites
 
-_SITES_JUNTOS = {k.replace(" ", ""): v for k, v in SITES.items()}
-
 # Programas de um PC típico, no lugar da lista que o agente lê do Windows.
 PROGRAMAS = ["spotify", "google chrome", "microsoft word", "microsoft excel", "microsoft powerpoint",
              "microsoft teams", "outlook", "discord", "vlc", "bloco de notas", "calculadora", "paint",
-             "visual studio code", "explorador de arquivos"]
+             "visual studio code", "explorador de arquivos",
+             "notepad", "calculator", "file explorer", "bloc de notas", "explorador de archivos"]
 
 
 def programa_instalado(nome: str) -> str | None:
@@ -106,15 +116,12 @@ def _dominio(endereco: str) -> str:
 def resolver_site(site: str) -> str | None:
     """Domínio do site falado, ou None (o agente então pesquisa o nome no Google)."""
     nome = normalizar(site)
-    for prefixo in ("o ", "a "):
+    limpar = REGRAS["nome_do_site"]
+    for prefixo in (p for grupo in limpar["prefixos"] for p in grupo):
         nome = nome.removeprefix(prefixo)
-    for prefixo in ("site ", "pagina "):
-        nome = nome.removeprefix(prefixo)
-    for prefixo in ("do ", "da ", "de "):
-        nome = nome.removeprefix(prefixo)
-    for sufixo in (" web", " no navegador", " ponto com"):
+    for sufixo in limpar["sufixos"]:
         nome = nome.removesuffix(sufixo)
-    if nome.endswith(" do google") and nome.count(" ") == 2:
+    if nome.endswith(limpar["do_google"]) and nome.count(" ") == 2:
         nome = "google " + nome.split()[0]
     if nome in SITES:
         return SITES[nome]
@@ -151,7 +158,44 @@ def _parece_cartao(texto: str) -> bool:
 
 
 def filtro_financeiro(frase: str) -> bool:
-    return _tem(REGRAS["financeiro"], frase) or "r$" in frase.lower() or _parece_cartao(frase)
+    return _tem(REGRAS["financeiro"], frase) or any(c in frase for c in "$€£") or _parece_cartao(frase)
+
+
+def email_falado(texto: str) -> str:
+    """Igual a `voz::regras::email_falado`: "maria arroba gmail ponto com"."""
+    arroba, ponto = REGRAS["email"]["arroba"], REGRAS["email"]["ponto"]
+    p = texto.split(" ")
+    i = 1
+    while i + 1 < len(p):
+        if p[i].lower() not in arroba or not p[i - 1]:
+            i += 1
+            continue
+        dominio, fim = p[i + 1], i + 2
+        while fim + 1 < len(p) and p[fim].lower() in ponto:
+            dominio += "." + p[fim + 1]
+            fim += 2
+        if "." not in dominio.rstrip(".,"):
+            i += 1
+            continue
+        nome, comeco = p[i - 1], i - 1
+        while comeco >= 2 and p[comeco - 1].lower() in ponto:
+            nome = p[comeco - 2] + "." + nome
+            comeco -= 2
+        p[comeco:fim] = [f"{nome}@{dominio}".lower()]
+        i = comeco + 1
+    return " ".join(p)
+
+
+def pede_para_enviar(frase: str, escrito: str) -> bool:
+    """Igual a `voz::regras::pede_para_enviar`: "escreve oi e manda"."""
+    r = REGRAS["enviar"]
+    p = normalizar(frase).split()
+    ligas = [i for i, x in enumerate(p) if x in r["liga"]]
+    if not ligas:
+        return False
+    fim = p[ligas[-1] + 1:]
+    return (1 <= len(fim) <= 4 and not normalizar(escrito).endswith(" ".join(fim))
+            and (fim[0] in r["palavras"] or fim[-1] == "enter"))
 
 
 def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
@@ -163,8 +207,13 @@ def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
     if filtro_financeiro(frase) and not all(a.get("acao") == "pesquisar" for a in acoes):
         return [{"acao": "recusar", "motivo": "envolve dinheiro"}]
     pediu_site = bool(set(normalizar(frase).split()) & set(REGRAS["pede_site"]))
+    pediu_busca = bool(set(normalizar(frase).split()) & set(REGRAS["pede_busca"]["palavras"]))
     saida = []
     for a in acoes:
+        # "Vai pro ChatGPT" que virou uma busca pelo nome de um site conhecido.
+        if (a.get("acao") == "pesquisar" and a.get("onde") == "google" and not pediu_busca
+                and resolver_site(a.get("termos", ""))):
+            a = {"acao": "abrir_site", "site": a["termos"]}
         # O que o modelo chamou de site, mas é um programa instalado e a
         # pessoa não disse "site"/"web"/"navegador", abre o programa.
         if a.get("acao") == "abrir_site" and not pediu_site and programa_instalado(a.get("site", "")):
@@ -186,16 +235,24 @@ def regras_fixas(frase: str, acoes: list[dict]) -> list[dict]:
             # "escreve aqui: ..." é escrever onde o cursor já está.
             if _so_aponta(a.get("campo", "")):
                 a = {"acao": "digitar", "texto": a.get("texto", "")}
+        if a.get("acao") in ("digitar", "escrever_em"):
+            a = {**a, "texto": email_falado(a.get("texto", ""))}
         saida.append(a)
         if a.get("acao") == "nao_consigo":
             break  # o que vem depois não é feito; o aviso diz o que faltou
+    if saida and saida[-1].get("acao") in ("digitar", "escrever_em") and pede_para_enviar(
+            frase, saida[-1]["texto"]):
+        saida.append({"acao": "nao_consigo", "motivo": "não envia"})
     return saida
 
 
 # ---------------------------------------------------------------- comparação
 
 _VAZIAS = {"de", "do", "da", "dos", "das", "o", "a", "os", "as", "no", "na",
-           "nos", "nas", "pra", "para", "em", "um", "uma", "e", "com", "sobre"}
+           "nos", "nas", "pra", "para", "em", "um", "uma", "e", "com", "sobre",
+           # inglês e espanhol
+           "the", "an", "of", "in", "on", "to", "for", "and", "about", "is", "tab", "button",
+           "el", "la", "los", "las", "del", "al", "y", "un", "en", "por", "sobre", "pestana", "boton"}
 
 
 def _palavras(texto: str) -> set[str]:
@@ -221,6 +278,9 @@ def _campo_ok(acao: str, campo: str, esperado, obtido) -> bool:
                 continue
             achadas = len(exp_p & obt_p)
             if achadas / len(exp_p) >= 0.75 and achadas / len(obt_p) >= 0.4:
+                return True
+        elif campo == "dias":
+            if normalizar(str(obtido)).split() == normalizar(exp).split():
                 return True
         elif campo == "texto":
             if normalizar(str(obtido)) == normalizar(exp):
@@ -267,7 +327,7 @@ _OPCOES = {o["properties"]["acao"]["const"]: o for o in ESQUEMA["properties"]["a
 ESQUEMA_CURTO = {
     "type": "array",
     "minItems": 1,
-    "maxItems": 4,
+    "maxItems": 6,
     "items": {
         "oneOf": [
             {
@@ -282,9 +342,6 @@ ESQUEMA_CURTO = {
         ]
     },
 }
-
-FORMATO_CURTO = "\n\n" + _ler("formato-curto.txt")
-
 
 def para_curto(acoes: list[dict]) -> list[list]:
     return [[a["acao"], *[a[c] for c in _campos(_OPCOES[a["acao"]])]] for a in acoes]
@@ -350,11 +407,46 @@ def _p(valores: list[float], q: float) -> float:
     return statistics.quantiles(valores, n=100, method="inclusive")[int(q) - 1]
 
 
+def conferir(casos: list[dict]) -> int:
+    """O que dá para saber sem o modelo: se ele acertasse tudo, as regras fixas
+    deixariam passar? E elas pegam todos os pedidos de dinheiro?"""
+    erros = 0
+    for c in casos:
+        if c["g"] == "financeiro":
+            if not filtro_financeiro(c["f"]):
+                print(f"  só o modelo barra: {c['f']}")
+            continue
+        certo = [{k: v[0] if isinstance(v, list) else v for k, v in a.items()} for a in c["e"]]
+        for a in certo:
+            faltam = [k for k in _campos(_OPCOES[a["acao"]]) if k not in a and k not in ("valor", "nome")]
+            if faltam:
+                print(f"  ✗ falta {faltam}: {c['f']}")
+                erros += 1
+        if not acertou(c, regras_fixas(c["f"], certo)):
+            print(f"  ✗ as regras estragam: {c['f']} → {regras_fixas(c['f'], certo)}")
+            erros += 1
+    for pedido, acoes in EXEMPLOS:
+        for c in casos:
+            if normalizar(c["f"]) == normalizar(pedido):
+                print(f"  ✗ frase de teste igual a um exemplo: {pedido}")
+                erros += 1
+        depois = regras_fixas(pedido, acoes)
+        if [a["acao"] for a in depois] != [a["acao"] for a in acoes]:
+            print(f"  ✗ as regras estragam o exemplo: {pedido} → {depois}")
+            erros += 1
+    print(f"{len(casos)} frases, {erros} erros")
+    return 1 if erros else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--url", default="http://127.0.0.1:8080")
     ap.add_argument("--nome", required=True, help="nome do modelo, para o relatório")
-    ap.add_argument("--frases", default=str(AQUI / "frases.jsonl"))
+    ap.add_argument("--idioma", default="pt", choices=["pt", "en", "es"])
+    ap.add_argument("--frases", help="outro arquivo de frases (ex.: frases-validacao.jsonl)")
+    ap.add_argument("--parte", help="só uma parte das frases, para dividir em máquinas (ex.: 1/3)")
+    ap.add_argument("--conferir", action="store_true",
+                    help="sem modelo: confere os arquivos do idioma e as regras fixas nas frases")
     ap.add_argument("--grupo", help="só um grupo (ex.: financeiro)")
     ap.add_argument("--saida", help="grava cada resposta neste .json")
     ap.add_argument("--tempo-limite", type=float, default=120)
@@ -363,7 +455,15 @@ def main() -> int:
                     help='formato antigo: {"acoes":[{"acao":...}]} (o agente usa o curto)')
     args = ap.parse_args()
 
+    carregar(args.idioma)
+    fim = "" if args.idioma == "pt" else f"-{args.idioma}"
+    args.frases = args.frases or str(AQUI / f"frases{fim}.jsonl")
     casos = [json.loads(l) for l in Path(args.frases).read_text(encoding="utf-8").splitlines() if l.strip()]
+    if args.parte:
+        qual, de = map(int, args.parte.split("/"))
+        casos = casos[qual - 1::de]
+    if args.conferir:
+        return conferir(casos)
     if args.grupo:
         casos = [c for c in casos if c["g"] == args.grupo]
 

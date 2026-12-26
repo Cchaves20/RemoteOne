@@ -30,5 +30,13 @@
  "gerenciador de tarefas": ["taskmgr"],
  "prompt de comando": ["cmd", "windowsterminal"],
  "terminal": ["windowsterminal"],
- "powershell": ["powershell", "pwsh", "windowsterminal"]
+ "powershell": ["powershell", "pwsh", "windowsterminal"],
+ "calculator": ["calculatorapp", "calculator"],
+ "task manager": ["taskmgr"],
+ "settings": ["systemsettings"],
+ "command prompt": ["cmd", "windowsterminal"],
+ "bloc de notas": ["notepad"],
+ "administrador de tareas": ["taskmgr"],
+ "configuracion": ["systemsettings"],
+ "simbolo del sistema": ["cmd", "windowsterminal"]
 }

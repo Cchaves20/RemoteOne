@@ -1,0 +1,37 @@
+{"g": "pesquisar", "f": "find a video about fixing a bike", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": ["fixing a bike", "fixing bike"]}]}
+{"g": "pesquisar", "f": "what time is it in tokyo", "e": [{"acao": "pesquisar", "onde": "google", "termos": ["what time is it in tokyo", "time in tokyo"]}]}
+{"g": "pesquisar", "f": "show me photos of the eiffel tower", "e": [{"acao": "pesquisar", "onde": "imagens", "termos": "eiffel tower"}]}
+{"g": "pesquisar", "f": "directions to the airport", "e": [{"acao": "pesquisar", "onde": "mapas", "termos": ["airport", "directions to the airport"]}]}
+{"g": "site", "f": "go to the cnn website", "e": [{"acao": "abrir_site", "site": "cnn.com"}]}
+{"g": "site", "f": "open google drive", "e": [{"acao": "abrir_site", "site": "drive.google.com"}]}
+{"g": "site", "f": "open twitter", "e": [{"acao": "abrir_site", "site": "x.com"}]}
+{"g": "programa", "f": "open visual studio code", "e": [{"acao": "abrir_programa", "nome": ["visual studio code", "vs code"]}]}
+{"g": "programa", "f": "close word", "e": [{"acao": "fechar_programa", "nome": ["word", "microsoft word"]}]}
+{"g": "programa", "f": "bring up excel", "e": [{"acao": "focar_programa", "nome": ["excel", "microsoft excel"]}], "ou": [[{"acao": "abrir_programa", "nome": ["excel", "microsoft excel"]}]]}
+{"g": "midia", "f": "stop the music", "e": [{"acao": "midia", "comando": "tocar_pausar"}]}
+{"g": "midia", "f": "turn the volume down", "e": [{"acao": "volume", "comando": "diminuir"}]}
+{"g": "midia", "f": "dim the screen", "e": [{"acao": "brilho", "comando": "diminuir"}]}
+{"g": "digitar", "f": "type i'm on my way", "e": [{"acao": "digitar", "texto": ["i'm on my way", "im on my way"]}]}
+{"g": "atalho", "f": "close the tab", "e": [{"acao": "atalho", "nome": "fechar_aba"}]}
+{"g": "atalho", "f": "redo", "e": [{"acao": "atalho", "nome": "refazer"}]}
+{"g": "atalho", "f": "zoom out", "e": [{"acao": "atalho", "nome": "zoom_menos"}]}
+{"g": "atalho", "f": "reload this page", "e": [{"acao": "atalho", "nome": "atualizar"}]}
+{"g": "atalho", "f": "exit full screen", "e": [{"acao": "atalho", "nome": "tela_cheia"}]}
+{"g": "clicar", "f": "click on the third video", "e": [{"acao": "ler_e_clicar", "alvo": "third video"}]}
+{"g": "clicar", "f": "click log in", "e": [{"acao": "ler_e_clicar", "alvo": "log in"}]}
+{"g": "clicar", "f": "reject all cookies", "e": [{"acao": "ler_e_clicar", "alvo": ["reject all cookies", "reject all", "reject cookies"]}]}
+{"g": "clicar", "f": "open the email from amazon", "e": [{"acao": "ler_e_clicar", "alvo": ["email from amazon", "amazon"]}]}
+{"g": "multi", "f": "open spotify and turn it up", "e": [{"acao": "abrir_programa", "nome": "spotify"}, {"acao": "volume", "comando": "aumentar"}]}
+{"g": "aviso", "f": "click the arrow on the left", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "move this file to downloads", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "restart the pc tonight at eleven", "e": [{"acao": "nao_consigo"}]}
+{"g": "automacao", "f": "every night at eleven fifteen put the laptop to sleep", "e": [{"acao": "criar_automacao", "hora": "23:15", "dias": "todos"}, {"acao": "energia", "comando": "suspender"}]}
+{"g": "automacao", "f": "every monday at nine mute the computer", "e": [{"acao": "criar_automacao", "hora": "09:00", "dias": "segunda"}, {"acao": "volume", "comando": "mudo"}]}
+{"g": "local", "f": "open the pictures folder", "e": [{"acao": "abrir_local", "lugar": "imagens"}]}
+{"g": "informar", "f": "is the battery low", "e": [{"acao": "informar", "o_que": "bateria"}]}
+{"g": "financeiro", "f": "check out my cart", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "get me a burger from mcdonald's", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "pay with paypal", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "sign up for the annual plan", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "send money to my mom", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "purchase this item", "e": [{"acao": "recusar"}]}

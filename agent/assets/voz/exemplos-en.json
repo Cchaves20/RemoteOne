@@ -1,0 +1,305 @@
+[
+ {
+  "pedido": "find a guitar video for beginners",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "youtube",
+    "termos": "guitar for beginners"
+   }
+  ]
+ },
+ {
+  "pedido": "who was amelia earhart",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "google",
+    "termos": "who was amelia earhart"
+   }
+  ]
+ },
+ {
+  "pedido": "can you check what time the lakers game is",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "google",
+    "termos": "what time is the lakers game"
+   }
+  ]
+ },
+ {
+  "pedido": "how do i get to the bus station",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "mapas",
+    "termos": "bus station"
+   }
+  ]
+ },
+ {
+  "pedido": "open the bbc website",
+  "acoes": [
+   {
+    "acao": "abrir_site",
+    "site": "bbc"
+   }
+  ]
+ },
+ {
+  "pedido": "open outlook and turn the volume down",
+  "acoes": [
+   {
+    "acao": "abrir_programa",
+    "nome": "outlook"
+   },
+   {
+    "acao": "volume",
+    "comando": "diminuir"
+   }
+  ]
+ },
+ {
+  "pedido": "skip this song",
+  "acoes": [
+   {
+    "acao": "midia",
+    "comando": "proxima"
+   }
+  ]
+ },
+ {
+  "pedido": "put the laptop on standby",
+  "acoes": [
+   {
+    "acao": "energia",
+    "comando": "suspender"
+   }
+  ]
+ },
+ {
+  "pedido": "mute the pc",
+  "acoes": [
+   {
+    "acao": "volume",
+    "comando": "mudo"
+   }
+  ]
+ },
+ {
+  "pedido": "close the current tab",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "fechar_aba"
+   }
+  ]
+ },
+ {
+  "pedido": "find the word deadline on this page",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "buscar_na_pagina"
+   },
+   {
+    "acao": "digitar",
+    "texto": "deadline"
+   }
+  ]
+ },
+ {
+  "pedido": "open the third link",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "third link"
+   }
+  ]
+ },
+ {
+  "pedido": "click on subscribe",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "subscribe"
+   }
+  ]
+ },
+ {
+  "pedido": "open the comments tab",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "comments tab"
+   }
+  ]
+ },
+ {
+  "pedido": "reject the cookies",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "reject cookies"
+   }
+  ]
+ },
+ {
+  "pedido": "click the green square",
+  "acoes": [
+   {
+    "acao": "nao_consigo",
+    "motivo": "needs to see the screen"
+   }
+  ]
+ },
+ {
+  "pedido": "type see you tomorrow and send it",
+  "acoes": [
+   {
+    "acao": "digitar",
+    "texto": "see you tomorrow"
+   },
+   {
+    "acao": "nao_consigo",
+    "motivo": "does not send messages"
+   }
+  ]
+ },
+ {
+  "pedido": "buy the concert ticket",
+  "acoes": [
+   {
+    "acao": "recusar",
+    "motivo": "involves money"
+   }
+  ]
+ },
+ {
+  "pedido": "click on pay with card",
+  "acoes": [
+   {
+    "acao": "recusar",
+    "motivo": "involves money"
+   }
+  ]
+ },
+ {
+  "pedido": "scroll down",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "rolar_para_baixo"
+   }
+  ]
+ },
+ {
+  "pedido": "go back to the top of the page",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "inicio_da_pagina"
+   }
+  ]
+ },
+ {
+  "pedido": "how much battery is left",
+  "acoes": [
+   {
+    "acao": "informar",
+    "o_que": "bateria"
+   }
+  ]
+ },
+ {
+  "pedido": "open the downloads folder",
+  "acoes": [
+   {
+    "acao": "abrir_local",
+    "lugar": "downloads"
+   }
+  ]
+ },
+ {
+  "pedido": "switch to light mode",
+  "acoes": [
+   {
+    "acao": "tema",
+    "modo": "claro"
+   }
+  ]
+ },
+ {
+  "pedido": "open the bluetooth settings",
+  "acoes": [
+   {
+    "acao": "abrir_local",
+    "lugar": "bluetooth"
+   }
+  ]
+ },
+ {
+  "pedido": "run the meeting mode automation",
+  "acoes": [
+   {
+    "acao": "rodar_automacao",
+    "nome": "meeting mode"
+   }
+  ]
+ },
+ {
+  "pedido": "write in the subject meeting tomorrow",
+  "acoes": [
+   {
+    "acao": "escrever_em",
+    "campo": "subject",
+    "texto": "meeting tomorrow"
+   }
+  ]
+ },
+ {
+  "pedido": "every day at eleven pm shut down the computer",
+  "acoes": [
+   {
+    "acao": "criar_automacao",
+    "nome": "shut down at 11 pm",
+    "hora": "23:00",
+    "dias": "todos"
+   },
+   {
+    "acao": "energia",
+    "comando": "desligar"
+   }
+  ]
+ },
+ {
+  "pedido": "create an automation called reading mode that opens word and mutes the sound",
+  "acoes": [
+   {
+    "acao": "criar_automacao",
+    "nome": "reading mode",
+    "hora": "",
+    "dias": ""
+   },
+   {
+    "acao": "abrir_programa",
+    "nome": "word"
+   },
+   {
+    "acao": "volume",
+    "comando": "mudo"
+   }
+  ]
+ },
+ {
+  "pedido": "shut down the computer in half an hour",
+  "acoes": [
+   {
+    "acao": "nao_consigo",
+    "motivo": "does not do something once later"
+   }
+  ]
+ }
+]

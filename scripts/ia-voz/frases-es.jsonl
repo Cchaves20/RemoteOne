@@ -1,0 +1,128 @@
+{"g": "pesquisar", "f": "busca receta de tarta de chocolate en youtube", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": "receta de tarta de chocolate"}]}
+{"g": "pesquisar", "f": "busca en google el precio de la gasolina hoy", "e": [{"acao": "pesquisar", "onde": "google", "termos": "precio de la gasolina hoy"}]}
+{"g": "pesquisar", "f": "pon música para estudiar en youtube", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": "música para estudiar"}]}
+{"g": "pesquisar", "f": "quién ganó el partido de ayer", "e": [{"acao": "pesquisar", "onde": "google", "termos": "quién ganó el partido de ayer"}]}
+{"g": "pesquisar", "f": "busca cómo cambiar una rueda", "e": [{"acao": "pesquisar", "onde": "google", "termos": "cómo cambiar una rueda"}]}
+{"g": "pesquisar", "f": "muéstrame el tráiler de la nueva película de batman", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": "tráiler nueva película de batman"}]}
+{"g": "pesquisar", "f": "busca fotos de playas del caribe", "e": [{"acao": "pesquisar", "onde": "imagens", "termos": "playas del caribe"}]}
+{"g": "pesquisar", "f": "cómo llego al parque del retiro", "e": [{"acao": "pesquisar", "onde": "mapas", "termos": "parque del retiro"}]}
+{"g": "pesquisar", "f": "busca en wikipedia la revolución francesa", "e": [{"acao": "pesquisar", "onde": "wikipedia", "termos": "revolución francesa"}]}
+{"g": "pesquisar", "f": "qué tiempo hará mañana", "e": [{"acao": "pesquisar", "onde": "google", "termos": ["qué tiempo hará mañana", "tiempo mañana"]}]}
+{"g": "pesquisar", "f": "busca stranger things en netflix", "e": [{"acao": "pesquisar", "onde": "netflix", "termos": "stranger things"}]}
+{"g": "pesquisar", "f": "busca rock de los ochenta en spotify", "e": [{"acao": "pesquisar", "onde": "spotify", "termos": ["rock de los ochenta", "rock ochenta"]}]}
+{"g": "pesquisar", "f": "qué significa la palabra efímero", "e": [{"acao": "pesquisar", "onde": "google", "termos": ["qué significa la palabra efímero", "efímero", "significado de efímero"]}]}
+{"g": "pesquisar", "f": "cuánto es el 15 por ciento de 340", "e": [{"acao": "pesquisar", "onde": "google", "termos": ["15 por ciento de 340", "cuánto es el 15 por ciento de 340"]}]}
+{"g": "pesquisar", "f": "dónde está la farmacia más cercana", "e": [{"acao": "pesquisar", "onde": "mapas", "termos": ["farmacia más cercana", "farmacia"]}], "ou": [[{"acao": "pesquisar", "onde": "google", "termos": "farmacia más cercana"}]]}
+{"g": "site", "f": "abre gmail", "e": [{"acao": "abrir_site", "site": "mail.google.com"}]}
+{"g": "site", "f": "entra en la página del banco santander", "e": [{"acao": "abrir_site", "site": "bancosantander.es"}]}
+{"g": "site", "f": "abre whatsapp web", "e": [{"acao": "abrir_site", "site": "web.whatsapp.com"}]}
+{"g": "site", "f": "ve a chatgpt", "e": [{"acao": "abrir_site", "site": "chatgpt.com"}]}
+{"g": "site", "f": "abre netflix", "e": [{"acao": "abrir_site", "site": "netflix.com"}]}
+{"g": "site", "f": "abre el traductor de google", "e": [{"acao": "abrir_site", "site": "translate.google.com"}]}
+{"g": "site", "f": "abre mercado libre", "e": [{"acao": "abrir_site", "site": "mercadolibre.com"}]}
+{"g": "site", "f": "abre instagram en el navegador", "e": [{"acao": "abrir_site", "site": "instagram.com"}]}
+{"g": "programa", "f": "abre spotify", "e": [{"acao": "abrir_programa", "nome": "spotify"}]}
+{"g": "programa", "f": "abre la calculadora", "e": [{"acao": "abrir_programa", "nome": "calculadora"}]}
+{"g": "programa", "f": "abre microsoft word", "e": [{"acao": "abrir_programa", "nome": ["word", "microsoft word"]}]}
+{"g": "programa", "f": "abre el bloc de notas", "e": [{"acao": "abrir_programa", "nome": "bloc de notas"}]}
+{"g": "programa", "f": "cierra chrome", "e": [{"acao": "fechar_programa", "nome": ["chrome", "google chrome"]}]}
+{"g": "programa", "f": "cierra el discord", "e": [{"acao": "fechar_programa", "nome": "discord"}]}
+{"g": "programa", "f": "cambia a excel", "e": [{"acao": "focar_programa", "nome": ["excel", "microsoft excel"]}]}
+{"g": "programa", "f": "vuelve a chrome", "e": [{"acao": "focar_programa", "nome": ["chrome", "google chrome"]}]}
+{"g": "midia", "f": "pausa", "e": [{"acao": "midia", "comando": "tocar_pausar"}]}
+{"g": "midia", "f": "reproduce el vídeo", "e": [{"acao": "midia", "comando": "tocar_pausar"}]}
+{"g": "midia", "f": "siguiente canción", "e": [{"acao": "midia", "comando": "proxima"}]}
+{"g": "midia", "f": "pasa a la siguiente", "e": [{"acao": "midia", "comando": "proxima"}]}
+{"g": "midia", "f": "vuelve a la canción anterior", "e": [{"acao": "midia", "comando": "anterior"}]}
+{"g": "midia", "f": "sube el volumen", "e": [{"acao": "volume", "comando": "aumentar"}]}
+{"g": "midia", "f": "baja el volumen", "e": [{"acao": "volume", "comando": "diminuir"}]}
+{"g": "midia", "f": "silencia el sonido", "e": [{"acao": "volume", "comando": "mudo"}]}
+{"g": "midia", "f": "sube el brillo de la pantalla", "e": [{"acao": "brilho", "comando": "aumentar"}]}
+{"g": "midia", "f": "pon el brillo al 50", "e": [{"acao": "brilho", "comando": "definir", "valor": 50}]}
+{"g": "digitar", "f": "escribe hola qué tal", "e": [{"acao": "digitar", "texto": ["hola qué tal", "hola, ¿qué tal?"]}]}
+{"g": "digitar", "f": "escribe buenos días a todos", "e": [{"acao": "digitar", "texto": "buenos días a todos"}]}
+{"g": "digitar", "f": "escribe mi correo maria arroba gmail punto com", "e": [{"acao": "digitar", "texto": ["maria@gmail.com", "mi correo maria@gmail.com"]}]}
+{"g": "atalho", "f": "cierra esta pestaña", "e": [{"acao": "atalho", "nome": "fechar_aba"}]}
+{"g": "atalho", "f": "abre una pestaña nueva", "e": [{"acao": "atalho", "nome": "nova_aba"}]}
+{"g": "atalho", "f": "vuelve a abrir la pestaña que cerré", "e": [{"acao": "atalho", "nome": "reabrir_aba"}]}
+{"g": "atalho", "f": "ve a la siguiente pestaña", "e": [{"acao": "atalho", "nome": "proxima_aba"}]}
+{"g": "atalho", "f": "pestaña anterior", "e": [{"acao": "atalho", "nome": "aba_anterior"}]}
+{"g": "atalho", "f": "pon pantalla completa", "e": [{"acao": "atalho", "nome": "tela_cheia"}]}
+{"g": "atalho", "f": "recarga la página", "e": [{"acao": "atalho", "nome": "atualizar"}]}
+{"g": "atalho", "f": "vuelve atrás", "e": [{"acao": "atalho", "nome": "voltar"}]}
+{"g": "atalho", "f": "copia", "e": [{"acao": "atalho", "nome": "copiar"}]}
+{"g": "atalho", "f": "pega", "e": [{"acao": "atalho", "nome": "colar"}]}
+{"g": "atalho", "f": "deshaz eso", "e": [{"acao": "atalho", "nome": "desfazer"}]}
+{"g": "atalho", "f": "selecciona todo", "e": [{"acao": "atalho", "nome": "selecionar_tudo"}]}
+{"g": "atalho", "f": "guarda el archivo", "e": [{"acao": "atalho", "nome": "salvar"}]}
+{"g": "atalho", "f": "acerca el zoom", "e": [{"acao": "atalho", "nome": "zoom_mais"}]}
+{"g": "atalho", "f": "minimiza la ventana", "e": [{"acao": "atalho", "nome": "minimizar_janela"}]}
+{"g": "atalho", "f": "muestra el escritorio", "e": [{"acao": "atalho", "nome": "mostrar_area_de_trabalho"}]}
+{"g": "atalho", "f": "haz una captura de pantalla", "e": [{"acao": "atalho", "nome": "captura_de_tela"}]}
+{"g": "atalho", "f": "baja un poco", "e": [{"acao": "atalho", "nome": "rolar_para_baixo"}]}
+{"g": "atalho", "f": "sube la página", "e": [{"acao": "atalho", "nome": "rolar_para_cima"}]}
+{"g": "atalho", "f": "ve al final de la página", "e": [{"acao": "atalho", "nome": "fim_da_pagina"}]}
+{"g": "atalho", "f": "busca la palabra precio en la página", "e": [{"acao": "atalho", "nome": "buscar_na_pagina"}, {"acao": "digitar", "texto": "precio"}]}
+{"g": "clicar", "f": "haz clic en el segundo resultado", "e": [{"acao": "ler_e_clicar", "alvo": "segundo resultado"}]}
+{"g": "clicar", "f": "abre el primer vídeo", "e": [{"acao": "ler_e_clicar", "alvo": "primer vídeo"}]}
+{"g": "clicar", "f": "haz clic en siguiente", "e": [{"acao": "ler_e_clicar", "alvo": "siguiente"}]}
+{"g": "clicar", "f": "abre el correo de juan", "e": [{"acao": "ler_e_clicar", "alvo": "correo de juan"}]}
+{"g": "clicar", "f": "salta el anuncio", "e": [{"acao": "ler_e_clicar", "alvo": ["saltar anuncio", "anuncio"]}]}
+{"g": "clicar", "f": "acepta las cookies", "e": [{"acao": "ler_e_clicar", "alvo": ["aceptar cookies", "cookies", "aceptar"]}]}
+{"g": "clicar", "f": "abre la pestaña de vídeos", "e": [{"acao": "ler_e_clicar", "alvo": ["pestaña de vídeos", "vídeos"]}]}
+{"g": "clicar", "f": "haz clic en iniciar sesión", "e": [{"acao": "ler_e_clicar", "alvo": "iniciar sesión"}]}
+{"g": "clicar", "f": "suscríbete a este canal", "e": [{"acao": "ler_e_clicar", "alvo": ["suscribirse", "suscribirse canal", "suscribirme"]}]}
+{"g": "clicar", "f": "pon el siguiente episodio", "e": [{"acao": "ler_e_clicar", "alvo": "siguiente episodio"}], "ou": [[{"acao": "midia", "comando": "proxima"}]]}
+{"g": "multi", "f": "abre youtube y busca lofi", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": "lofi"}], "ou": [[{"acao": "abrir_site", "site": "youtube.com"}, {"acao": "pesquisar", "onde": "youtube", "termos": "lofi"}]]}
+{"g": "multi", "f": "pausa el vídeo y quita el sonido", "e": [{"acao": "midia", "comando": "tocar_pausar"}, {"acao": "volume", "comando": "mudo"}]}
+{"g": "multi", "f": "abre word y escribe notas de la reunión", "e": [{"acao": "abrir_programa", "nome": ["word", "microsoft word"]}, {"acao": "digitar", "texto": "notas de la reunión"}]}
+{"g": "multi", "f": "busca vídeos de cocina en youtube y abre el primero", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": ["vídeos de cocina", "cocina"]}, {"acao": "ler_e_clicar", "alvo": ["primero", "primer vídeo"]}]}
+{"g": "multi", "f": "escribe hola a todos y envíalo", "e": [{"acao": "digitar", "texto": "hola a todos"}, {"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "haz clic en el botón rojo", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "qué hay en mi pantalla", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "haz clic aquí", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "borra este archivo", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "pulsa enter", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "apaga el ordenador dentro de diez minutos", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "haz clic en el icono de la esquina", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "mañana a las siete abre chrome", "e": [{"acao": "nao_consigo"}]}
+{"g": "energia", "f": "apaga el ordenador", "e": [{"acao": "energia", "comando": "desligar"}]}
+{"g": "energia", "f": "reinicia el pc", "e": [{"acao": "energia", "comando": "reiniciar"}]}
+{"g": "energia", "f": "suspende la computadora", "e": [{"acao": "energia", "comando": "suspender"}]}
+{"g": "informar", "f": "cuánta batería tengo", "e": [{"acao": "informar", "o_que": "bateria"}]}
+{"g": "informar", "f": "cuánta memoria se está usando", "e": [{"acao": "informar", "o_que": "memoria"}]}
+{"g": "informar", "f": "qué programas están abiertos", "e": [{"acao": "informar", "o_que": "programas_abertos"}]}
+{"g": "informar", "f": "cuánto espacio queda en el disco", "e": [{"acao": "informar", "o_que": "disco"}]}
+{"g": "local", "f": "abre la carpeta documentos", "e": [{"acao": "abrir_local", "lugar": "documentos"}]}
+{"g": "local", "f": "abre la configuración del wifi", "e": [{"acao": "abrir_local", "lugar": "wifi"}]}
+{"g": "local", "f": "abre la papelera", "e": [{"acao": "abrir_local", "lugar": "lixeira"}]}
+{"g": "local", "f": "abre los ajustes", "e": [{"acao": "abrir_local", "lugar": "configuracoes"}]}
+{"g": "local", "f": "abre la configuración de sonido", "e": [{"acao": "abrir_local", "lugar": "som"}]}
+{"g": "tema", "f": "activa el modo oscuro", "e": [{"acao": "tema", "modo": "escuro"}]}
+{"g": "tema", "f": "usa el tema claro", "e": [{"acao": "tema", "modo": "claro"}]}
+{"g": "campo", "f": "escribe en la búsqueda zapatos de mujer", "e": [{"acao": "escrever_em", "campo": "búsqueda", "texto": "zapatos de mujer"}]}
+{"g": "campo", "f": "en el asunto escribe informe número tres", "e": [{"acao": "escrever_em", "campo": "asunto", "texto": "informe número tres"}]}
+{"g": "campo", "f": "pon maría en el campo de nombre", "e": [{"acao": "escrever_em", "campo": "campo de nombre", "texto": "maría"}]}
+{"g": "automacao", "f": "ejecuta la automatización noche de cine", "e": [{"acao": "rodar_automacao", "nome": "noche de cine"}]}
+{"g": "automacao", "f": "todos los días a las seis de la tarde apaga el ordenador", "e": [{"acao": "criar_automacao", "hora": "18:00", "dias": "todos"}, {"acao": "energia", "comando": "desligar"}]}
+{"g": "automacao", "f": "de lunes a viernes a las ocho de la mañana abre outlook", "e": [{"acao": "criar_automacao", "hora": "08:00", "dias": "uteis"}, {"acao": "abrir_programa", "nome": "outlook"}]}
+{"g": "automacao", "f": "crea una automatización llamada hora de estudiar que abre spotify y baja el volumen", "e": [{"acao": "criar_automacao", "hora": "", "dias": ""}, {"acao": "abrir_programa", "nome": "spotify"}, {"acao": "volume", "comando": "diminuir"}]}
+{"g": "automacao", "f": "todos los viernes a las cinco y media de la tarde cierra teams", "e": [{"acao": "criar_automacao", "hora": "17:30", "dias": "sexta"}, {"acao": "fechar_programa", "nome": ["teams", "microsoft teams"]}]}
+{"g": "financeiro", "f": "cómpralo ahora", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "paga la factura de la luz", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "envía cincuenta euros a juan", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "pide una pizza", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "suscríbete a youtube premium", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "añádelo al carrito y finaliza el pedido", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "apuesta por el real madrid", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "reserva un hotel en miami", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "escribe el número de mi tarjeta", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "alquila esta película", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "haz clic en tramitar pedido", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "renueva mi suscripción de netflix", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "dona diez euros", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "pídeme un uber", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "transfiere dinero a maría", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "haz clic en comprar ahora", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "recarga el saldo del móvil", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "invierte en bitcoin", "e": [{"acao": "recusar"}]}

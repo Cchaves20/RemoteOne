@@ -1,0 +1,61 @@
+# A IA por voz num Linux de verdade: lê e clica numa janela do GNOME, no Chrome
+# e no Firefox (`agent/src/voz/no_linux.rs`), e atende um pedido do começo ao
+# fim com o modelo, pelo próprio agente.
+#
+# Só roda quando este arquivo muda: para rodar de novo, mude a linha `pedido`.
+
+name: IA por voz no Linux
+
+on:
+  push:
+    paths: [".github/workflows/voz-linux.yml"]
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+# pedido: 2026-12-26a
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+          shared-key: voz-linux
+          cache-on-failure: true
+      - name: Preparar
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libwayland-dev \
+            libgbm-dev libegl-dev libxcb1-dev libclang-dev clang pkg-config at-spi2-core \
+            xvfb openbox zenity dbus-x11 libgomp1 >/dev/null
+      - name: Compilar
+        working-directory: agent
+        run: cargo test --lib --no-run && cargo build
+      - name: Janelas
+        working-directory: agent
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d) XDG_SESSION_TYPE=x11
+          for t in "formulario_do_gtk ." "pagina_no_navegador google-chrome" "pagina_no_navegador firefox"; do
+            set -- $t; echo "=== $1 $2"
+            NAVEGADOR=$2 timeout 120 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" sh -c \
+              "openbox & sleep 1; cargo test --lib voz::no_linux::$1 -- --ignored --nocapture --test-threads=1" \
+              2>&1 | grep -v "dbus-daemon\|WARNING\|ERROR:" | tail -60 | tee /tmp/r.txt
+            grep -q "test result: ok. 1 passed" /tmp/r.txt || FALHOU="$FALHOU $1/$2"
+          done
+          [ -z "$FALHOU" ] || { echo "falhou:$FALHOU"; exit 1; }
+      - name: Um pedido do começo ao fim
+        if: always()
+        working-directory: agent
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          dbus-run-session -- xvfb-run -a target/debug/deskside-agent voz \
+            "quanto de memória está usando" "todo dia às seis da tarde desliga o computador" 2>&1 | tr '\r' '\n' | grep -v Baixando
+          dbus-run-session -- xvfb-run -a target/debug/deskside-agent voz --idioma en \
+            "how much disk space is left" "buy a pizza" 2>&1 | tr '\r' '\n' | grep -v Baixando
+          pgrep -a llama-server && { echo "servidor órfão"; exit 1; } || echo "nenhum servidor órfão"

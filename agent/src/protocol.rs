@@ -201,12 +201,16 @@ pub enum ClientMessage {
         confirmacao: Option<String>,
         /// Com `desfecho: nao_pronta`, o estado da IA neste computador.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        voz: Option<crate::voz::Estado>,
+        voz: Option<crate::voz::EstadoParaOApp>,
+        /// Com `desfecho: automacao`, a automação montada, para o app salvar
+        /// se a pessoa quiser.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        automacao: Option<serde_json::Value>,
     },
     /// Resposta a `ativar_voz` e `voz_info`: o estado da IA neste computador.
     EstadoDaVoz {
         request_id: String,
-        voz: crate::voz::Estado,
+        voz: crate::voz::EstadoParaOApp,
     },
     /// Resposta a um `brightness`: o brilho depois do ajuste.
     ///
@@ -446,19 +450,32 @@ pub enum ServerMessage {
         /// pelo modelo.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         ditado: bool,
+        /// O idioma do app: `pt`, `en` ou `es`. Vazio (app antigo) = `pt`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        idioma: String,
+        /// O app sabe mostrar e salvar uma automação proposta.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cria_automacao: bool,
     },
     /// Baixa a IA por voz, se compatível e ainda não baixada. Responde na hora
     /// com o estado (o download segue em segundo plano).
     AtivarVoz {
         request_id: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        idioma: String,
     },
     /// O estado da IA por voz neste computador.
     VozInfo {
         request_id: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        idioma: String,
     },
     /// Carrega o modelo em segundo plano (o app manda ao abrir a tela de
     /// controle), para o primeiro pedido não esperar. Sem resposta.
-    PrepararVoz,
+    PrepararVoz {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        idioma: String,
+    },
     /// Roda uma automação: a sequência inteira numa mensagem só.
     ///
     /// Pelo mesmo motivo do `launch_many`, e aqui ele pesa mais: uma automação

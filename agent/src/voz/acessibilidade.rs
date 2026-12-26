@@ -16,21 +16,24 @@ pub struct Janela {
     pub leitura: Leitura,
     #[cfg(windows)]
     elementos: Vec<windows::Win32::UI::Accessibility::IUIAutomationElement>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     elementos: Vec<sistema::Elemento>,
 }
 
 /// Quantos itens ler no máximo. Uma página comum tem algumas centenas; o
 /// limite só protege contra páginas enormes, que fariam a leitura demorar.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const MAXIMO_DE_ITENS: i32 = 600;
 
 #[cfg(target_os = "macos")]
 #[path = "acessibilidade_mac.rs"]
 mod sistema;
 
-#[cfg(all(test, target_os = "macos"))]
-pub use sistema::texto_em_foco;
+#[cfg(target_os = "linux")]
+#[path = "acessibilidade_linux.rs"]
+mod sistema;
+#[cfg(target_os = "linux")]
+pub use sistema::ligar;
 #[cfg(target_os = "macos")]
 pub use sistema::{acordar_a_frente, exigir_permissao, janela_do_mac, NaJanela};
 
@@ -358,15 +361,34 @@ mod sistema {
                 .is_ok_and(|b| b.as_bool())
         }
     }
+
+    pub fn texto_em_foco() -> Option<String> {
+        let uia = automacao().ok()?;
+        // SAFETY: lê o elemento com o foco e o conteúdo dele.
+        unsafe {
+            let e = uia.GetFocusedElement().ok()?;
+            let valor = e
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .and_then(|v| v.CurrentValue());
+            if let Ok(v) = valor {
+                return Some(v.to_string());
+            }
+            e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                .and_then(|t| t.DocumentRange())
+                .and_then(|r| r.GetText(super::MAXIMO_DE_TEXTO as i32 + 1))
+                .ok()
+                .map(|t| t.to_string())
+        }
+    }
 }
 
 /// Lê a janela da frente.
 pub fn ler() -> Result<Janela, String> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         sistema::ler()
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         Err("ler a janela não existe neste sistema".into())
     }
@@ -374,11 +396,11 @@ pub fn ler() -> Result<Janela, String> {
 
 /// Aciona o item `i` de uma leitura.
 pub fn acionar(janela: &Janela, i: usize) -> Result<(), String> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         sistema::acionar(janela, i)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (janela, i);
         Err("acionar itens não existe neste sistema".into())
@@ -387,11 +409,11 @@ pub fn acionar(janela: &Janela, i: usize) -> Result<(), String> {
 
 /// Põe o cursor no item `i` de uma leitura (um campo de texto).
 pub fn focar(janela: &Janela, i: usize) -> Result<(), String> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         sistema::focar(janela, i)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (janela, i);
         Err("focar campos não existe neste sistema".into())
@@ -413,11 +435,11 @@ pub fn colar() -> Result<(), String> {
 
 /// A janela da frente: o identificador e o título.
 pub fn janela_da_frente() -> Option<(isize, String)> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         sistema::janela_da_frente()
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         None
     }
@@ -425,12 +447,29 @@ pub fn janela_da_frente() -> Option<(isize, String)> {
 
 /// O campo com o foco é de senha? (a IA não digita nele.)
 pub fn campo_de_senha() -> bool {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         sistema::campo_de_senha()
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         false
+    }
+}
+
+/// Mais que isto, o campo não é lido: conferir um livro inteiro custaria mais
+/// do que vale.
+const MAXIMO_DE_TEXTO: usize = 20_000;
+
+/// O texto do campo com o foco, para conferir se o que foi colado chegou.
+/// `None` quando o programa não informa, ou quando é texto demais.
+pub fn texto_em_foco() -> Option<String> {
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    {
+        sistema::texto_em_foco().filter(|t| t.chars().count() <= MAXIMO_DE_TEXTO)
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        None
     }
 }

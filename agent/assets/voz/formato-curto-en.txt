@@ -1,0 +1,1 @@
+Answer format: a JSON list where each action is a list with the name and then the arguments, in the order above, without motivo. E.g.: [["pesquisar","youtube","lofi"],["volume","aumentar"]] and [["nao_consigo"]].

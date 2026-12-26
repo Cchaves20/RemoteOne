@@ -15,6 +15,7 @@
 //! Na dúvida que nem o modelo resolve, o aviso: melhor dizer que não consegue
 //! do que clicar no item errado.
 
+use super::idioma::t;
 use super::regras::normalizar;
 
 /// Quantos candidatos, no máximo, vão ao modelo para desempatar.
@@ -65,8 +66,73 @@ pub enum Escolha {
     Nenhum,
 }
 
-/// Palavras que só dizem "clique", e não **em quê**.
-const VAZIAS: &[&str] = &[
+/// Palavras que só dizem "clique", e não **em quê**, no idioma do pedido. Uma
+/// lista para cada um: "no" é vazia em português, e em inglês é o botão "No".
+fn vazias() -> &'static [&'static str] {
+    t(VAZIAS_PT, VAZIAS_EN, VAZIAS_ES)
+}
+
+const VAZIAS_EN: &[&str] = &[
+    "the", "a", "an", "on", "in", "at", "to", "of", "and", "for", "with", "that", "click", "press",
+    "tap", "open", "hit", "select", "choose", "go", "enter", "button", "link", "tab", "option",
+    "item", "menu", "field", "box", "please",
+];
+
+const VAZIAS_ES: &[&str] = &[
+    "el",
+    "la",
+    "los",
+    "las",
+    "lo",
+    "un",
+    "una",
+    "unos",
+    "unas",
+    "en",
+    "de",
+    "del",
+    "a",
+    "al",
+    "y",
+    "e",
+    "para",
+    "por",
+    "con",
+    "que",
+    "haz",
+    "hacer",
+    "clic",
+    "click",
+    "da",
+    "dale",
+    "pulsa",
+    "pulsar",
+    "presiona",
+    "presionar",
+    "toca",
+    "tocar",
+    "abre",
+    "abrir",
+    "selecciona",
+    "seleccionar",
+    "elige",
+    "entra",
+    "entrar",
+    "ve",
+    "ir",
+    "boton",
+    "enlace",
+    "link",
+    "pestana",
+    "opcion",
+    "elemento",
+    "menu",
+    "campo",
+    "casilla",
+    "cuadro",
+];
+
+const VAZIAS_PT: &[&str] = &[
     "o",
     "a",
     "os",
@@ -145,23 +211,41 @@ const TIPOS_FALADOS: &[&str] = &[
     "resultados",
     "site",
     "pagina",
+    // Inglês e espanhol.
+    "message",
+    "messages",
+    "conversation",
+    "song",
+    "songs",
+    "result",
+    "results",
+    "website",
+    "page",
+    "correo",
+    "correos",
+    "mensaje",
+    "mensajes",
+    "conversacion",
+    "cancion",
+    "canciones",
+    "sitio",
 ];
 
 /// "primeiro", "último", "2º"... → posição (1 = primeiro, -1 = último) e se
 /// veio em algarismo.
 fn ordinal(palavra: &str) -> Option<(i32, bool)> {
     let por_extenso = match palavra {
-        "primeiro" | "primeira" => 1,
-        "segundo" | "segunda" => 2,
-        "terceiro" | "terceira" => 3,
-        "quarto" | "quarta" => 4,
-        "quinto" | "quinta" => 5,
-        "sexto" | "sexta" => 6,
-        "setimo" | "setima" => 7,
-        "oitavo" | "oitava" => 8,
-        "nono" | "nona" => 9,
-        "decimo" | "decima" => 10,
-        "ultimo" | "ultima" => -1,
+        "primeiro" | "primeira" | "first" | "primer" | "primero" | "primera" => 1,
+        "segundo" | "segunda" | "second" => 2,
+        "terceiro" | "terceira" | "third" | "tercer" | "tercero" | "tercera" => 3,
+        "quarto" | "quarta" | "fourth" | "cuarto" | "cuarta" => 4,
+        "quinto" | "quinta" | "fifth" => 5,
+        "sexto" | "sexta" | "sixth" => 6,
+        "setimo" | "setima" | "seventh" | "septimo" | "septima" => 7,
+        "oitavo" | "oitava" | "eighth" | "octavo" | "octava" => 8,
+        "nono" | "nona" | "ninth" | "noveno" | "novena" => 9,
+        "decimo" | "decima" | "tenth" => 10,
+        "ultimo" | "ultima" | "last" => -1,
         _ => 0,
     };
     if por_extenso != 0 {
@@ -170,7 +254,8 @@ fn ordinal(palavra: &str) -> Option<(i32, bool)> {
     let digitos: String = palavra.chars().take_while(char::is_ascii_digit).collect();
     let resto = &palavra[digitos.len()..];
     let n: i32 = digitos.parse().ok()?;
-    (n >= 1 && ["", "o", "a", "º", "ª"].contains(&resto)).then_some((n, true))
+    (n >= 1 && ["", "o", "a", "º", "ª", "st", "nd", "rd", "th", "er"].contains(&resto))
+        .then_some((n, true))
 }
 
 /// O que a pessoa conta na ordem: "vídeo", "resultado", "email"...
@@ -186,14 +271,17 @@ enum Contado {
 
 fn contado(palavra: &str) -> Option<Contado> {
     Some(match palavra {
-        "video" | "videos" | "clipe" | "musica" | "musicas" | "episodio" => Contado::Video,
-        "resultado" | "resultados" | "site" | "pagina" => Contado::Resultado,
-        "email" | "emails" | "e" | "mail" | "mensagem" | "mensagens" | "conversa" => {
-            Contado::Mensagem
-        }
-        "botao" | "botoes" => Contado::Botao,
-        "aba" | "abas" => Contado::Aba,
-        "link" | "links" | "item" | "opcao" => Contado::Link,
+        "video" | "videos" | "clipe" | "musica" | "musicas" | "episodio" | "song" | "songs"
+        | "episode" | "cancion" | "canciones" => Contado::Video,
+        "resultado" | "resultados" | "site" | "pagina" | "result" | "results" | "website"
+        | "page" | "sitio" => Contado::Resultado,
+        "email" | "emails" | "e" | "mail" | "mensagem" | "mensagens" | "conversa" | "message"
+        | "messages" | "conversation" | "correo" | "correos" | "mensaje" | "mensajes"
+        | "conversacion" => Contado::Mensagem,
+        "botao" | "botoes" | "button" | "buttons" | "boton" | "botones" => Contado::Botao,
+        "aba" | "abas" | "tab" | "tabs" | "pestana" | "pestanas" => Contado::Aba,
+        "link" | "links" | "item" | "opcao" | "option" | "enlace" | "enlaces" | "opcion"
+        | "elemento" => Contado::Link,
         _ => return None,
     })
 }
@@ -279,9 +367,9 @@ fn pedido_por_ordem(palavras: &[&str]) -> Option<(i32, Contado)> {
 /// O tipo de item que o pedido menciona ("aba de...", "botão de...").
 fn tipo_mencionado(palavras: &[&str]) -> Option<Tipo> {
     palavras.iter().find_map(|p| match *p {
-        "aba" => Some(Tipo::Aba),
-        "botao" => Some(Tipo::Botao),
-        "link" => Some(Tipo::Link),
+        "aba" | "tab" | "pestana" => Some(Tipo::Aba),
+        "botao" | "button" | "boton" => Some(Tipo::Botao),
+        "link" | "enlace" => Some(Tipo::Link),
         "menu" => Some(Tipo::ItemDeMenu),
         _ => None,
     })
@@ -327,7 +415,7 @@ pub fn escolher(alvo: &str, leitura: &Leitura) -> Escolha {
     let conteudo: Vec<&str> = palavras
         .iter()
         .copied()
-        .filter(|p| !VAZIAS.contains(p))
+        .filter(|p| !vazias().contains(p))
         .collect();
     let sem_tipo: Vec<&str> = conteudo
         .iter()
@@ -516,6 +604,57 @@ const TRANSACOES: &[&str] = &[
     "subscribe now",
     "donate",
     "rent",
+    "complete purchase",
+    "complete order",
+    "complete payment",
+    "confirm order",
+    "confirm purchase",
+    "confirm payment",
+    "confirm and pay",
+    "make payment",
+    "submit order",
+    "proceed to checkout",
+    "go to cart",
+    "send money",
+    "transfer",
+    "transfer money",
+    "book now",
+    "reserve",
+    "start free trial",
+    "upgrade now",
+    // Espanhol.
+    "compra ahora",
+    "comprar ahora",
+    "compra ya",
+    "paga",
+    "paga ahora",
+    "pagar ahora",
+    "pagar con",
+    "anadir al carrito",
+    "agregar al carrito",
+    "anadir a la cesta",
+    "ir al carrito",
+    "ver carrito",
+    "carrito",
+    "tramitar pedido",
+    "realizar pedido",
+    "realizar compra",
+    "completar compra",
+    "completar pedido",
+    "confirmar compra",
+    "confirmar pago",
+    "confirmar y pagar",
+    "finalizar compra",
+    "hacer pedido",
+    "pedir ahora",
+    "donar",
+    "contrata",
+    "contratar ahora",
+    "alquilar",
+    "reservar",
+    "reserva ahora",
+    "enviar dinero",
+    "bizum",
 ];
 
 /// O item faz uma transação?
@@ -561,6 +700,14 @@ const ENDERECOS_DE_PAGAMENTO: &[&str] = &[
     "mercadopago",
     "paypal",
     "pagseguro",
+    "chase.com",
+    "wellsfargo",
+    "citi.com",
+    "venmo.com",
+    "bbva",
+    "/pago",
+    "carrito",
+    "/cesta",
 ];
 
 /// Frases de título que só aparecem em páginas de pagamento.
@@ -573,6 +720,12 @@ const TITULOS_DE_PAGAMENTO: &[&str] = &[
     "forma de pagamento",
     "internet banking",
     "shopping cart",
+    "your cart",
+    "payment method",
+    "carrito de compra",
+    "cesta de la compra",
+    "forma de pago",
+    "metodo de pago",
 ];
 
 /// A janela é de pagamento ou de banco? (camada 2: não clica em nada nela.)
@@ -594,6 +747,53 @@ pub fn janela_de_pagamento(leitura: &Leitura) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voz::idioma::{self, Idioma};
+
+    #[test]
+    fn ingles_e_espanhol() {
+        let videos = Leitura {
+            endereco: Some("https://www.youtube.com/results".into()),
+            itens: vec![
+                link("Learn guitar", "https://www.youtube.com/watch?v=1"),
+                link("Guitar for two", "https://www.youtube.com/watch?v=2"),
+                item("Subscribe", Tipo::Botao),
+                item("Suscribirse", Tipo::Botao),
+                item("Accept all", Tipo::Botao),
+            ],
+            ..Leitura::default()
+        };
+        for (i, alvo, certo) in [
+            (Idioma::En, "the second video", 1),
+            (Idioma::En, "the subscribe button", 2),
+            (Idioma::En, "last video", 1),
+            (Idioma::Es, "el primer vídeo", 0),
+            (Idioma::Es, "haz clic en suscribirse", 3),
+        ] {
+            idioma::usar(i);
+            assert_eq!(escolher(alvo, &videos), Escolha::Item(certo), "{alvo}");
+        }
+        for nome in [
+            "Buy now",
+            "Place order",
+            "Confirm and pay",
+            "Añadir al carrito",
+            "Tramitar pedido",
+            "Pagar ahora",
+        ] {
+            assert!(item_de_transacao(&item(nome, Tipo::Botao)), "{nome}");
+        }
+        for nome in ["Subscribe", "Suscribirse", "Accept all", "Next"] {
+            assert!(!item_de_transacao(&item(nome, Tipo::Botao)), "{nome}");
+        }
+    }
+
+    fn item(nome: &str, tipo: Tipo) -> Item {
+        Item {
+            nome: nome.into(),
+            tipo,
+            endereco: None,
+        }
+    }
 
     fn link(nome: &str, endereco: &str) -> Item {
         Item {

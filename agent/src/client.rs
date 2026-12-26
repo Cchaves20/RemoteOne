@@ -14,6 +14,7 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::protocol::{ClientMessage, ServerMessage};
+use crate::voz::idioma::Idioma;
 
 /// Parâmetros da transmissão de tela (ajustáveis por variável de ambiente).
 #[derive(Debug, Clone)]
@@ -1239,10 +1240,8 @@ pub async fn run(
                             }
                             Some(Action::ComandoDeVoz {
                                 request_id,
-                                texto,
-                                confirmar,
                                 automacoes,
-                                ditado,
+                                pedido,
                             }) => {
                                 // O modelo leva de 1 s a uns 20 s (na primeira
                                 // vez ele carrega): longe do laço, como a
@@ -1252,12 +1251,7 @@ pub async fn run(
                                     let r = tokio::task::spawn_blocking(move || {
                                         let mut pc = crate::voz::executar::Real::novo()
                                             .com_automacoes(automacoes);
-                                        crate::voz::atender(
-                                            &texto,
-                                            confirmar.as_deref(),
-                                            ditado,
-                                            &mut pc,
-                                        )
+                                        crate::voz::atender(&pedido, &mut pc)
                                     })
                                     .await;
                                     let r = r.unwrap_or_else(|e| crate::voz::Resultado {
@@ -1265,23 +1259,37 @@ pub async fn run(
                                         mensagem: format!("A IA por voz parou: {e}"),
                                         confirmacao: None,
                                         voz: None,
+                                        automacao: None,
                                     });
                                     if let Ok(texto) = serde_json::to_string(&ClientMessage::ResultadoDeVoz {
                                         request_id,
                                         desfecho: r.desfecho,
                                         mensagem: r.mensagem,
                                         confirmacao: r.confirmacao,
-                                        voz: r.voz,
+                                        voz: r.voz.map(crate::voz::EstadoParaOApp::de),
+                                        automacao: r
+                                            .automacao
+                                            .and_then(|a| serde_json::to_value(a).ok()),
                                     }) {
                                         let _ = resposta.send(texto);
                                     }
                                 });
                             }
-                            Some(Action::AtivarVoz { request_id }) => {
-                                responder_estado_da_voz(request_id, true, resposta_tx.clone());
+                            Some(Action::AtivarVoz { request_id, idioma }) => {
+                                responder_estado_da_voz(
+                                    request_id,
+                                    idioma,
+                                    true,
+                                    resposta_tx.clone(),
+                                );
                             }
-                            Some(Action::VozInfo { request_id }) => {
-                                responder_estado_da_voz(request_id, false, resposta_tx.clone());
+                            Some(Action::VozInfo { request_id, idioma }) => {
+                                responder_estado_da_voz(
+                                    request_id,
+                                    idioma,
+                                    false,
+                                    resposta_tx.clone(),
+                                );
                             }
                             Some(Action::Brightness {
                                 request_id,
@@ -2060,16 +2068,18 @@ fn esquecer_aviso(estado: &crate::gui::Compartilhado, id: &str) {
 /// Medir lê memória, disco e processador: fora do laço.
 fn responder_estado_da_voz(
     request_id: String,
+    idioma: Idioma,
     ativar: bool,
     resposta: tokio::sync::mpsc::UnboundedSender<String>,
 ) {
     tokio::spawn(async move {
         let voz = tokio::task::spawn_blocking(move || {
-            if ativar {
+            crate::voz::idioma::usar(idioma);
+            crate::voz::EstadoParaOApp::de(if ativar {
                 crate::voz::ativar()
             } else {
                 crate::voz::estado()
-            }
+            })
         })
         .await;
         if let Ok(voz) = voz {
@@ -2309,18 +2319,18 @@ enum Action {
     /// Pedido de voz (ou confirmação): modelo e ações, fora do laço.
     ComandoDeVoz {
         request_id: String,
-        texto: String,
-        confirmar: Option<String>,
         automacoes: Vec<crate::voz::executar::AutomacaoDeVoz>,
-        ditado: bool,
+        pedido: crate::voz::Pedido,
     },
     /// Baixar a IA por voz (em segundo plano) e responder o estado.
     AtivarVoz {
         request_id: String,
+        idioma: Idioma,
     },
     /// Responder o estado da IA por voz.
     VozInfo {
         request_id: String,
+        idioma: Idioma,
     },
     /// Listar aplicativos e responder ao backend.
     ListApps {
@@ -2603,24 +2613,36 @@ fn handle_server_text(
             confirmar,
             automacoes,
             ditado,
+            idioma,
+            cria_automacao,
         }) => {
             return Some(Action::ComandoDeVoz {
                 request_id,
-                texto,
-                confirmar,
                 automacoes,
-                ditado,
+                pedido: crate::voz::Pedido {
+                    texto,
+                    confirmar,
+                    ditado,
+                    idioma: Idioma::do_codigo(&idioma),
+                    cria_automacao,
+                },
             });
         }
-        Ok(ServerMessage::AtivarVoz { request_id }) => {
-            return Some(Action::AtivarVoz { request_id });
+        Ok(ServerMessage::AtivarVoz { request_id, idioma }) => {
+            return Some(Action::AtivarVoz {
+                request_id,
+                idioma: Idioma::do_codigo(&idioma),
+            });
         }
-        Ok(ServerMessage::VozInfo { request_id }) => {
-            return Some(Action::VozInfo { request_id });
+        Ok(ServerMessage::VozInfo { request_id, idioma }) => {
+            return Some(Action::VozInfo {
+                request_id,
+                idioma: Idioma::do_codigo(&idioma),
+            });
         }
-        Ok(ServerMessage::PrepararVoz) => {
+        Ok(ServerMessage::PrepararVoz { idioma }) => {
             // Medir o computador e subir o modelo bloqueiam: fora do laço.
-            std::thread::spawn(crate::voz::preparar);
+            std::thread::spawn(move || crate::voz::preparar(Idioma::do_codigo(&idioma)));
         }
         Ok(ServerMessage::Presentation { on, auto }) => {
             return Some(Action::Presentation { on, auto });

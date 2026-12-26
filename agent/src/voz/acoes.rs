@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::idioma::t;
 use crate::input::{InputAction, MediaAction, Modifier, SpecialKey};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +71,13 @@ pub enum Acao {
         campo: String,
         texto: String,
     },
+    /// Vem primeiro: as ações seguintes são o que a automação vai fazer (ver
+    /// `voz::automacao`). `hora` e `dias` podem vir vazios.
+    CriarAutomacao {
+        nome: String,
+        hora: String,
+        dias: String,
+    },
     NaoConsigo {
         motivo: String,
     },
@@ -116,6 +124,8 @@ impl Local {
     pub fn destino(self) -> &'static str {
         if cfg!(target_os = "macos") {
             self.destino_no_mac()
+        } else if cfg!(target_os = "linux") {
+            self.destino_no_linux()
         } else {
             self.destino_no_windows()
         }
@@ -167,26 +177,99 @@ impl Local {
         }
     }
 
+    /// Pastas pelo nome no `xdg-user-dir`, que sabe onde cada uma está em
+    /// qualquer idioma; telas pelo nome do painel do GNOME (o KDE tem os dele,
+    /// ver `Real::abrir_local`).
+    pub fn destino_no_linux(self) -> &'static str {
+        match self {
+            Local::Downloads => "xdg:DOWNLOAD",
+            Local::Documentos => "xdg:DOCUMENTS",
+            Local::Imagens => "xdg:PICTURES",
+            Local::Musicas => "xdg:MUSIC",
+            Local::Videos => "xdg:VIDEOS",
+            Local::AreaDeTrabalho => "xdg:DESKTOP",
+            Local::Lixeira => "trash:///",
+            Local::Configuracoes => "painel:",
+            Local::Wifi => "painel:wifi",
+            Local::Bluetooth => "painel:bluetooth",
+            Local::Som => "painel:sound",
+            Local::Tela => "painel:display",
+            Local::Atualizacoes => "painel:updates",
+            Local::Energia => "painel:power",
+            Local::Aplicativos => "painel:applications",
+        }
+    }
+
     /// Como aparece na frase do celular ("Abrindo a pasta Downloads").
     pub fn nome(self) -> &'static str {
         match self {
-            Local::Atualizacoes if cfg!(target_os = "macos") => "a Atualização de Software",
-            Local::Aplicativos if cfg!(target_os = "macos") => "a pasta Aplicativos",
-            Local::Downloads => "a pasta Downloads",
-            Local::Documentos => "a pasta Documentos",
-            Local::Imagens => "a pasta Imagens",
-            Local::Musicas => "a pasta Músicas",
-            Local::Videos => "a pasta Vídeos",
-            Local::AreaDeTrabalho => "a pasta da área de trabalho",
-            Local::Lixeira => "a lixeira",
-            Local::Configuracoes => "as configurações",
-            Local::Wifi => "as configurações de Wi-Fi",
-            Local::Bluetooth => "as configurações de Bluetooth",
-            Local::Som => "as configurações de som",
-            Local::Tela => "as configurações de tela",
-            Local::Atualizacoes => "o Windows Update",
-            Local::Energia => "as configurações de energia",
-            Local::Aplicativos => "a lista de aplicativos instalados",
+            Local::Atualizacoes if cfg!(target_os = "windows") => {
+                t("o Windows Update", "Windows Update", "Windows Update")
+            }
+            Local::Aplicativos if cfg!(target_os = "macos") => t(
+                "a pasta Aplicativos",
+                "the Applications folder",
+                "la carpeta Aplicaciones",
+            ),
+            Local::Downloads => t(
+                "a pasta Downloads",
+                "the Downloads folder",
+                "la carpeta Descargas",
+            ),
+            Local::Documentos => t(
+                "a pasta Documentos",
+                "the Documents folder",
+                "la carpeta Documentos",
+            ),
+            Local::Imagens => t(
+                "a pasta Imagens",
+                "the Pictures folder",
+                "la carpeta Imágenes",
+            ),
+            Local::Musicas => t("a pasta Músicas", "the Music folder", "la carpeta Música"),
+            Local::Videos => t("a pasta Vídeos", "the Videos folder", "la carpeta Vídeos"),
+            Local::AreaDeTrabalho => t(
+                "a pasta da área de trabalho",
+                "the Desktop folder",
+                "la carpeta Escritorio",
+            ),
+            Local::Lixeira => t("a lixeira", "the trash", "la papelera"),
+            Local::Configuracoes => t("as configurações", "settings", "la configuración"),
+            Local::Wifi => t(
+                "as configurações de Wi-Fi",
+                "Wi-Fi settings",
+                "la configuración de Wi-Fi",
+            ),
+            Local::Bluetooth => t(
+                "as configurações de Bluetooth",
+                "Bluetooth settings",
+                "la configuración de Bluetooth",
+            ),
+            Local::Som => t(
+                "as configurações de som",
+                "sound settings",
+                "la configuración de sonido",
+            ),
+            Local::Tela => t(
+                "as configurações de tela",
+                "display settings",
+                "la configuración de pantalla",
+            ),
+            Local::Atualizacoes => t(
+                "as atualizações do sistema",
+                "system updates",
+                "las actualizaciones del sistema",
+            ),
+            Local::Energia => t(
+                "as configurações de energia",
+                "power settings",
+                "la configuración de energía",
+            ),
+            Local::Aplicativos => t(
+                "a lista de aplicativos instalados",
+                "the list of installed apps",
+                "la lista de aplicaciones instaladas",
+            ),
         }
     }
 }
@@ -290,6 +373,8 @@ impl Atalho {
     pub fn teclas(self) -> InputAction {
         if cfg!(target_os = "macos") {
             self.teclas_no_mac()
+        } else if cfg!(target_os = "linux") {
+            self.teclas_no_linux()
         } else {
             self.teclas_no_windows()
         }
@@ -331,6 +416,20 @@ impl Atalho {
             Atalho::FimDaPagina => InputAction::KeyPress {
                 key: SpecialKey::End,
             },
+            igual => igual.teclas_no_windows(),
+        }
+    }
+
+    /// Só o que é diferente do Windows: o GNOME minimiza com Super+H, e os
+    /// programas de GTK refazem com Ctrl+Shift+Z.
+    pub fn teclas_no_linux(self) -> InputAction {
+        let combo = |modifiers: &[Modifier], key: &str| InputAction::KeyCombo {
+            modifiers: modifiers.to_vec(),
+            key: key.to_string(),
+        };
+        match self {
+            Atalho::MinimizarJanela => combo(&[Modifier::Meta], "h"),
+            Atalho::Refazer => combo(&[Modifier::Ctrl, Modifier::Shift], "z"),
             igual => igual.teclas_no_windows(),
         }
     }
@@ -380,6 +479,62 @@ impl Atalho {
             },
             Atalho::InicioDaPagina => combo(&[Ctrl], "home"),
             Atalho::FimDaPagina => combo(&[Ctrl], "end"),
+        }
+    }
+
+    /// O nome para a pessoa ("fechar a aba").
+    pub fn nome(self) -> &'static str {
+        match self {
+            Atalho::FecharAba => t("fechar a aba", "close tab", "cerrar la pestaña"),
+            Atalho::NovaAba => t("nova aba", "new tab", "nueva pestaña"),
+            Atalho::ReabrirAba => t("reabrir a aba", "reopen tab", "reabrir la pestaña"),
+            Atalho::ProximaAba => t("próxima aba", "next tab", "siguiente pestaña"),
+            Atalho::AbaAnterior => t("aba anterior", "previous tab", "pestaña anterior"),
+            Atalho::TelaCheia => t("tela cheia", "full screen", "pantalla completa"),
+            Atalho::Atualizar => t("atualizar", "refresh", "actualizar"),
+            Atalho::Voltar => t("voltar", "back", "atrás"),
+            Atalho::Avancar => t("avançar", "forward", "adelante"),
+            Atalho::Copiar => t("copiar", "copy", "copiar"),
+            Atalho::Colar => t("colar", "paste", "pegar"),
+            Atalho::Recortar => t("recortar", "cut", "cortar"),
+            Atalho::Desfazer => t("desfazer", "undo", "deshacer"),
+            Atalho::Refazer => t("refazer", "redo", "rehacer"),
+            Atalho::SelecionarTudo => t("selecionar tudo", "select all", "seleccionar todo"),
+            Atalho::Salvar => t("salvar", "save", "guardar"),
+            Atalho::BuscarNaPagina => t(
+                "buscar na página",
+                "find on the page",
+                "buscar en la página",
+            ),
+            Atalho::ZoomMais => t("aumentar o zoom", "zoom in", "acercar"),
+            Atalho::ZoomMenos => t("diminuir o zoom", "zoom out", "alejar"),
+            Atalho::ZoomNormal => t("zoom normal", "normal zoom", "zoom normal"),
+            Atalho::MinimizarJanela => t(
+                "minimizar a janela",
+                "minimize the window",
+                "minimizar la ventana",
+            ),
+            Atalho::MaximizarJanela => t(
+                "maximizar a janela",
+                "maximize the window",
+                "maximizar la ventana",
+            ),
+            Atalho::MostrarAreaDeTrabalho => t(
+                "mostrar a área de trabalho",
+                "show the desktop",
+                "mostrar el escritorio",
+            ),
+            Atalho::AlternarJanela => t("alternar a janela", "switch window", "cambiar de ventana"),
+            Atalho::FecharJanela => t("fechar a janela", "close the window", "cerrar la ventana"),
+            Atalho::CapturaDeTela => t("captura de tela", "screenshot", "captura de pantalla"),
+            Atalho::RolarParaBaixo => t("descer a página", "scroll down", "bajar la página"),
+            Atalho::RolarParaCima => t("subir a página", "scroll up", "subir la página"),
+            Atalho::InicioDaPagina => t(
+                "começo da página",
+                "top of the page",
+                "principio de la página",
+            ),
+            Atalho::FimDaPagina => t("fim da página", "bottom of the page", "final de la página"),
         }
     }
 
@@ -439,7 +594,10 @@ pub fn url_de_pesquisa(onde: Lugar, termos: &str) -> String {
         Lugar::Imagens => format!("https://www.google.com/search?tbm=isch&q={q}"),
         Lugar::Youtube => format!("https://www.youtube.com/results?search_query={q}"),
         Lugar::Mapas => format!("https://www.google.com/maps/search/{q}"),
-        Lugar::Wikipedia => format!("https://pt.wikipedia.org/w/index.php?search={q}"),
+        Lugar::Wikipedia => {
+            let idioma = super::idioma::atual().codigo();
+            format!("https://{idioma}.wikipedia.org/w/index.php?search={q}")
+        }
         Lugar::Netflix => format!("https://www.netflix.com/search?q={q}"),
         Lugar::Spotify => format!("https://open.spotify.com/search/{q}"),
     }
@@ -528,6 +686,7 @@ mod tests {
             "tema",
             "rodar_automacao",
             "escrever_em",
+            "criar_automacao",
             "nao_consigo",
             "recusar",
         ];

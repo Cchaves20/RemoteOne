@@ -199,15 +199,11 @@ def test_microfone_so_com_sistema_e_plano_de_voz():
     _add_device(uid, "dev-voz")
     assert client.get("/api/v1/widget", headers=headers).json()["voz"] is True
 
-    with SessionLocal() as db:
-        db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = "macos"
-        db.commit()
-    assert client.get("/api/v1/widget", headers=headers).json()["voz"] is True
-
-    with SessionLocal() as db:
-        db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = "linux"
-        db.commit()
-    assert client.get("/api/v1/widget", headers=headers).json()["voz"] is False
+    for sistema, tem in [("macos", True), ("linux", True), ("freebsd", False)]:
+        with SessionLocal() as db:
+            db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = sistema
+            db.commit()
+        assert client.get("/api/v1/widget", headers=headers).json()["voz"] is tem, sistema
 
     with SessionLocal() as db:
         db.scalar(select(Device).where(Device.device_id == "dev-voz")).os = "windows"

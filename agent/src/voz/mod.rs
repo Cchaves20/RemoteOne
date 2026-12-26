@@ -15,10 +15,14 @@
 pub mod acessibilidade;
 pub mod acoes;
 pub mod arquivos;
+pub mod automacao;
 pub mod baixar;
 pub mod clicar;
 pub mod compat;
 pub mod executar;
+pub mod idioma;
+#[cfg(all(test, target_os = "linux"))]
+mod no_linux;
 #[cfg(all(test, target_os = "macos"))]
 mod no_mac;
 pub mod regras;
@@ -32,17 +36,36 @@ use serde::{Deserialize, Serialize};
 
 use acoes::Acao;
 use compat::Motivo;
+use idioma::{frase, t, Idioma};
 use servidor::{Caminhos, Servidor};
 
-/// As instruções do modelo.
-pub const INSTRUCOES: &str = include_str!("../../assets/voz/instrucoes.txt");
+/// As instruções do modelo, no idioma do pedido.
+pub fn instrucoes() -> &'static str {
+    t(
+        include_str!("../../assets/voz/instrucoes.txt"),
+        include_str!("../../assets/voz/instrucoes-en.txt"),
+        include_str!("../../assets/voz/instrucoes-es.txt"),
+    )
+}
 /// Exemplos de pedido e resposta, mandados antes do pedido de verdade.
-pub const EXEMPLOS: &str = include_str!("../../assets/voz/exemplos.json");
+pub fn exemplos() -> &'static str {
+    t(
+        include_str!("../../assets/voz/exemplos.json"),
+        include_str!("../../assets/voz/exemplos-en.json"),
+        include_str!("../../assets/voz/exemplos-es.json"),
+    )
+}
 /// O esquema que o llama-server impõe à resposta.
 pub const ESQUEMA: &str = include_str!("../../assets/voz/esquema.json");
 /// Como o modelo deve escrever a resposta (o formato curto, ver
 /// [`esquema_curto`]), acrescentado ao fim das instruções.
-pub const FORMATO_CURTO: &str = include_str!("../../assets/voz/formato-curto.txt");
+pub fn formato_curto() -> &'static str {
+    t(
+        include_str!("../../assets/voz/formato-curto.txt"),
+        include_str!("../../assets/voz/formato-curto-en.txt"),
+        include_str!("../../assets/voz/formato-curto-es.txt"),
+    )
+}
 
 /// Parado este tempo, o servidor é encerrado e a memória volta ao computador.
 pub const OCIOSO: Duration = Duration::from_secs(5 * 60);
@@ -70,22 +93,62 @@ pub enum Estado {
     },
 }
 
-const AVISO_DOWNLOAD: &str = "Não foi possível baixar a IA por voz. Tente de novo mais tarde.";
-const CONTINUA: &str = "O controle remoto continua funcionando normalmente.";
+fn aviso_download() -> &'static str {
+    t(
+        "Não foi possível baixar a IA por voz. Tente de novo mais tarde.",
+        "The voice AI could not be downloaded. Try again later.",
+        "No se pudo descargar la IA por voz. Inténtalo más tarde.",
+    )
+}
+fn continua() -> &'static str {
+    t(
+        "O controle remoto continua funcionando normalmente.",
+        "Remote control keeps working normally.",
+        "El control remoto sigue funcionando con normalidad.",
+    )
+}
 
 impl Estado {
     /// A linha que o app mostra quando um pedido chega e a IA não está pronta.
     pub fn mensagem(&self) -> String {
         match self {
             Estado::Incompativel { aviso, .. } | Estado::Falhou { aviso } => {
-                format!("{aviso} {CONTINUA}")
+                format!("{aviso} {}", continua())
             }
-            Estado::NaoInstalada => "A IA por voz ainda não foi baixada neste computador.".into(),
-            Estado::Baixando { feito, total } => format!(
-                "Baixando a IA por voz ({}%).",
-                if *total == 0 { 0 } else { feito * 100 / total }
-            ),
+            Estado::NaoInstalada => t(
+                "A IA por voz ainda não foi baixada neste computador.",
+                "The voice AI has not been downloaded to this computer yet.",
+                "La IA por voz aún no se ha descargado en este equipo.",
+            )
+            .into(),
+            Estado::Baixando { feito, total } => {
+                let pct = (feito * 100).checked_div(*total).unwrap_or(0);
+                frase!(
+                    "Baixando a IA por voz ({pct}%).",
+                    "Downloading the voice AI ({pct}%).",
+                    "Descargando la IA por voz ({pct}%)."
+                )
+            }
             Estado::Pronta => String::new(),
+        }
+    }
+}
+
+/// O [`Estado`] como vai ao app, com os idiomas que esta versão entende: o app
+/// em inglês só mostra o microfone para um agente que saiba inglês.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EstadoParaOApp {
+    #[serde(flatten)]
+    pub estado: Estado,
+    #[serde(default)]
+    pub idiomas: Vec<String>,
+}
+
+impl EstadoParaOApp {
+    pub fn de(estado: Estado) -> Self {
+        EstadoParaOApp {
+            estado,
+            idiomas: idioma::TODOS.iter().map(|(_, c)| c.to_string()).collect(),
         }
     }
 }
@@ -94,7 +157,15 @@ impl Estado {
 /// trava só sua, que ninguém segura por mais que um instante.
 struct Global {
     baixando: Option<(u64, u64)>,
-    falha: Option<String>,
+    falha: Option<FalhaAoInstalar>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FalhaAoInstalar {
+    Download,
+    /// Baixou, mas o servidor não roda: no Linux, falta uma biblioteca que as
+    /// outras distribuições trazem.
+    Bibliotecas,
 }
 
 /// O modelo carregado. Fica com uma trava separada da do [`Global`] porque é
@@ -105,6 +176,10 @@ struct Global {
 struct Carga {
     servidor: Option<Servidor>,
     vigia: bool,
+    /// O idioma do começo fixo que está na vaga do servidor.
+    idioma: Idioma,
+    /// Onde o modelo está rodando (`None` = processador).
+    dispositivo: Option<String>,
 }
 
 static GLOBAL: Mutex<Global> = Mutex::new(Global {
@@ -119,6 +194,8 @@ fn global() -> std::sync::MutexGuard<'static, Global> {
 static CARGA: Mutex<Carga> = Mutex::new(Carga {
     servidor: None,
     vigia: false,
+    idioma: Idioma::Pt,
+    dispositivo: None,
 });
 
 fn carga() -> std::sync::MutexGuard<'static, Carga> {
@@ -156,9 +233,20 @@ pub fn estado() -> Estado {
     if instalada {
         return Estado::Pronta;
     }
-    if let Some(aviso) = &g.falha {
+    if let Some(falha) = g.falha {
         return Estado::Falhou {
-            aviso: aviso.clone(),
+            aviso: match falha {
+                FalhaAoInstalar::Download => aviso_download(),
+                FalhaAoInstalar::Bibliotecas => t(
+                    "Faltam bibliotecas neste Linux para a IA por voz. \
+                     Instale os pacotes libgomp1 e libssl3 e tente de novo.",
+                    "This Linux is missing libraries for the voice AI. \
+                     Install the packages libgomp1 and libssl3 and try again.",
+                    "Faltan bibliotecas en este Linux para la IA por voz. \
+                     Instala los paquetes libgomp1 y libssl3 e inténtalo de nuevo.",
+                ),
+            }
+            .to_string(),
         };
     }
     Estado::NaoInstalada
@@ -188,12 +276,18 @@ pub fn ativar() -> Estado {
             Ok(()) => crate::diario("IA por voz: instalada"),
             Err(e) => {
                 crate::diario(&format!("IA por voz: não instalei: {e}"));
-                g.falha = Some(AVISO_DOWNLOAD.to_string());
+                g.falha = Some(if e == SEM_BIBLIOTECAS {
+                    FalhaAoInstalar::Bibliotecas
+                } else {
+                    FalhaAoInstalar::Download
+                });
             }
         }
     });
     estado()
 }
+
+const SEM_BIBLIOTECAS: &str = "o llama-server não abre neste Linux";
 
 /// Baixa o servidor e o modelo para `pasta` e marca a versão.
 fn instalar(pasta: &Path) -> Result<(), String> {
@@ -213,6 +307,18 @@ fn instalar(pasta: &Path) -> Result<(), String> {
     let _ = std::fs::remove_file(&zip);
     if !c.exe.exists() {
         return Err("o pacote do llama-server veio sem o executável".into());
+    }
+    // Antes de baixar o modelo (2,5 GB): se o servidor não abre aqui, não
+    // adianta.
+    if cfg!(target_os = "linux")
+        && !std::process::Command::new(&c.exe)
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    {
+        return Err(SEM_BIBLIOTECAS.into());
     }
 
     baixar::baixar(
@@ -276,8 +382,12 @@ pub enum Falha {
 
 /// O corpo do pedido ao llama-server, igual ao do `comparar.py`.
 pub fn corpo_do_pedido(frase: &str) -> String {
-    let exemplos: Vec<serde_json::Value> = serde_json::from_str(EXEMPLOS).expect("exemplos.json");
-    let instrucoes = format!("{}\n\n{}", INSTRUCOES.trim_end(), FORMATO_CURTO.trim_end());
+    let exemplos: Vec<serde_json::Value> = serde_json::from_str(exemplos()).expect("exemplos.json");
+    let instrucoes = format!(
+        "{}\n\n{}",
+        instrucoes().trim_end(),
+        formato_curto().trim_end()
+    );
     let mut mensagens = vec![serde_json::json!({"role": "system", "content": instrucoes})];
     for e in exemplos {
         mensagens.push(serde_json::json!({"role": "user", "content": e["pedido"]}));
@@ -353,7 +463,7 @@ pub fn esquema_curto() -> serde_json::Value {
             })
         })
         .collect();
-    serde_json::json!({"type": "array", "minItems": 1, "maxItems": 4, "items": {"oneOf": itens}})
+    serde_json::json!({"type": "array", "minItems": 1, "maxItems": 6, "items": {"oneOf": itens}})
 }
 
 /// Ações no formato longo (dos exemplos) → curto.
@@ -434,9 +544,15 @@ pub fn corpo_do_desempate(alvo: &str, nomes: &[String]) -> String {
         .collect();
     serde_json::json!({
         "messages": [
-            {"role": "system", "content":
+            {"role": "system", "content": t(
                 "A pessoa pediu para clicar num item da tela. Escolha na lista o item que ela quis \
-                 dizer e responda o número dele. Responda 0 se nenhum corresponder com clareza."},
+                 dizer e responda o número dele. Responda 0 se nenhum corresponder com clareza.",
+                "The person asked to click an item on the screen. Choose from the list the item \
+                 they meant and answer its number. Answer 0 if none clearly matches.",
+                "La persona pidió hacer clic en un elemento de la pantalla. Elige en la lista el \
+                 elemento que quiso decir y responde su número. Responde 0 si ninguno corresponde \
+                 con claridad.",
+            )},
             {"role": "user", "content": format!("Pedido: {alvo}\nItens:\n{}", lista.join("\n"))},
         ],
         "temperature": 0,
@@ -522,6 +638,8 @@ fn arquivo_do_prefixo(dispositivo: Option<&str>) -> String {
 
 /// `prefixo-<resumo das instruções e do modelo>-`: o que é comum aos arquivos
 /// da versão atual, com placa ou sem.
+///
+/// Um por idioma: o começo do pedido em inglês é outro texto.
 fn comeco_do_arquivo_do_prefixo() -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -583,11 +701,17 @@ fn aquecer(s: &mut Servidor, c: &Caminhos, dispositivo: Option<&str>) {
         Err(e) => crate::diario(&format!("IA por voz: não salvei o começo do pedido: {e}")),
     }
     // Os de versões anteriores das instruções não servem mais (o da placa e o
-    // do processador da versão atual ficam).
+    // do processador da versão atual ficam, em cada idioma).
+    let deste = idioma::atual();
+    let atuais = idioma::TODOS.map(|(i, _)| {
+        idioma::usar(i);
+        comeco_do_arquivo_do_prefixo()
+    });
+    idioma::usar(deste);
     if let Ok(lista) = std::fs::read_dir(&c.cache) {
         for e in lista.flatten() {
             let nome = e.file_name().to_string_lossy().into_owned();
-            if nome.starts_with("prefixo-") && !nome.starts_with(&comeco_do_arquivo_do_prefixo()) {
+            if nome.starts_with("prefixo-") && !atuais.iter().any(|a| nome.starts_with(a)) {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -597,6 +721,15 @@ fn aquecer(s: &mut Servidor, c: &Caminhos, dispositivo: Option<&str>) {
 /// Sobe o servidor (e aquece) se ele não estiver de pé.
 fn garantir_servidor(g: &mut Carga) -> Result<(), String> {
     if g.servidor.as_mut().is_some_and(Servidor::vivo) {
+        // O idioma mudou desde o último pedido: a vaga tem o começo do outro,
+        // e sem trocá-lo este pedido o processaria inteiro (dezenas de
+        // segundos no processador).
+        if g.idioma != idioma::atual() {
+            let s = g.servidor.as_mut().expect("acabou de responder");
+            let placa = g.dispositivo.clone();
+            aquecer(s, &Caminhos::em(&pasta()), placa.as_deref());
+            g.idioma = idioma::atual();
+        }
         return Ok(());
     }
     g.servidor = None;
@@ -633,6 +766,8 @@ fn garantir_servidor(g: &mut Carga) -> Result<(), String> {
     ));
     aquecer(&mut s, &c, dispositivo.as_deref());
     g.servidor = Some(s);
+    g.idioma = idioma::atual();
+    g.dispositivo = dispositivo;
     if !g.vigia {
         g.vigia = true;
         std::thread::spawn(vigiar);
@@ -649,6 +784,8 @@ fn iniciar_no_processador(g: &mut Carga, c: &Caminhos) -> Result<(), String> {
     ));
     aquecer(&mut s, c, None);
     g.servidor = Some(s);
+    g.idioma = idioma::atual();
+    g.dispositivo = None;
     if !g.vigia {
         g.vigia = true;
         std::thread::spawn(vigiar);
@@ -658,13 +795,16 @@ fn iniciar_no_processador(g: &mut Carga, c: &Caminhos) -> Result<(), String> {
 
 /// Carrega o modelo em segundo plano, se a IA estiver pronta: o app pede
 /// isto ao abrir a tela de controle, para o primeiro pedido não esperar.
-pub fn preparar() {
+pub fn preparar(idioma: Idioma) {
     if estado() != Estado::Pronta {
         return;
     }
-    std::thread::spawn(|| {
+    std::thread::spawn(move || {
+        idioma::usar(idioma);
         #[cfg(target_os = "macos")]
         acessibilidade::acordar_a_frente();
+        #[cfg(target_os = "linux")]
+        acessibilidade::ligar();
         // A lista de programas instalados leva uns 3 s (menu Iniciar e
         // PowerShell): carregada já, o "abre o Spotify" não espera por ela.
         let programas = std::thread::spawn(executar::instalados_em_cache);
@@ -711,6 +851,9 @@ pub struct Resultado {
     pub confirmacao: Option<String>,
     /// Quando a IA não estava pronta.
     pub voz: Option<Estado>,
+    /// Quando o desfecho é `Automacao`: a automação montada, para o app
+    /// mostrar e, com o sim da pessoa, salvar na conta.
+    pub automacao: Option<automacao::Proposta>,
 }
 
 /// Planos à espera de confirmação: (código, quando, ações).
@@ -737,42 +880,71 @@ fn tirar_para_executar(codigo: &str) -> Option<Vec<Acao>> {
     Some(lista.remove(i).2)
 }
 
-/// Atende um pedido do celular: `texto` falado, ou `confirmar` com o código
-/// de um plano mostrado antes. Bloqueia (modelo e ações): chamar fora do laço.
-pub fn atender(
-    texto: &str,
-    confirmar: Option<&str>,
-    ditado: bool,
-    pc: &mut dyn executar::Computador,
-) -> Resultado {
+/// O que o app mandou num pedido de voz.
+#[derive(Debug, Clone, Default)]
+pub struct Pedido {
+    /// O que a pessoa falou.
+    pub texto: String,
+    /// O código de um plano mostrado antes, para executá-lo.
+    pub confirmar: Option<String>,
+    /// Escrever `texto` como está, sem o modelo.
+    pub ditado: bool,
+    pub idioma: Idioma,
+    /// O app sabe mostrar e salvar uma automação proposta (os antigos não).
+    pub cria_automacao: bool,
+}
+
+/// Atende um pedido do celular. Bloqueia (modelo e ações): chamar fora do
+/// laço.
+pub fn atender(pedido: &Pedido, pc: &mut dyn executar::Computador) -> Resultado {
+    idioma::usar(pedido.idioma);
+    let texto = pedido.texto.as_str();
     let simples = |desfecho, mensagem: &str| Resultado {
         desfecho,
         mensagem: mensagem.to_string(),
         confirmacao: None,
         voz: None,
+        automacao: None,
     };
-    if let Some(codigo) = confirmar {
+    let nao_ouvi = || {
+        simples(
+            executar::Desfecho::Erro,
+            t(
+                "Não ouvi nada. Fale de novo.",
+                "I didn't hear anything. Speak again.",
+                "No oí nada. Habla de nuevo.",
+            ),
+        )
+    };
+    if let Some(codigo) = pedido.confirmar.as_deref() {
         return match tirar_para_executar(codigo) {
             Some(acoes) => {
                 let r = executar::executar(&acoes, true, pc);
                 simples(r.desfecho, &r.mensagem)
             }
-            None => simples(executar::Desfecho::Erro, "O pedido expirou. Fale de novo."),
+            None => simples(
+                executar::Desfecho::Erro,
+                t(
+                    "O pedido expirou. Fale de novo.",
+                    "The request expired. Speak again.",
+                    "El pedido caducó. Habla de nuevo.",
+                ),
+            ),
         };
     }
     // Modo ditado: o texto vai como está, sem o modelo (mais rápido, e o
     // que a pessoa dita não vira comando). Só o espaço do começo fica, para
     // a frase não grudar na anterior.
-    if ditado {
+    if pedido.ditado {
         if texto.trim().is_empty() {
-            return simples(executar::Desfecho::Erro, "Não ouvi nada. Fale de novo.");
+            return nao_ouvi();
         }
         if regras::parece_cartao(texto) {
-            return simples(executar::Desfecho::Recusado, executar::AVISO_FINANCEIRO);
+            return simples(executar::Desfecho::Recusado, executar::aviso_financeiro());
         }
         let r = executar::executar(
             &[Acao::Digitar {
-                texto: texto.trim_end().to_string(),
+                texto: regras::email_falado(texto.trim_end()),
             }],
             false,
             pc,
@@ -782,7 +954,7 @@ pub fn atender(
     }
     let texto = texto.trim();
     if texto.is_empty() {
-        return simples(executar::Desfecho::Erro, "Não ouvi nada. Fale de novo.");
+        return nao_ouvi();
     }
     let instalados = std::cell::RefCell::new(None::<Vec<crate::apps::AppInfo>>);
     let programa = |nome: &str| {
@@ -796,13 +968,49 @@ pub fn atender(
             mensagem: estado.mensagem(),
             confirmacao: None,
             voz: Some(estado),
+            automacao: None,
         },
         Err(Falha::Modelo(e)) => {
             crate::diario(&format!("IA por voz: o modelo falhou: {e}"));
             simples(
                 executar::Desfecho::Erro,
-                "A IA por voz não conseguiu responder agora. Tente de novo.",
+                t(
+                    "A IA por voz não conseguiu responder agora. Tente de novo.",
+                    "The voice AI could not answer now. Try again.",
+                    "La IA por voz no pudo responder ahora. Inténtalo de nuevo.",
+                ),
             )
+        }
+        Ok(acoes) if matches!(acoes[..], [Acao::CriarAutomacao { .. }, ..]) => {
+            let proposta = if pedido.cria_automacao {
+                automacao::montar(&acoes, pc)
+            } else {
+                Err(t(
+                    "Atualize o app do celular para criar automações por voz.",
+                    "Update the phone app to create automations by voice.",
+                    "Actualiza la app del móvil para crear automatizaciones por voz.",
+                )
+                .to_string())
+            };
+            crate::diario(&format!(
+                "IA por voz: criar automação com {} ações → {}",
+                acoes.len() - 1,
+                if proposta.is_ok() {
+                    "proposta"
+                } else {
+                    "não deu"
+                }
+            ));
+            match proposta {
+                Ok(p) => Resultado {
+                    desfecho: executar::Desfecho::Automacao,
+                    mensagem: p.mensagem.clone(),
+                    confirmacao: None,
+                    voz: None,
+                    automacao: Some(p),
+                },
+                Err(aviso) => simples(executar::Desfecho::Aviso, &aviso),
+            }
         }
         Ok(acoes) => {
             let r = executar::executar(&acoes, false, pc);
@@ -829,6 +1037,7 @@ pub fn atender(
                 mensagem: r.mensagem,
                 confirmacao,
                 voz: None,
+                automacao: None,
             }
         }
     }
@@ -906,6 +1115,13 @@ fn ler_pela_linha_de_comando(alvo: Option<&str>) -> i32 {
 /// Devolve o código de saída.
 pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
     use std::io::Write;
+    // `voz --idioma en "open notepad"`.
+    if let [opcao, codigo, resto @ ..] = pedidos {
+        if opcao == "--idioma" {
+            idioma::usar(Idioma::do_codigo(codigo));
+            return pela_linha_de_comando(resto);
+        }
+    }
     if pedidos.first().map(String::as_str) == Some("--ler") {
         return ler_pela_linha_de_comando(pedidos.get(1).map(String::as_str));
     }
@@ -984,20 +1200,36 @@ pub fn pela_linha_de_comando(pedidos: &[String]) -> i32 {
 fn um_pedido_no_terminal(texto: &str, pc: &mut dyn executar::Computador) -> i32 {
     use std::io::Write;
     let inicio = Instant::now();
-    let mut r = atender(texto, None, false, pc);
+    let pedido = Pedido {
+        texto: texto.to_string(),
+        idioma: idioma::atual(),
+        cria_automacao: true,
+        ..Pedido::default()
+    };
+    let mut r = atender(&pedido, pc);
     println!(
         "[{:.1} s] ({:?}) {}",
         inicio.elapsed().as_secs_f32(),
         r.desfecho,
         r.mensagem
     );
+    if let Some(p) = &r.automacao {
+        println!("{}", serde_json::to_string_pretty(p).unwrap_or_default());
+    }
     if let Some(codigo) = r.confirmacao.take() {
         print!("Confirmar? [s/N] ");
         let _ = std::io::stdout().flush();
         let mut linha = String::new();
         let _ = std::io::stdin().read_line(&mut linha);
         if linha.trim().eq_ignore_ascii_case("s") {
-            r = atender("", Some(&codigo), false, pc);
+            r = atender(
+                &Pedido {
+                    confirmar: Some(codigo),
+                    idioma: idioma::atual(),
+                    ..Pedido::default()
+                },
+                pc,
+            );
             println!("({:?}) {}", r.desfecho, r.mensagem);
         } else {
             println!("Cancelado.");
@@ -1045,7 +1277,7 @@ mod tests {
         assert!(msgs[0]["content"]
             .as_str()
             .unwrap()
-            .ends_with(FORMATO_CURTO.trim_end()));
+            .ends_with(formato_curto().trim_end()));
         assert!(msgs[2]["content"].as_str().unwrap().starts_with("[["));
         assert_eq!(corpo["temperature"], 0);
     }
@@ -1083,7 +1315,7 @@ mod tests {
         assert!(de_curto(r#"[["apagar_tudo"]]"#).is_err());
         assert!(de_curto(r#"[["volume"]]"#).is_err(), "falta o argumento");
         // Todo exemplo passa pelo curto e volta igual (menos o motivo).
-        let exemplos: Vec<serde_json::Value> = serde_json::from_str(EXEMPLOS).unwrap();
+        let exemplos: Vec<serde_json::Value> = serde_json::from_str(exemplos()).unwrap();
         for e in exemplos {
             let ida = para_curto(&e["acoes"]).to_string();
             let volta = de_curto(&ida).unwrap();
@@ -1167,7 +1399,8 @@ mod tests {
             desfecho: executar::Desfecho::NaoPronta,
             mensagem: "Baixando a IA por voz (25%).".into(),
             confirmacao: None,
-            voz: Some(Estado::Baixando { feito: 1, total: 4 }),
+            voz: Some(EstadoParaOApp::de(Estado::Baixando { feito: 1, total: 4 })),
+            automacao: None,
         })
         .unwrap();
         let v: serde_json::Value = serde_json::from_str(&texto).unwrap();

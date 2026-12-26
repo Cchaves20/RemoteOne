@@ -1,0 +1,261 @@
+{
+ "_leia": "The English version of regras.json, same fields.",
+ "financeiro": {
+  "palavras": [
+   "buy",
+   "buys",
+   "buying",
+   "bought",
+   "purchase",
+   "purchases",
+   "purchased",
+   "purchasing",
+   "pay",
+   "pays",
+   "paying",
+   "paid",
+   "payment",
+   "payments",
+   "order",
+   "orders",
+   "ordered",
+   "ordering",
+   "checkout",
+   "cart",
+   "basket",
+   "subscription",
+   "subscriptions",
+   "premium",
+   "membership",
+   "donate",
+   "donates",
+   "donating",
+   "donation",
+   "donations",
+   "bet",
+   "bets",
+   "betting",
+   "gamble",
+   "gambling",
+   "wager",
+   "bills",
+   "rent",
+   "rents",
+   "renting",
+   "rental",
+   "lease",
+   "loan",
+   "loans",
+   "lend",
+   "borrow",
+   "invest",
+   "invests",
+   "investing",
+   "investment",
+   "investments",
+   "withdraw",
+   "withdrawal",
+   "deposit",
+   "transfer",
+   "transfers",
+   "transferring",
+   "money",
+   "cash",
+   "dollar",
+   "dollars",
+   "bucks",
+   "euros",
+   "venmo",
+   "paypal",
+   "zelle",
+   "uber",
+   "lyft",
+   "doordash",
+   "grubhub",
+   "instacart",
+   "renew",
+   "renews",
+   "renewing",
+   "renewal",
+   "installments",
+   "refinance",
+   "mortgage"
+  ],
+  "expressoes": [
+   "credit card",
+   "debit card",
+   "gift card",
+   "my card",
+   "my bill",
+   "the bill",
+   "phone bill",
+   "electric bill",
+   "book a",
+   "book me",
+   "book the",
+   "reserve a",
+   "reserve me",
+   "monthly plan",
+   "annual plan",
+   "yearly plan",
+   "paid plan",
+   "upgrade to",
+   "upgrade my plan",
+   "top up",
+   "wire transfer",
+   "apple pay",
+   "google pay",
+   "cash app",
+   "place my bid",
+   "place a bid",
+   "get me a pizza",
+   "get me an uber",
+   "free trial",
+   "sign up for the plan"
+  ]
+ },
+ "visual": {
+  "palavras": [
+   "red",
+   "blue",
+   "green",
+   "yellow",
+   "black",
+   "white",
+   "orange",
+   "purple",
+   "pink",
+   "gray",
+   "grey",
+   "brown",
+   "corner",
+   "left",
+   "right",
+   "icon",
+   "image",
+   "picture",
+   "photo",
+   "thumbnail",
+   "drawing",
+   "arrow",
+   "below",
+   "above"
+  ],
+  "expressoes": [
+   "at the top",
+   "at the bottom",
+   "on top",
+   "up there",
+   "down there",
+   "in the middle"
+  ]
+ },
+ "apontar": {
+  "palavras": [
+   "here",
+   "there",
+   "this",
+   "that",
+   "these",
+   "those",
+   "it"
+  ],
+  "acompanham": [
+   "the",
+   "a",
+   "an",
+   "on",
+   "in",
+   "at",
+   "to",
+   "of",
+   "and",
+   "one",
+   "click",
+   "press",
+   "tap",
+   "open",
+   "hit",
+   "button",
+   "link",
+   "tab",
+   "option",
+   "item",
+   "thing",
+   "over",
+   "right",
+   "please"
+  ]
+ },
+ "pede_site": [
+  "site",
+  "website",
+  "web",
+  "browser",
+  "page"
+ ],
+ "pede_busca": {
+  "palavras": [
+   "search",
+   "find",
+   "look",
+   "google",
+   "about",
+   "what",
+   "who",
+   "which",
+   "when",
+   "how",
+   "where"
+  ]
+ },
+ "enviar": {
+  "liga": [
+   "and",
+   "then"
+  ],
+  "palavras": [
+   "send",
+   "sends",
+   "submit",
+   "enter"
+  ]
+ },
+ "email": {
+  "arroba": [
+   "at"
+  ],
+  "ponto": [
+   "dot"
+  ]
+ },
+ "nome_do_site": {
+  "prefixos": [
+   [
+    "the "
+   ],
+   [
+    "website ",
+    "site ",
+    "page "
+   ],
+   [
+    "for ",
+    "of "
+   ],
+   [
+    "the "
+   ]
+  ],
+  "sufixos": [
+   " website",
+   " web site",
+   " site",
+   " web",
+   " page",
+   " in the browser",
+   " dot com"
+  ],
+  "do_google": " from google"
+ }
+}

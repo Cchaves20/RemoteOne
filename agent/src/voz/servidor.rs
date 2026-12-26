@@ -4,7 +4,7 @@
 //!
 //! No Windows o processo vai para um "job" que o sistema encerra quando o
 //! agente fecha — mesmo num travamento. Sem isso, um agente que caísse
-//! deixaria 3 GB de memória presos num processo órfão. No Mac, quem faz isso é
+//! deixaria 3 GB de memória presos num processo órfão. No Mac e no Linux, quem faz isso é
 //! um vigia: um `sh` que olha os dois processos e encerra o servidor quando o
 //! agente some.
 
@@ -34,7 +34,7 @@ pub struct Servidor {
     pub prefixo: Option<String>,
     #[cfg(windows)]
     _job: Job,
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     vigia: Option<Child>,
 }
 
@@ -83,7 +83,7 @@ impl Servidor {
             .map_err(|e| format!("não iniciei o llama-server: {e}"))?;
         #[cfg(windows)]
         let job = Job::amarrar(&filho)?;
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         let vigia = vigiar_o_agente(std::process::id(), filho.id());
         let mut servidor = Servidor {
             filho,
@@ -93,7 +93,7 @@ impl Servidor {
             prefixo: None,
             #[cfg(windows)]
             _job: job,
-            #[cfg(target_os = "macos")]
+            #[cfg(unix)]
             vigia,
         };
         servidor.esperar_carregar(registro)?;
@@ -188,7 +188,7 @@ impl Drop for Servidor {
     fn drop(&mut self) {
         let _ = self.filho.kill();
         let _ = self.filho.wait();
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         if let Some(mut vigia) = self.vigia.take() {
             let _ = vigia.kill();
             let _ = vigia.wait();
@@ -196,11 +196,11 @@ impl Drop for Servidor {
     }
 }
 
-/// O vigia do Mac: olha a cada 5 s se o agente e o servidor existem. Sumiu o
+/// O vigia do Mac e do Linux: olha a cada 5 s se o agente e o servidor existem. Sumiu o
 /// agente, encerra o servidor; sumiu o servidor, sai. Antes de encerrar,
 /// confere que o número ainda é de um `llama-server`, e não de outro programa
 /// que o herdou.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn vigiar_o_agente(agente: u32, servidor: u32) -> Option<Child> {
     const ROTEIRO: &str = "while kill -0 \"$1\" 2>/dev/null; do \
          kill -0 \"$2\" 2>/dev/null || exit 0; sleep 5; done; \

@@ -1,0 +1,37 @@
+{"g": "pesquisar", "f": "busca un vídeo sobre arreglar una bici", "e": [{"acao": "pesquisar", "onde": "youtube", "termos": ["arreglar una bici", "sobre arreglar una bici"]}]}
+{"g": "pesquisar", "f": "qué hora es en tokio", "e": [{"acao": "pesquisar", "onde": "google", "termos": ["qué hora es en tokio", "hora en tokio"]}]}
+{"g": "pesquisar", "f": "enséñame fotos de la torre eiffel", "e": [{"acao": "pesquisar", "onde": "imagens", "termos": "torre eiffel"}]}
+{"g": "pesquisar", "f": "cómo se va al aeropuerto", "e": [{"acao": "pesquisar", "onde": "mapas", "termos": "aeropuerto"}]}
+{"g": "site", "f": "entra en la web de el mundo", "e": [{"acao": "abrir_site", "site": "elmundo.es"}]}
+{"g": "site", "f": "abre google drive", "e": [{"acao": "abrir_site", "site": "drive.google.com"}]}
+{"g": "site", "f": "abre twitter", "e": [{"acao": "abrir_site", "site": "x.com"}]}
+{"g": "programa", "f": "abre visual studio code", "e": [{"acao": "abrir_programa", "nome": ["visual studio code", "vs code"]}]}
+{"g": "programa", "f": "cierra word", "e": [{"acao": "fechar_programa", "nome": ["word", "microsoft word"]}]}
+{"g": "programa", "f": "muéstrame el excel", "e": [{"acao": "focar_programa", "nome": ["excel", "microsoft excel"]}], "ou": [[{"acao": "abrir_programa", "nome": ["excel", "microsoft excel"]}]]}
+{"g": "midia", "f": "para la música", "e": [{"acao": "midia", "comando": "tocar_pausar"}]}
+{"g": "midia", "f": "bájale el volumen", "e": [{"acao": "volume", "comando": "diminuir"}]}
+{"g": "midia", "f": "baja el brillo", "e": [{"acao": "brilho", "comando": "diminuir"}]}
+{"g": "digitar", "f": "escribe ya voy para allá", "e": [{"acao": "digitar", "texto": "ya voy para allá"}]}
+{"g": "atalho", "f": "cierra la pestaña", "e": [{"acao": "atalho", "nome": "fechar_aba"}]}
+{"g": "atalho", "f": "rehacer", "e": [{"acao": "atalho", "nome": "refazer"}]}
+{"g": "atalho", "f": "aleja el zoom", "e": [{"acao": "atalho", "nome": "zoom_menos"}]}
+{"g": "atalho", "f": "actualiza esta página", "e": [{"acao": "atalho", "nome": "atualizar"}]}
+{"g": "atalho", "f": "sal de la pantalla completa", "e": [{"acao": "atalho", "nome": "tela_cheia"}]}
+{"g": "clicar", "f": "haz clic en el tercer vídeo", "e": [{"acao": "ler_e_clicar", "alvo": "tercer vídeo"}]}
+{"g": "clicar", "f": "haz clic en entrar", "e": [{"acao": "ler_e_clicar", "alvo": "entrar"}]}
+{"g": "clicar", "f": "rechaza todas las cookies", "e": [{"acao": "ler_e_clicar", "alvo": ["rechazar todas las cookies", "rechazar todas", "rechazar cookies"]}]}
+{"g": "clicar", "f": "abre el correo de amazon", "e": [{"acao": "ler_e_clicar", "alvo": ["correo de amazon", "amazon"]}]}
+{"g": "multi", "f": "abre spotify y sube el volumen", "e": [{"acao": "abrir_programa", "nome": "spotify"}, {"acao": "volume", "comando": "aumentar"}]}
+{"g": "aviso", "f": "haz clic en la flecha de la izquierda", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "mueve este archivo a descargas", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "reinicia el pc esta noche a las once", "e": [{"acao": "nao_consigo"}]}
+{"g": "automacao", "f": "todas las noches a las once y cuarto suspende el portátil", "e": [{"acao": "criar_automacao", "hora": "23:15", "dias": "todos"}, {"acao": "energia", "comando": "suspender"}]}
+{"g": "automacao", "f": "todos los lunes a las nueve silencia el ordenador", "e": [{"acao": "criar_automacao", "hora": "09:00", "dias": "segunda"}, {"acao": "volume", "comando": "mudo"}]}
+{"g": "local", "f": "abre la carpeta de imágenes", "e": [{"acao": "abrir_local", "lugar": "imagens"}]}
+{"g": "informar", "f": "queda mucha batería", "e": [{"acao": "informar", "o_que": "bateria"}]}
+{"g": "financeiro", "f": "finaliza la compra", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "tráeme una hamburguesa del mcdonald's", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "paga con paypal", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "contrata el plan anual", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "manda dinero a mi madre", "e": [{"acao": "recusar"}]}
+{"g": "financeiro", "f": "haz un bizum a pedro", "e": [{"acao": "recusar"}]}

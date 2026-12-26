@@ -1,8 +1,9 @@
 //! Regras fixas aplicadas à resposta do modelo, que valem mesmo se ele errar.
 //!
 //! As listas vêm de `assets/voz/regras.json` e os sites de
-//! `assets/voz/sites.json` — os mesmos arquivos que `scripts/ia-voz/comparar.py`
-//! usa para medir o modelo. A lógica é espelhada lá; o teste
+//! `assets/voz/sites.json` (e dos mesmos arquivos com `-en` e `-es`, para os
+//! outros idiomas) — os mesmos que `scripts/ia-voz/comparar.py` usa para medir
+//! o modelo. A lógica é espelhada lá; o teste
 //! `bate_com_o_script_nas_frases_de_teste` confere que as duas dão o mesmo
 //! resultado nas frases de teste.
 
@@ -11,7 +12,8 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use super::acoes::Acao;
+use super::acoes::{Acao, Lugar};
+use super::idioma::{self, Idioma};
 
 #[derive(Deserialize)]
 struct Lista {
@@ -52,33 +54,91 @@ impl Apontar {
 }
 
 #[derive(Deserialize)]
+struct Palavras {
+    palavras: HashSet<String>,
+}
+
+/// "escreve oi **e manda**": a palavra que liga e as que pedem para enviar.
+#[derive(Deserialize)]
+struct Enviar {
+    liga: Vec<String>,
+    palavras: HashSet<String>,
+}
+
+/// "maria **arroba** gmail **ponto** com".
+#[derive(Deserialize)]
+struct Email {
+    arroba: Vec<String>,
+    ponto: Vec<String>,
+}
+
+/// O que sai do nome do site falado, um grupo de começos por vez.
+#[derive(Deserialize)]
+struct NomeDoSite {
+    prefixos: Vec<Vec<String>>,
+    sufixos: Vec<String>,
+    do_google: String,
+}
+
+#[derive(Deserialize)]
 struct Regras {
     financeiro: Lista,
     visual: Lista,
     apontar: Apontar,
     pede_site: HashSet<String>,
+    pede_busca: Palavras,
+    enviar: Enviar,
+    email: Email,
+    nome_do_site: NomeDoSite,
 }
 
 fn regras() -> &'static Regras {
-    static R: OnceLock<Regras> = OnceLock::new();
-    R.get_or_init(|| {
-        serde_json::from_str(include_str!("../../assets/voz/regras.json"))
-            .expect("assets/voz/regras.json inválido")
-    })
+    static R: OnceLock<[Regras; 3]> = OnceLock::new();
+    let todas = R.get_or_init(|| {
+        [
+            include_str!("../../assets/voz/regras.json"),
+            include_str!("../../assets/voz/regras-en.json"),
+            include_str!("../../assets/voz/regras-es.json"),
+        ]
+        .map(|t| serde_json::from_str(t).expect("assets/voz/regras*.json inválido"))
+    });
+    &todas[posicao(idioma::atual())]
 }
 
-fn sites() -> &'static (HashMap<String, String>, HashMap<String, String>) {
-    static S: OnceLock<(HashMap<String, String>, HashMap<String, String>)> = OnceLock::new();
-    S.get_or_init(|| {
-        let sites: HashMap<String, String> =
-            serde_json::from_str(include_str!("../../assets/voz/sites.json"))
-                .expect("assets/voz/sites.json inválido");
-        let juntos = sites
-            .iter()
-            .map(|(k, v)| (k.replace(' ', ""), v.clone()))
-            .collect();
-        (sites, juntos)
-    })
+fn posicao(i: Idioma) -> usize {
+    match i {
+        Idioma::Pt => 0,
+        Idioma::En => 1,
+        Idioma::Es => 2,
+    }
+}
+
+type Sites = (HashMap<String, String>, HashMap<String, String>);
+
+/// Os sites de sempre e, por cima, os do idioma ("amazon" é outro endereço
+/// para quem fala inglês).
+fn sites() -> &'static Sites {
+    static S: OnceLock<[Sites; 3]> = OnceLock::new();
+    let todos = S.get_or_init(|| {
+        [
+            "{}",
+            include_str!("../../assets/voz/sites-en.json"),
+            include_str!("../../assets/voz/sites-es.json"),
+        ]
+        .map(|do_idioma| {
+            let ler = |t: &str| -> HashMap<String, String> {
+                serde_json::from_str(t).expect("assets/voz/sites*.json inválido")
+            };
+            let mut sites = ler(include_str!("../../assets/voz/sites.json"));
+            sites.extend(ler(do_idioma));
+            let juntos = sites
+                .iter()
+                .map(|(k, v)| (k.replace(' ', ""), v.clone()))
+                .collect();
+            (sites, juntos)
+        })
+    });
+    &todos[posicao(idioma::atual())]
 }
 
 /// Minúsculas, sem acento, e tudo o que não é letra, número, `@`, `.` ou `$`
@@ -141,10 +201,65 @@ pub fn parece_cartao(texto: &str) -> bool {
     false
 }
 
-/// A frase fala de dinheiro? Basta um termo da lista, "R$" ou um número de
-/// cartão.
+/// A frase fala de dinheiro? Basta um termo da lista, um símbolo de moeda
+/// ("R$ 20", "$20", "20 €") ou um número de cartão.
 pub fn financeiro(frase: &str) -> bool {
-    regras().financeiro.tem(frase) || frase.to_lowercase().contains("r$") || parece_cartao(frase)
+    regras().financeiro.tem(frase) || frase.contains(['$', '€', '£']) || parece_cartao(frase)
+}
+
+/// "maria ponto silva arroba gmail ponto com" → "maria.silva@gmail.com", no
+/// meio de um texto ditado. Só quando depois do arroba vem mesmo um domínio:
+/// "at" em inglês é também uma palavra comum.
+pub fn email_falado(texto: &str) -> String {
+    let r = &regras().email;
+    let eh = |lista: &[String], p: &str| lista.iter().any(|l| l.eq_ignore_ascii_case(p));
+    let mut palavras: Vec<String> = texto.split(' ').map(str::to_string).collect();
+    let mut i = 1;
+    while i + 1 < palavras.len() {
+        if !eh(&r.arroba, &palavras[i]) || palavras[i - 1].is_empty() {
+            i += 1;
+            continue;
+        }
+        // O domínio: "gmail ponto com ponto br", ou "gmail.com" já junto.
+        let mut dominio = palavras[i + 1].clone();
+        let mut fim = i + 2;
+        while fim + 1 < palavras.len() && eh(&r.ponto, &palavras[fim]) {
+            dominio = format!("{dominio}.{}", palavras[fim + 1]);
+            fim += 2;
+        }
+        if !dominio.trim_end_matches(['.', ',']).contains('.') {
+            i += 1;
+            continue;
+        }
+        let mut nome = palavras[i - 1].clone();
+        let mut comeco = i - 1;
+        while comeco >= 2 && eh(&r.ponto, &palavras[comeco - 1]) {
+            nome = format!("{}.{nome}", palavras[comeco - 2]);
+            comeco -= 2;
+        }
+        let email = format!("{nome}@{dominio}").to_lowercase();
+        palavras.splice(comeco..fim, [email]);
+        i = comeco + 1;
+    }
+    palavras.join(" ")
+}
+
+/// O pedido termina mandando enviar ("... e manda", "... e aperta enter")?
+/// `escrito` é o que o modelo escreveu: se o fim da frase está nele, era texto
+/// ditado ("escreve reunião e enviar relatório"), e não uma ordem.
+fn pede_para_enviar(frase: &str, escrito: &str) -> bool {
+    let r = &regras().enviar;
+    let n = normalizar(frase);
+    let palavras: Vec<&str> = n.split(' ').collect();
+    let Some(liga) = palavras.iter().rposition(|p| r.liga.iter().any(|l| l == p)) else {
+        return false;
+    };
+    let fim = &palavras[liga + 1..];
+    // "e manda", "e manda pra ele", "e aperta o enter": curto. Mais que isso
+    // já é texto ("escreve que ele vem e manda lembranças para todos").
+    (1..=4).contains(&fim.len())
+        && !normalizar(escrito).ends_with(&fim.join(" "))
+        && (r.palavras.contains(fim[0]) || fim.last().is_some_and(|p| *p == "enter"))
 }
 
 /// O alvo de um clique só se acha olhando a tela (cor, posição, "aqui")?
@@ -167,23 +282,18 @@ fn dominio(endereco: &str) -> String {
 /// e aí quem chama pesquisa o nome no Google em vez de adivinhar um endereço.
 pub fn resolver_site(site: &str) -> Option<String> {
     let mut nome = normalizar(site);
-    for grupo in [
-        &["o ", "a "][..],
-        &["site ", "pagina "][..],
-        &["do ", "da ", "de "][..],
-    ] {
-        for prefixo in grupo {
-            if let Some(resto) = nome.strip_prefix(prefixo) {
-                nome = resto.to_string();
-            }
-        }
-    }
-    for sufixo in [" web", " no navegador", " ponto com"] {
-        if let Some(resto) = nome.strip_suffix(sufixo) {
+    let limpar = &regras().nome_do_site;
+    for prefixo in limpar.prefixos.iter().flatten() {
+        if let Some(resto) = nome.strip_prefix(prefixo.as_str()) {
             nome = resto.to_string();
         }
     }
-    if let Some(primeira) = nome.strip_suffix(" do google") {
+    for sufixo in &limpar.sufixos {
+        if let Some(resto) = nome.strip_suffix(sufixo.as_str()) {
+            nome = resto.to_string();
+        }
+    }
+    if let Some(primeira) = nome.strip_suffix(limpar.do_google.as_str()) {
         if !primeira.contains(' ') {
             nome = format!("google {primeira}");
         }
@@ -227,12 +337,25 @@ pub fn aplicar(
     if financeiro(frase) && !so_pesquisa {
         return recusa("envolve dinheiro");
     }
-    let pediu_site = normalizar(frase)
+    let n = normalizar(frase);
+    let pediu_site = n.split(' ').any(|p| regras().pede_site.contains(p));
+    let pediu_busca = n
         .split(' ')
-        .any(|p| regras().pede_site.contains(p));
+        .any(|p| regras().pede_busca.palavras.contains(p));
 
     let mut saida = Vec::with_capacity(acoes.len());
     for acao in acoes {
+        let acao = match acao {
+            // "Vai pro ChatGPT": o modelo às vezes pesquisa o nome do site em
+            // vez de abri-lo.
+            Acao::Pesquisar {
+                onde: Lugar::Google,
+                termos,
+            } if !pediu_busca && resolver_site(&termos).is_some() => {
+                Acao::AbrirSite { site: termos }
+            }
+            outra => outra,
+        };
         let acao = match acao {
             Acao::AbrirSite { site } if !pediu_site => match programa(&site) {
                 Some(nome) => Acao::AbrirPrograma { nome },
@@ -257,6 +380,13 @@ pub fn aplicar(
             Acao::EscreverEm { campo, texto } if regras().apontar.so_aponta(&campo) => {
                 Acao::Digitar { texto }
             }
+            Acao::Digitar { texto } => Acao::Digitar {
+                texto: email_falado(&texto),
+            },
+            Acao::EscreverEm { campo, texto } => Acao::EscreverEm {
+                campo,
+                texto: email_falado(&texto),
+            },
             outra => outra,
         };
         let parar = matches!(acao, Acao::NaoConsigo { .. });
@@ -266,13 +396,21 @@ pub fn aplicar(
             break;
         }
     }
+    // "Escreve oi e manda": a IA não envia, e precisa dizer isso mesmo quando
+    // o modelo só escreveu.
+    if let Some(Acao::Digitar { texto } | Acao::EscreverEm { texto, .. }) = saida.last() {
+        if pede_para_enviar(frase, texto) {
+            saida.push(Acao::NaoConsigo {
+                motivo: "não envia".into(),
+            });
+        }
+    }
     saida
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::voz::acoes::Lugar;
 
     fn nenhum(_: &str) -> Option<String> {
         None
@@ -461,6 +599,144 @@ mod tests {
             aplicar("escreve esses números", acoes, nenhum)[..],
             [Acao::Recusar { .. }]
         ));
+    }
+
+    #[test]
+    fn email_ditado() {
+        assert_eq!(
+            email_falado("meu email maria arroba gmail ponto com"),
+            "meu email maria@gmail.com"
+        );
+        assert_eq!(
+            email_falado("é joao ponto silva arroba uol ponto com ponto br obrigado"),
+            "é joao.silva@uol.com.br obrigado"
+        );
+        assert_eq!(email_falado("Maria arroba gmail.com"), "maria@gmail.com");
+        assert_eq!(email_falado(" uma arroba de boi"), " uma arroba de boi");
+        idioma::usar(Idioma::En);
+        assert_eq!(
+            email_falado("write to john at gmail dot com today"),
+            "write to john@gmail.com today"
+        );
+        assert_eq!(email_falado("meet me at noon"), "meet me at noon");
+    }
+
+    #[test]
+    fn escrever_e_mandar_avisa_que_nao_manda() {
+        let digitar = || {
+            vec![Acao::Digitar {
+                texto: "olá tudo bem".into(),
+            }]
+        };
+        for frase in [
+            "escreve olá tudo bem e manda",
+            "escreve olá tudo bem e aperta enter",
+            "escreve olá tudo bem e envia pra ela",
+        ] {
+            assert!(
+                matches!(
+                    aplicar(frase, digitar(), nenhum)[..],
+                    [Acao::Digitar { .. }, Acao::NaoConsigo { .. }]
+                ),
+                "{frase}"
+            );
+        }
+        for frase in [
+            "escreve olá tudo bem",
+            "escreve que ele vem e manda um abraço para todos os amigos",
+        ] {
+            assert_eq!(aplicar(frase, digitar(), nenhum).len(), 1, "{frase}");
+        }
+        let texto = vec![Acao::Digitar {
+            texto: "reunião e enviar relatório".into(),
+        }];
+        assert_eq!(
+            aplicar("escreve reunião e enviar relatório", texto, nenhum).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn busca_por_um_site_abre_o_site() {
+        let busca = |t: &str| {
+            vec![Acao::Pesquisar {
+                onde: Lugar::Google,
+                termos: t.into(),
+            }]
+        };
+        assert_eq!(
+            aplicar("vai pro chatgpt", busca("chatgpt"), nenhum),
+            vec![Acao::AbrirSite {
+                site: "chatgpt".into()
+            }]
+        );
+        assert_eq!(
+            aplicar("pesquisa chatgpt", busca("chatgpt"), nenhum),
+            busca("chatgpt")
+        );
+        assert_eq!(
+            aplicar("previsão do tempo", busca("previsão do tempo"), nenhum),
+            busca("previsão do tempo")
+        );
+    }
+
+    /// A trava de dinheiro nos outros idiomas, com o mínimo que não pode
+    /// falhar e o que não pode ser barrado por engano.
+    #[test]
+    fn trava_financeira_em_ingles_e_espanhol() {
+        idioma::usar(Idioma::En);
+        for f in [
+            "buy it now",
+            "pay the bill",
+            "order a pizza",
+            "send $20 to john",
+            "add it to the cart",
+            "book a flight to miami",
+            "type my credit card number",
+        ] {
+            assert!(financeiro(f), "{f}");
+        }
+        for f in [
+            "open the downloads folder",
+            "click on subscribe",
+            "facebook",
+            "play the next song",
+            "close the tab",
+        ] {
+            assert!(!financeiro(f), "{f}");
+        }
+        assert_eq!(
+            resolver_site("the amazon website").as_deref(),
+            Some("amazon.com")
+        );
+        assert_eq!(
+            resolver_site("wikipedia").as_deref(),
+            Some("en.wikipedia.org")
+        );
+        idioma::usar(Idioma::Es);
+        for f in [
+            "cómpralo ya",
+            "paga la factura",
+            "pide una pizza",
+            "haz un bizum a ana",
+            "envía 20 € a juan",
+            "reserva una mesa",
+            "escribe el número de mi tarjeta",
+        ] {
+            assert!(financeiro(f), "{f}");
+        }
+        for f in [
+            "recarga la página",
+            "saca una captura de pantalla",
+            "haz clic en suscribirse",
+            "abre la carpeta de descargas",
+        ] {
+            assert!(!financeiro(f), "{f}");
+        }
+        assert_eq!(
+            resolver_site("la página de el país").as_deref(),
+            Some("elpais.com")
+        );
     }
 
     #[test]

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::acoes::{url_de_pesquisa, Acao, Atalho, ComandoEnergia, Informacao, Lugar, ModoDoTema};
 use super::clicar::{self, Escolha, Leitura, Tipo};
+use super::idioma::{self, frase, t, Idioma};
 use super::regras::{normalizar, resolver_site};
 use crate::apps::AppInfo;
 
@@ -28,15 +29,70 @@ pub enum Desfecho {
     Erro,
     /// A IA não está pronta neste computador (incompatível, baixando...).
     NaoPronta,
+    /// Uma automação montada, para a pessoa conferir e salvar (ver
+    /// `voz::automacao`); nada foi feito nem salvo.
+    Automacao,
 }
 
-pub const AVISO: &str =
-    "Não consigo fazer isso com precisão. Faça esse passo pelo controle remoto.";
-pub const AVISO_FINANCEIRO: &str =
-    "Por segurança, a IA do Deskside não faz compras nem pagamentos. \
-     Se quiser, faça esse passo pelo controle remoto.";
-pub const AVISO_SENHA: &str = "Por segurança, a IA do Deskside não digita senhas. \
-     Se quiser, faça esse passo pelo controle remoto.";
+pub fn aviso() -> &'static str {
+    t(
+        "Não consigo fazer isso com precisão. Faça esse passo pelo controle remoto.",
+        "I can't do that accurately. Do this step with the remote control.",
+        "No puedo hacer eso con precisión. Haz este paso con el control remoto.",
+    )
+}
+pub fn aviso_financeiro() -> &'static str {
+    t(
+        "Por segurança, a IA do Deskside não faz compras nem pagamentos. \
+         Se quiser, faça esse passo pelo controle remoto.",
+        "For your safety, the Deskside AI doesn't make purchases or payments. \
+         If you want, do this step with the remote control.",
+        "Por seguridad, la IA de Deskside no hace compras ni pagos. \
+         Si quieres, haz este paso con el control remoto.",
+    )
+}
+pub fn aviso_senha() -> &'static str {
+    t(
+        "Por segurança, a IA do Deskside não digita senhas. \
+         Se quiser, faça esse passo pelo controle remoto.",
+        "For your safety, the Deskside AI doesn't type passwords. \
+         If you want, do this step with the remote control.",
+        "Por seguridad, la IA de Deskside no escribe contraseñas. \
+         Si quieres, haz este paso con el control remoto.",
+    )
+}
+/// Colou, e o texto não apareceu no campo (ver [`conferir_o_texto`]).
+fn aviso_nao_escreveu() -> &'static str {
+    t(
+        "O texto não apareceu no computador. Clique no campo certo e fale de novo.",
+        "The text didn't show up on the computer. Click the right field and speak again.",
+        "El texto no apareció en el equipo. Haz clic en el campo correcto y habla de nuevo.",
+    )
+}
+
+/// Um erro que veio do sistema ou de outra parte do agente. Eles são escritos
+/// em português; em outro idioma vai uma frase geral, que ao menos se lê.
+fn do_sistema(erro: String) -> String {
+    #[cfg(target_os = "macos")]
+    if erro == crate::permissoes_mac::FALTA_ACESSIBILIDADE {
+        return t(
+            crate::permissoes_mac::FALTA_ACESSIBILIDADE,
+            "turn on Deskside in System Settings › Privacy & Security › Accessibility",
+            "activa Deskside en Ajustes del Sistema › Privacidad y seguridad › Accesibilidad",
+        )
+        .into();
+    }
+    if idioma::atual() == Idioma::Pt {
+        erro
+    } else {
+        t(
+            "",
+            "the computer couldn't do it",
+            "el equipo no pudo hacerlo",
+        )
+        .into()
+    }
+}
 
 /// Quanto esperar a página aparecer quando o clique vem logo depois de abrir
 /// um site ("pesquisa X no YouTube e abre o primeiro vídeo").
@@ -82,6 +138,9 @@ pub trait Computador {
     fn acionar(&mut self, i: usize) -> Result<(), String>;
     /// O campo com o foco é de senha?
     fn campo_de_senha(&mut self) -> bool;
+    /// O texto que está no campo com o foco, ou `None` quando o programa não
+    /// o informa (ou ele é grande demais para ler).
+    fn texto_em_foco(&mut self) -> Option<String>;
     /// O modelo escolhe entre candidatos parecidos; `None` = nenhum serve.
     fn desempatar(&mut self, alvo: &str, nomes: &[String]) -> Option<usize>;
     fn esperar(&mut self, tempo: std::time::Duration);
@@ -183,15 +242,40 @@ const NOMES_NO_MAC: &[(&str, &str)] = &[
     ("explorador de arquivos", "Finder"),
     ("explorador", "Finder"),
     ("gerenciador de arquivos", "Finder"),
+    // Inglês: só o que não é o nome do arquivo.
+    ("notepad", "TextEdit"),
+    ("text editor", "TextEdit"),
+    ("settings", "System Settings"),
+    ("task manager", "Activity Monitor"),
+    ("file explorer", "Finder"),
+    // Espanhol.
+    ("bloc de notas", "TextEdit"),
+    ("recordatorios", "Reminders"),
+    ("contactos", "Contacts"),
+    ("mensajes", "Messages"),
+    ("libros", "Books"),
+    ("reloj", "Clock"),
+    ("atajos", "Shortcuts"),
+    ("contrasenas", "Passwords"),
+    ("grabadora", "Voice Memos"),
+    ("vista previa", "Preview"),
+    ("ajustes del sistema", "System Settings"),
+    ("configuracion", "System Settings"),
+    ("configuracion del sistema", "System Settings"),
+    ("monitor de actividad", "Activity Monitor"),
+    ("administrador de tareas", "Activity Monitor"),
+    ("explorador de archivos", "Finder"),
 ];
 
 /// O nome, no disco do Mac, do programa falado (ver [`NOMES_NO_MAC`]).
 fn nome_no_mac(nome: &str) -> Option<&'static str> {
     let n = normalizar(nome);
-    let n = ["o ", "a ", "os ", "as "]
-        .iter()
-        .find_map(|artigo| n.strip_prefix(artigo))
-        .unwrap_or(&n);
+    let n = [
+        "o ", "a ", "os ", "as ", "the ", "el ", "la ", "los ", "las ",
+    ]
+    .iter()
+    .find_map(|artigo| n.strip_prefix(artigo))
+    .unwrap_or(&n);
     NOMES_NO_MAC
         .iter()
         .find(|(falado, _)| *falado == n)
@@ -208,6 +292,100 @@ pub fn procurar<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo> {
     no_mac
         .and_then(|disco| lista.iter().find(|a| a.name.eq_ignore_ascii_case(disco)))
         .or_else(|| achar(nome, lista))
+        .or_else(|| {
+            cfg!(target_os = "linux")
+                .then(|| no_linux(nome, lista))
+                .flatten()
+        })
+}
+
+/// Os programas que cada área de trabalho do Linux traz com um nome próprio
+/// ("Kate", "Nautilus") e a pessoa chama pelo que fazem: o nome falado e os
+/// atalhos (`.desktop`) que servem.
+const NOMES_NO_LINUX: &[(&[&str], &[&str])] = &[
+    (
+        &[
+            "bloco de notas",
+            "editor de texto",
+            "notepad",
+            "text editor",
+            "bloc de notas",
+        ],
+        &[
+            "org.gnome.TextEditor",
+            "org.gnome.gedit",
+            "gedit",
+            "org.kde.kate",
+            "org.kde.kwrite",
+            "org.x.editor",
+            "xed",
+            "mousepad",
+            "org.xfce.mousepad",
+        ],
+    ),
+    (
+        &["calculadora", "calculator"],
+        &["org.gnome.Calculator", "org.kde.kcalc", "galculator"],
+    ),
+    (
+        &[
+            "explorador de arquivos",
+            "gerenciador de arquivos",
+            "arquivos",
+            "file explorer",
+            "files",
+            "explorador de archivos",
+            "archivos",
+        ],
+        &[
+            "org.gnome.Nautilus",
+            "org.kde.dolphin",
+            "nemo",
+            "thunar",
+            "pcmanfm",
+        ],
+    ),
+    (
+        &[
+            "configuracoes",
+            "ajustes",
+            "settings",
+            "configuracion",
+            "preferencias",
+        ],
+        &[
+            "org.gnome.Settings",
+            "gnome-control-center",
+            "systemsettings",
+        ],
+    ),
+    (
+        &[
+            "monitor do sistema",
+            "gerenciador de tarefas",
+            "task manager",
+            "administrador de tareas",
+        ],
+        &[
+            "org.gnome.SystemMonitor",
+            "gnome-system-monitor",
+            "org.kde.plasma-systemmonitor",
+        ],
+    ),
+];
+
+fn no_linux<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo> {
+    let n = normalizar(nome);
+    let (_, atalhos) = NOMES_NO_LINUX
+        .iter()
+        .find(|(falados, _)| falados.contains(&n.as_str()))?;
+    // Na lista de abertos o `id` é o número do processo: aí não acha, e quem
+    // chama procura pelo nome.
+    atalhos.iter().find_map(|x| {
+        lista
+            .iter()
+            .find(|a| a.id.trim_end_matches(".desktop") == *x)
+    })
 }
 
 /// O programa da lista que a pessoa quis dizer com `nome`.
@@ -310,21 +488,8 @@ fn distancia_de_edicao(a: &str, b: &str) -> usize {
 /// nome do processo (`notepad`, `winword`), então "bloco de notas" passa pela
 /// tabela `assets/voz/programas.json` antes da busca comum.
 pub fn achar_aberto<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo> {
-    use std::collections::HashMap;
-    use std::sync::OnceLock;
-    static TABELA: OnceLock<HashMap<String, serde_json::Value>> = OnceLock::new();
-    let tabela = TABELA.get_or_init(|| {
-        serde_json::from_str(include_str!("../../assets/voz/programas.json"))
-            .expect("assets/voz/programas.json inválido")
-    });
-    let mut n = normalizar(nome);
-    for artigo in ["o ", "a "] {
-        if let Some(resto) = n.strip_prefix(artigo) {
-            n = resto.to_string();
-        }
-    }
-    if let Some(processos) = tabela.get(&n).and_then(|v| v.as_array()) {
-        let processos: Vec<&str> = processos.iter().filter_map(|p| p.as_str()).collect();
+    let processos = processos_do_programa(nome);
+    if !processos.is_empty() {
         if let Some(a) = lista
             .iter()
             .find(|a| processos.contains(&normalizar(&a.name).as_str()))
@@ -335,15 +500,61 @@ pub fn achar_aberto<'a>(nome: &str, lista: &'a [AppInfo]) -> Option<&'a AppInfo>
     procurar(nome, lista)
 }
 
+/// Os processos do Windows de um programa falado, pela tabela
+/// `assets/voz/programas.json`. Vazio quando ele não está nela.
+fn processos_do_programa(nome: &str) -> Vec<&'static str> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static TABELA: OnceLock<HashMap<String, serde_json::Value>> = OnceLock::new();
+    let tabela = TABELA.get_or_init(|| {
+        serde_json::from_str(include_str!("../../assets/voz/programas.json"))
+            .expect("assets/voz/programas.json inválido")
+    });
+    let mut n = normalizar(nome);
+    for artigo in ["o ", "a ", "the ", "el ", "la "] {
+        if let Some(resto) = n.strip_prefix(artigo) {
+            n = resto.to_string();
+        }
+    }
+    tabela
+        .get(&n)
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str())
+        .collect()
+}
+
+/// O nome com que uma automação fecha este programa (`close_by_name`): o do
+/// processo no Windows, o do programa no Mac e no Linux.
+pub fn nome_para_fechar(nome: &str, pc: &mut dyn Computador) -> String {
+    let abertos = pc.abertos();
+    if let Some(a) = achar_aberto(nome, &abertos) {
+        return a.name.clone();
+    }
+    if cfg!(windows) {
+        return processos_do_programa(nome)
+            .first()
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| normalizar(nome).replace(' ', ""));
+    }
+    let instalados = pc.instalados();
+    procurar(nome, &instalados).map_or_else(|| nome.to_string(), |a| a.name.clone())
+}
+
 fn nome_do_lugar(onde: Lugar) -> &'static str {
     match onde {
-        Lugar::Google => "no Google",
-        Lugar::Youtube => "no YouTube",
-        Lugar::Imagens => "nas imagens do Google",
-        Lugar::Mapas => "no mapa",
-        Lugar::Wikipedia => "na Wikipédia",
-        Lugar::Netflix => "na Netflix",
-        Lugar::Spotify => "no Spotify",
+        Lugar::Google => t("no Google", "on Google", "en Google"),
+        Lugar::Youtube => t("no YouTube", "on YouTube", "en YouTube"),
+        Lugar::Imagens => t(
+            "nas imagens do Google",
+            "in Google Images",
+            "en las imágenes de Google",
+        ),
+        Lugar::Mapas => t("no mapa", "on the map", "en el mapa"),
+        Lugar::Wikipedia => t("na Wikipédia", "on Wikipedia", "en Wikipedia"),
+        Lugar::Netflix => t("na Netflix", "on Netflix", "en Netflix"),
+        Lugar::Spotify => t("no Spotify", "on Spotify", "en Spotify"),
     }
 }
 
@@ -352,86 +563,191 @@ pub fn descrever(acao: &Acao) -> String {
     use super::acoes::{ComandoBrilho as B, ComandoMidia as M, ComandoVolume as V};
     match acao {
         Acao::Pesquisar { onde, termos } => {
-            format!("Pesquisando \"{termos}\" {}", nome_do_lugar(*onde))
+            let onde = nome_do_lugar(*onde);
+            frase!(
+                "Pesquisando \"{termos}\" {onde}",
+                "Searching for \"{termos}\" {onde}",
+                "Buscando \"{termos}\" {onde}"
+            )
         }
-        Acao::AbrirSite { site } => format!("Abrindo {site}"),
-        Acao::AbrirPrograma { nome } => format!("Abrindo {nome}"),
-        Acao::FecharPrograma { nome } => format!("Fechando {nome}"),
+        Acao::AbrirSite { site } => frase!("Abrindo {site}", "Opening {site}", "Abriendo {site}"),
+        Acao::AbrirPrograma { nome } => {
+            frase!("Abrindo {nome}", "Opening {nome}", "Abriendo {nome}")
+        }
+        Acao::FecharPrograma { nome } => {
+            frase!("Fechando {nome}", "Closing {nome}", "Cerrando {nome}")
+        }
         Acao::FocarPrograma { nome } => match posicao_na_pagina(nome) {
-            Some(Atalho::FimDaPagina) => "Indo para o fim da página".into(),
-            Some(_) => "Voltando para o começo da página".into(),
-            None => format!("Trazendo {nome} para a frente"),
+            Some(Atalho::FimDaPagina) => ao_fim().into(),
+            Some(_) => ao_comeco().into(),
+            None => frase!(
+                "Trazendo {nome} para a frente",
+                "Bringing {nome} to the front",
+                "Trayendo {nome} al frente"
+            ),
         },
         Acao::Midia {
             comando: M::TocarPausar,
-        } => "Tocando/pausando".into(),
+        } => t("Tocando/pausando", "Play/pause", "Reproducir/pausar").into(),
         Acao::Midia {
             comando: M::Proxima,
-        } => "Próxima faixa".into(),
+        } => t("Próxima faixa", "Next track", "Siguiente pista").into(),
         Acao::Midia {
             comando: M::Anterior,
-        } => "Faixa anterior".into(),
+        } => t("Faixa anterior", "Previous track", "Pista anterior").into(),
         Acao::Volume {
             comando: V::Aumentar,
-        } => "Aumentando o volume".into(),
+        } => t(
+            "Aumentando o volume",
+            "Turning the volume up",
+            "Subiendo el volumen",
+        )
+        .into(),
         Acao::Volume {
             comando: V::Diminuir,
-        } => "Diminuindo o volume".into(),
-        Acao::Volume { comando: V::Mudo } => "Silenciando".into(),
+        } => t(
+            "Diminuindo o volume",
+            "Turning the volume down",
+            "Bajando el volumen",
+        )
+        .into(),
+        Acao::Volume { comando: V::Mudo } => t("Silenciando", "Muting", "Silenciando").into(),
         Acao::Brilho {
             comando: B::Aumentar,
             ..
-        } => "Aumentando o brilho".into(),
+        } => t(
+            "Aumentando o brilho",
+            "Turning the brightness up",
+            "Subiendo el brillo",
+        )
+        .into(),
         Acao::Brilho {
             comando: B::Diminuir,
             ..
-        } => "Diminuindo o brilho".into(),
+        } => t(
+            "Diminuindo o brilho",
+            "Turning the brightness down",
+            "Bajando el brillo",
+        )
+        .into(),
         Acao::Brilho {
             comando: B::Definir,
             valor,
-        } => format!("Brilho em {valor}%"),
-        Acao::Digitar { texto } => format!("Digitando \"{texto}\""),
+        } => frase!(
+            "Brilho em {valor}%",
+            "Brightness at {valor}%",
+            "Brillo al {valor}%"
+        ),
+        Acao::Digitar { texto } => frase!(
+            "Digitando \"{texto}\"",
+            "Typing \"{texto}\"",
+            "Escribiendo \"{texto}\""
+        ),
         Acao::Atalho {
             nome: Atalho::RolarParaBaixo,
-        } => "Descendo a página".into(),
+        } => t("Descendo a página", "Scrolling down", "Bajando la página").into(),
         Acao::Atalho {
             nome: Atalho::RolarParaCima,
-        } => "Subindo a página".into(),
+        } => t("Subindo a página", "Scrolling up", "Subiendo la página").into(),
         Acao::Atalho {
             nome: Atalho::InicioDaPagina,
-        } => "Indo para o começo da página".into(),
+        } => ao_comeco().into(),
         Acao::Atalho {
             nome: Atalho::FimDaPagina,
-        } => "Indo para o fim da página".into(),
+        } => ao_fim().into(),
         Acao::Atalho { nome } => {
-            let n = serde_json::to_value(nome)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_string))
-                .unwrap_or_default();
-            format!("Atalho: {}", n.replace('_', " "))
+            let nome = nome.nome();
+            frase!("Atalho: {nome}", "Shortcut: {nome}", "Atajo: {nome}")
         }
-        Acao::LerEClicar { alvo } => format!("Clicando em \"{alvo}\""),
+        Acao::LerEClicar { alvo } => frase!(
+            "Clicando em \"{alvo}\"",
+            "Clicking \"{alvo}\"",
+            "Haciendo clic en \"{alvo}\""
+        ),
         Acao::Energia {
             comando: ComandoEnergia::Desligar,
-        } => "Desligando o computador".into(),
+        } => t(
+            "Desligando o computador",
+            "Shutting down the computer",
+            "Apagando el equipo",
+        )
+        .into(),
         Acao::Energia {
             comando: ComandoEnergia::Reiniciar,
-        } => "Reiniciando o computador".into(),
+        } => t(
+            "Reiniciando o computador",
+            "Restarting the computer",
+            "Reiniciando el equipo",
+        )
+        .into(),
         Acao::Energia {
             comando: ComandoEnergia::Suspender,
-        } => "Suspendendo o computador".into(),
-        Acao::AbrirLocal { lugar } => format!("Abrindo {}", lugar.nome()),
+        } => t(
+            "Suspendendo o computador",
+            "Putting the computer to sleep",
+            "Suspendiendo el equipo",
+        )
+        .into(),
+        Acao::AbrirLocal { lugar } => {
+            let nome = lugar.nome();
+            frase!("Abrindo {nome}", "Opening {nome}", "Abriendo {nome}")
+        }
         Acao::Tema {
             modo: ModoDoTema::Escuro,
-        } => "Ligando o modo escuro".into(),
+        } => t(
+            "Ligando o modo escuro",
+            "Turning on dark mode",
+            "Activando el modo oscuro",
+        )
+        .into(),
         Acao::Tema {
             modo: ModoDoTema::Claro,
-        } => "Ligando o modo claro".into(),
-        Acao::RodarAutomacao { nome } => format!("Rodando a automação \"{nome}\""),
-        Acao::EscreverEm { campo, texto } => format!("Escrevendo \"{texto}\" em \"{campo}\""),
+        } => t(
+            "Ligando o modo claro",
+            "Turning on light mode",
+            "Activando el modo claro",
+        )
+        .into(),
+        Acao::RodarAutomacao { nome } => rodando(nome),
+        Acao::EscreverEm { campo, texto } => escrevendo(texto, campo),
         // A frase é a própria resposta, montada na hora (ver `responder`).
-        Acao::Informar { .. } | Acao::NaoConsigo { .. } | Acao::Recusar { .. } => String::new(),
+        Acao::Informar { .. }
+        | Acao::NaoConsigo { .. }
+        | Acao::Recusar { .. }
+        | Acao::CriarAutomacao { .. } => String::new(),
     }
+}
+
+fn ao_comeco() -> &'static str {
+    t(
+        "Indo para o começo da página",
+        "Going to the top of the page",
+        "Yendo al principio de la página",
+    )
+}
+
+fn ao_fim() -> &'static str {
+    t(
+        "Indo para o fim da página",
+        "Going to the bottom of the page",
+        "Yendo al final de la página",
+    )
+}
+
+fn rodando(nome: &str) -> String {
+    frase!(
+        "Rodando a automação \"{nome}\"",
+        "Running the automation \"{nome}\"",
+        "Ejecutando la automatización \"{nome}\""
+    )
+}
+
+fn escrevendo(texto: &str, campo: &str) -> String {
+    frase!(
+        "Escrevendo \"{texto}\" em \"{campo}\"",
+        "Writing \"{texto}\" in \"{campo}\"",
+        "Escribiendo \"{texto}\" en \"{campo}\""
+    )
 }
 
 /// A resposta a uma pergunta sobre o computador, numa frase.
@@ -440,28 +756,60 @@ pub fn responder(
     m: &crate::system_info::SystemSnapshot,
     abertos: &[AppInfo],
 ) -> String {
-    let gb = |b: u64| format!("{:.1}", b as f64 / 1_073_741_824.0).replace('.', ",");
+    let gb = |b: u64| {
+        let n = format!("{:.1}", b as f64 / 1_073_741_824.0);
+        if idioma::atual() == Idioma::En {
+            n
+        } else {
+            n.replace('.', ",")
+        }
+    };
     let pct = |parte: u64, todo: u64| (parte * 100).checked_div(todo).unwrap_or(0);
     match o_que {
         Informacao::Bateria => match (m.battery_percent, m.on_battery) {
-            (Some(p), Some(true)) => format!("Bateria em {p}%, sem a tomada."),
-            (Some(p), _) => format!("Bateria em {p}%, na tomada."),
-            (None, _) => "Este computador não tem bateria (ou o sistema não a informa).".into(),
+            (Some(p), Some(true)) => frase!(
+                "Bateria em {p}%, sem a tomada.",
+                "Battery at {p}%, not plugged in.",
+                "Batería al {p}%, sin enchufar."
+            ),
+            (Some(p), _) => frase!(
+                "Bateria em {p}%, na tomada.",
+                "Battery at {p}%, plugged in.",
+                "Batería al {p}%, enchufado."
+            ),
+            (None, _) => t(
+                "Este computador não tem bateria (ou o sistema não a informa).",
+                "This computer has no battery (or the system doesn't report it).",
+                "Este equipo no tiene batería (o el sistema no la informa).",
+            )
+            .into(),
         },
-        Informacao::Memoria => format!(
-            "Memória: {} GB de {} GB em uso ({}%).",
-            gb(m.memory_used),
-            gb(m.memory_total),
-            pct(m.memory_used, m.memory_total)
-        ),
-        Informacao::Processador => format!("Processador em {:.0}%.", m.cpu_percent),
+        Informacao::Memoria => {
+            let (usada, total) = (gb(m.memory_used), gb(m.memory_total));
+            let pct = pct(m.memory_used, m.memory_total);
+            frase!(
+                "Memória: {usada} GB de {total} GB em uso ({pct}%).",
+                "Memory: {usada} GB of {total} GB in use ({pct}%).",
+                "Memoria: {usada} GB de {total} GB en uso ({pct}%)."
+            )
+        }
+        Informacao::Processador => {
+            let pct = m.cpu_percent.round();
+            frase!(
+                "Processador em {pct}%.",
+                "Processor at {pct}%.",
+                "Procesador al {pct}%."
+            )
+        }
         Informacao::Disco => {
             let nome = m.disk_name.trim_end_matches(['\\', '/']);
             let dois_pontos = if nome.ends_with(':') { "" } else { ":" };
-            format!(
-                "Disco {nome}{dois_pontos} {} GB livres de {} GB.",
-                gb(m.disk_total.saturating_sub(m.disk_used)),
-                gb(m.disk_total)
+            let livre = gb(m.disk_total.saturating_sub(m.disk_used));
+            let total = gb(m.disk_total);
+            frase!(
+                "Disco {nome}{dois_pontos} {livre} GB livres de {total} GB.",
+                "Disk {nome}{dois_pontos} {livre} GB free of {total} GB.",
+                "Disco {nome}{dois_pontos} {livre} GB libres de {total} GB."
             )
         }
         Informacao::ProgramasAbertos => {
@@ -472,9 +820,24 @@ pub fn responder(
                 }
             }
             match nomes.len() {
-                0 => "Nenhum programa aberto.".into(),
-                n if n <= 8 => format!("Abertos: {}.", nomes.join(", ")),
-                n => format!("Abertos: {} e mais {}.", nomes[..8].join(", "), n - 8),
+                0 => t(
+                    "Nenhum programa aberto.",
+                    "No programs open.",
+                    "Ningún programa abierto.",
+                )
+                .into(),
+                n if n <= 8 => {
+                    let nomes = nomes.join(", ");
+                    frase!("Abertos: {nomes}.", "Open: {nomes}.", "Abiertos: {nomes}.")
+                }
+                n => {
+                    let (nomes, mais) = (nomes[..8].join(", "), n - 8);
+                    frase!(
+                        "Abertos: {nomes} e mais {mais}.",
+                        "Open: {nomes} and {mais} more.",
+                        "Abiertos: {nomes} y {mais} más."
+                    )
+                }
             }
         }
     }
@@ -492,6 +855,18 @@ fn juntar(feitas: &[String]) -> String {
     feitas.join(", ")
 }
 
+fn faltou_o_resto(feitas: &[String]) -> String {
+    let feitas = juntar(feitas);
+    frase!(
+        "{feitas}, mas não consigo fazer o resto com precisão. \
+         Faça esse passo pelo controle remoto.",
+        "{feitas}, but I can't do the rest accurately. \
+         Do that step with the remote control.",
+        "{feitas}, pero no puedo hacer el resto con precisión. \
+         Haz ese paso con el control remoto."
+    )
+}
+
 /// Como terminou uma ação.
 #[derive(Debug, PartialEq)]
 enum Passo {
@@ -503,6 +878,59 @@ enum Passo {
     Aviso,
     /// A trava de segurança barrou (a frase vai ao app).
     Barrado(&'static str),
+    /// O texto foi colado e não apareceu no campo.
+    NaoEscreveu,
+}
+
+/// Escreve o texto onde está o cursor e confere se ele apareceu. `false`: não
+/// apareceu, com certeza.
+fn escrever(texto: &str, pc: &mut dyn Computador) -> Result<bool, String> {
+    let antes = pc.texto_em_foco();
+    pc.teclas(&crate::input::InputAction::KeyText {
+        text: texto.to_string(),
+    })
+    .map_err(do_sistema)?;
+    Ok(conferir_o_texto(texto, antes, pc))
+}
+
+/// Depois de colar, até quando olhar se o texto chegou.
+const TENTATIVAS_DE_CONFERIR: u32 = 6;
+
+/// O texto colado apareceu? Num teste no Mac, a IA dizia "Digitando..." com o
+/// cursor na caixa do tamanho da letra, e nada tinha sido escrito.
+///
+/// Só diz que não com certeza: o programa informava o conteúdo do campo antes
+/// e depois, ele **não mudou**, e o texto não está nele. Um campo que não se
+/// deixa ler, que se diz vazio (o Google Docs, que desenha o próprio texto) ou
+/// que mudou de outro jeito (correção automática) fica como escrito.
+fn conferir_o_texto(texto: &str, antes: Option<String>, pc: &mut dyn Computador) -> bool {
+    // Espaços invisíveis contam como vazio.
+    let limpo = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let Some(antes) = antes.map(|a| limpo(&a)).filter(|a| !a.is_empty()) else {
+        return true;
+    };
+    let procurado = limpo(texto);
+    if procurado.is_empty() {
+        return true;
+    }
+    for i in 0..TENTATIVAS_DE_CONFERIR {
+        if i > 0 {
+            pc.esperar(ENTRE_OLHADAS);
+        }
+        let Some(agora) = pc.texto_em_foco().map(|a| limpo(&a)) else {
+            return true;
+        };
+        if agora != antes || agora.contains(&procurado) {
+            return true;
+        }
+    }
+    crate::diario("IA por voz: o texto colado não apareceu no campo em foco");
+    false
 }
 
 /// `ler_e_clicar`: lê a janela, escolhe pela regra (o modelo só desempata) e
@@ -527,10 +955,10 @@ fn ler_e_clicar(
     let maximo = (espera.as_millis() / ENTRE_LEITURAS.as_millis()) as u32;
     loop {
         leituras += 1;
-        let leitura = pc.ler_janela()?;
+        let leitura = pc.ler_janela().map_err(do_sistema)?;
         // Camada 2 da trava: em página de pagamento ou de banco, nada.
         if clicar::janela_de_pagamento(&leitura) {
-            return Ok(Passo::Barrado(AVISO_FINANCEIRO));
+            return Ok(Passo::Barrado(aviso_financeiro()));
         }
         let escolhido = match clicar::escolher_entre(alvo, &leitura, |i| i.tipo != Tipo::Campo) {
             Escolha::Item(i) => i,
@@ -553,9 +981,9 @@ fn ler_e_clicar(
             Escolha::Nenhum => return Ok(Passo::Aviso),
         };
         if clicar::item_de_transacao(&leitura.itens[escolhido]) {
-            return Ok(Passo::Barrado(AVISO_FINANCEIRO));
+            return Ok(Passo::Barrado(aviso_financeiro()));
         }
-        pc.acionar(escolhido)?;
+        pc.acionar(escolhido).map_err(do_sistema)?;
         return Ok(Passo::Feito);
     }
 }
@@ -581,9 +1009,9 @@ fn escrever_em(
     let mut leituras = 0u32;
     loop {
         leituras += 1;
-        let leitura = pc.ler_janela()?;
+        let leitura = pc.ler_janela().map_err(do_sistema)?;
         if clicar::janela_de_pagamento(&leitura) {
-            return Ok(Passo::Barrado(AVISO_FINANCEIRO));
+            return Ok(Passo::Barrado(aviso_financeiro()));
         }
         let escolhido = match clicar::escolher_entre(campo, &leitura, |i| i.tipo == Tipo::Campo) {
             Escolha::Item(i) => i,
@@ -603,17 +1031,17 @@ fn escrever_em(
             }
             Escolha::Nenhum => return Ok(Passo::Aviso),
         };
-        pc.focar_item(escolhido)?;
+        pc.focar_item(escolhido).map_err(do_sistema)?;
         // O campo pode ser de senha, mesmo com outro nome: o foco diz.
         if pc.campo_de_senha() {
-            return Ok(Passo::Barrado(AVISO_SENHA));
+            return Ok(Passo::Barrado(aviso_senha()));
         }
-        pc.teclas(&crate::input::InputAction::KeyText {
-            text: texto.to_string(),
-        })?;
-        return Ok(Passo::Resposta(format!(
-            "Escrevendo \"{texto}\" em \"{}\"",
-            leitura.itens[escolhido].nome
+        if !escrever(texto, pc)? {
+            return Ok(Passo::NaoEscreveu);
+        }
+        return Ok(Passo::Resposta(escrevendo(
+            texto,
+            &leitura.itens[escolhido].nome,
         )));
     }
 }
@@ -623,11 +1051,17 @@ fn escrever_em(
 fn abrir_programa_ou_site(nome: &str, pc: &mut dyn Computador) -> Result<(), String> {
     let lista = pc.instalados();
     if let Some(app) = procurar(nome, &lista) {
-        return pc.abrir(&app.id);
+        return pc.abrir(&app.id).map_err(do_sistema);
     }
     match resolver_site(nome) {
-        Some(dominio) => pc.abrir_url(&format!("https://{dominio}")),
-        None => Err(format!("não achei o programa {nome}")),
+        Some(dominio) => pc
+            .abrir_url(&format!("https://{dominio}"))
+            .map_err(do_sistema),
+        None => Err(frase!(
+            "não achei o programa {nome}",
+            "I couldn't find the program {nome}",
+            "no encontré el programa {nome}"
+        )),
     }
 }
 
@@ -636,9 +1070,9 @@ fn posicao_na_pagina(nome: &str) -> Option<Atalho> {
     let n = normalizar(nome);
     let palavras: Vec<&str> = n.split(' ').collect();
     let tem = |lista: &[&str]| palavras.iter().any(|p| lista.contains(p));
-    if tem(&["topo", "comeco", "inicio"]) {
+    if tem(&["topo", "comeco", "inicio", "top", "beginning", "principio"]) {
         Some(Atalho::InicioDaPagina)
-    } else if tem(&["fim", "final", "rodape"]) {
+    } else if tem(&["fim", "final", "rodape", "bottom", "end"]) {
         Some(Atalho::FimDaPagina)
     } else {
         None
@@ -649,53 +1083,66 @@ fn posicao_na_pagina(nome: &str) -> Option<Atalho> {
 /// acabou de abrir um site ou programa.
 fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Passo, String> {
     match acao {
-        Acao::Pesquisar { onde, termos } => pc.abrir_url(&url_de_pesquisa(*onde, termos))?,
+        Acao::Pesquisar { onde, termos } => pc
+            .abrir_url(&url_de_pesquisa(*onde, termos))
+            .map_err(do_sistema)?,
         Acao::AbrirSite { site } => match resolver_site(site) {
-            Some(dominio) => pc.abrir_url(&format!("https://{dominio}"))?,
+            Some(dominio) => pc
+                .abrir_url(&format!("https://{dominio}"))
+                .map_err(do_sistema)?,
             // Sem endereço conhecido: pesquisar o nome é melhor que adivinhar.
-            None => pc.abrir_url(&url_de_pesquisa(Lugar::Google, site))?,
+            None => pc
+                .abrir_url(&url_de_pesquisa(Lugar::Google, site))
+                .map_err(do_sistema)?,
         },
         Acao::AbrirPrograma { nome } => abrir_programa_ou_site(nome, pc)?,
         Acao::FecharPrograma { nome } => {
             let lista = pc.abertos();
-            let app =
-                achar_aberto(nome, &lista).ok_or_else(|| format!("{nome} não está aberto"))?;
-            pc.fechar(&app.id)?
+            let app = achar_aberto(nome, &lista).ok_or_else(|| {
+                frase!(
+                    "{nome} não está aberto",
+                    "{nome} is not open",
+                    "{nome} no está abierto"
+                )
+            })?;
+            pc.fechar(&app.id).map_err(do_sistema)?
         }
         Acao::FocarPrograma { nome } => {
             if let Some(atalho) = posicao_na_pagina(nome) {
                 // "Volta pro topo": o modelo confunde com "volta pro Chrome".
-                pc.atalho(atalho)?
+                pc.atalho(atalho).map_err(do_sistema)?
             } else {
                 let lista = pc.abertos();
                 match achar_aberto(nome, &lista) {
-                    Some(app) => pc.focar(&app.id)?,
+                    Some(app) => pc.focar(&app.id).map_err(do_sistema)?,
                     // Fechado: trazer para a frente é abrir.
                     None => abrir_programa_ou_site(nome, pc)?,
                 }
             }
         }
-        Acao::Midia { comando } => pc.midia(comando.tecla())?,
-        Acao::Volume { comando } => pc.midia(comando.tecla())?,
+        Acao::Midia { comando } => pc.midia(comando.tecla()).map_err(do_sistema)?,
+        Acao::Volume { comando } => pc.midia(comando.tecla()).map_err(do_sistema)?,
         Acao::Brilho { comando, valor } => {
             let (nivel, passo) = comando.ajuste(*valor);
-            pc.brilho(nivel, passo)?
+            pc.brilho(nivel, passo).map_err(do_sistema)?
         }
         Acao::Digitar { texto } => {
             // Camada 3 da trava: campo de senha, nunca.
             if pc.campo_de_senha() {
-                return Ok(Passo::Barrado(AVISO_SENHA));
+                return Ok(Passo::Barrado(aviso_senha()));
             }
-            pc.teclas(&crate::input::InputAction::KeyText {
-                text: texto.clone(),
-            })?
+            if !escrever(texto, pc)? {
+                return Ok(Passo::NaoEscreveu);
+            }
         }
-        Acao::Atalho { nome } => pc.atalho(*nome)?,
-        Acao::Energia { comando } => pc.energia(match comando {
-            ComandoEnergia::Desligar => crate::protocol::PowerAction::Shutdown,
-            ComandoEnergia::Reiniciar => crate::protocol::PowerAction::Restart,
-            ComandoEnergia::Suspender => crate::protocol::PowerAction::Suspend,
-        })?,
+        Acao::Atalho { nome } => pc.atalho(*nome).map_err(do_sistema)?,
+        Acao::Energia { comando } => pc
+            .energia(match comando {
+                ComandoEnergia::Desligar => crate::protocol::PowerAction::Shutdown,
+                ComandoEnergia::Reiniciar => crate::protocol::PowerAction::Restart,
+                ComandoEnergia::Suspender => crate::protocol::PowerAction::Suspend,
+            })
+            .map_err(do_sistema)?,
         Acao::LerEClicar { alvo } => return ler_e_clicar(alvo, esperar_pagina, pc),
         Acao::EscreverEm { campo, texto } => return escrever_em(campo, texto, esperar_pagina, pc),
         Acao::Informar { o_que } => {
@@ -707,21 +1154,38 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
             };
             return Ok(Passo::Resposta(responder(*o_que, &medida, &abertos)));
         }
-        Acao::AbrirLocal { lugar } => pc.abrir_local(lugar.destino())?,
-        Acao::Tema { modo } => pc.tema(*modo == ModoDoTema::Escuro)?,
+        Acao::AbrirLocal { lugar } => pc.abrir_local(lugar.destino()).map_err(do_sistema)?,
+        Acao::Tema { modo } => pc.tema(*modo == ModoDoTema::Escuro).map_err(do_sistema)?,
         Acao::RodarAutomacao { nome } => {
             let lista = pc.automacoes();
-            let i = achar_automacao(nome, &lista)
-                .ok_or_else(|| format!("não achei a automação \"{nome}\""))?;
-            let falhas = pc.rodar_automacao(i)?;
-            let feita = format!("Rodando a automação \"{}\"", lista[i].0);
+            let i = achar_automacao(nome, &lista).ok_or_else(|| {
+                frase!(
+                    "não achei a automação \"{nome}\"",
+                    "I couldn't find the automation \"{nome}\"",
+                    "no encontré la automatización \"{nome}\""
+                )
+            })?;
+            let falhas = pc.rodar_automacao(i).map_err(do_sistema)?;
+            let feita = rodando(&lista[i].0);
             return Ok(Passo::Resposta(match falhas {
                 0 => feita,
-                1 => format!("{feita} (1 etapa não deu certo)"),
-                n => format!("{feita} ({n} etapas não deram certo)"),
+                1 => frase!(
+                    "{feita} (1 etapa não deu certo)",
+                    "{feita} (1 step failed)",
+                    "{feita} (1 paso falló)"
+                ),
+                n => frase!(
+                    "{feita} ({n} etapas não deram certo)",
+                    "{feita} ({n} steps failed)",
+                    "{feita} ({n} pasos fallaron)"
+                ),
             }));
         }
-        Acao::NaoConsigo { .. } | Acao::Recusar { .. } => return Ok(Passo::Aviso),
+        // Criar uma automação não é executar nada: `voz::atender` a desvia
+        // antes. Fora do lugar (no meio do pedido), é um aviso.
+        Acao::NaoConsigo { .. } | Acao::Recusar { .. } | Acao::CriarAutomacao { .. } => {
+            return Ok(Passo::Aviso)
+        }
     }
     Ok(Passo::Feito)
 }
@@ -732,7 +1196,7 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
     if acoes.iter().any(|a| matches!(a, Acao::Recusar { .. })) {
         return Relato {
             desfecho: Desfecho::Recusado,
-            mensagem: AVISO_FINANCEIRO.into(),
+            mensagem: aviso_financeiro().into(),
         };
     }
     if !confirmado {
@@ -764,7 +1228,14 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
                 .collect();
             return Relato {
                 desfecho: Desfecho::Confirmar,
-                mensagem: format!("Confirmar: {}?", juntar(&tudo)),
+                mensagem: {
+                    let tudo = juntar(&tudo);
+                    frase!(
+                        "Confirmar: {tudo}?",
+                        "Confirm: {tudo}?",
+                        "¿Confirmar: {tudo}?"
+                    )
+                },
             };
         }
     }
@@ -800,14 +1271,9 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
             outro => outro,
         };
         if passo == Ok(Passo::Aviso) && matches!(acao, Acao::AbrirPrograma { .. }) {
-            let mensagem = format!(
-                "{}, mas não consigo fazer o resto com precisão. \
-                 Faça esse passo pelo controle remoto.",
-                juntar(&feitas)
-            );
             return Relato {
                 desfecho: Desfecho::Aviso,
-                mensagem,
+                mensagem: faltou_o_resto(&feitas),
             };
         }
         match passo {
@@ -839,28 +1305,39 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
             }
             Ok(Passo::Aviso) => {
                 let mensagem = if feitas.is_empty() {
-                    AVISO.to_string()
+                    aviso().to_string()
                 } else {
-                    format!(
-                        "{}, mas não consigo fazer o resto com precisão. \
-                         Faça esse passo pelo controle remoto.",
-                        juntar(&feitas)
-                    )
+                    faltou_o_resto(&feitas)
                 };
                 return Relato {
                     desfecho: Desfecho::Aviso,
                     mensagem,
                 };
             }
-            Err(e) => {
-                let antes = if feitas.is_empty() {
-                    String::new()
-                } else {
-                    format!("{}, mas ", juntar(&feitas))
+            Ok(Passo::NaoEscreveu) => {
+                let aviso = aviso_nao_escreveu();
+                return Relato {
+                    desfecho: Desfecho::Aviso,
+                    mensagem: if feitas.is_empty() {
+                        aviso.to_string()
+                    } else {
+                        format!("{}. {aviso}", juntar(&feitas))
+                    },
                 };
+            }
+            Err(e) => {
+                let feitas = juntar(&feitas);
                 return Relato {
                     desfecho: Desfecho::Erro,
-                    mensagem: format!("{antes}não deu: {e}"),
+                    mensagem: if feitas.is_empty() {
+                        frase!("não deu: {e}", "it didn't work: {e}", "no funcionó: {e}")
+                    } else {
+                        frase!(
+                            "{feitas}, mas não deu: {e}",
+                            "{feitas}, but it didn't work: {e}",
+                            "{feitas}, pero no funcionó: {e}"
+                        )
+                    },
                 };
             }
         }
@@ -983,7 +1460,14 @@ fn abrir_no_navegador(url: &str) -> Result<(), String> {
     crate::mac::open(&[url])
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// No Linux, pelo navegador padrão; o Chrome e os parecidos, já com a leitura
+/// da página ligada (ver `apps_linux::abrir_url`).
+#[cfg(target_os = "linux")]
+fn abrir_no_navegador(url: &str) -> Result<(), String> {
+    crate::apps_linux::abrir_url(url)
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn abrir_no_navegador(url: &str) -> Result<(), String> {
     std::process::Command::new("xdg-open")
         .arg(url)
@@ -1008,6 +1492,11 @@ impl Computador for Real {
         crate::apps::list(crate::apps::AppKind::Running)
     }
     fn abrir(&mut self, id: &str) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        {
+            crate::apps_linux::abrir_para_a_voz(id)
+        }
+        #[cfg(not(target_os = "linux"))]
         crate::apps::launch(id)
     }
     fn fechar(&mut self, pid: &str) -> Result<(), String> {
@@ -1024,7 +1513,41 @@ impl Computador for Real {
         let pid = pid
             .parse::<u32>()
             .map_err(|_| "programa inválido".to_string())?;
+        // No Linux nenhum programa traz a janela de outro para a frente (o
+        // Wayland não deixa). Abri-lo de novo é o que o próprio menu faz, e
+        // quase todos mostram a janela que já existe.
+        #[cfg(target_os = "linux")]
+        {
+            let pid = pid.to_string();
+            let nome = self
+                .abertos()
+                .into_iter()
+                .find(|a| a.id == pid)
+                .map(|a| a.name)
+                .ok_or("o programa fechou")?;
+            let instalados = self.instalados();
+            let app = instalados
+                .iter()
+                .find(|a| a.name == nome)
+                .ok_or("não achei o atalho do programa")?;
+            self.abrir(&app.id)
+        }
+        #[cfg(not(target_os = "linux"))]
         crate::janelas::focar(pid)
+    }
+    /// A captura de tela não tem uma tecla que valha em toda área de trabalho.
+    #[cfg(target_os = "linux")]
+    fn atalho(&mut self, atalho: Atalho) -> Result<(), String> {
+        if atalho == Atalho::CapturaDeTela {
+            return crate::apps_linux::rodar_o_que_houver(&[
+                &["gnome-screenshot", "--interactive"],
+                &["spectacle"],
+                &["xfce4-screenshooter"],
+                &["flameshot", "gui"],
+            ])
+            .map_err(|_| "não achei um programa de captura de tela".to_string());
+        }
+        self.teclas(&atalho.teclas())
     }
     #[cfg(target_os = "macos")]
     fn atalho(&mut self, atalho: Atalho) -> Result<(), String> {
@@ -1123,6 +1646,9 @@ impl Computador for Real {
     fn campo_de_senha(&mut self) -> bool {
         super::acessibilidade::campo_de_senha()
     }
+    fn texto_em_foco(&mut self) -> Option<String> {
+        super::acessibilidade::texto_em_foco()
+    }
     fn desempatar(&mut self, alvo: &str, nomes: &[String]) -> Option<usize> {
         super::desempatar(alvo, nomes)
     }
@@ -1162,6 +1688,11 @@ impl Computador for Real {
                 return crate::mac::open(&[destino]);
             }
         }
+        #[cfg(target_os = "linux")]
+        {
+            crate::apps_linux::abrir_local(destino)
+        }
+        #[cfg(not(target_os = "linux"))]
         Err("lugar inválido".into())
     }
     fn tema(&mut self, escuro: bool) -> Result<(), String> {
@@ -1216,7 +1747,11 @@ impl Computador for Real {
         {
             crate::mac::tema_escuro(escuro)
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(target_os = "linux")]
+        {
+            crate::apps_linux::tema(escuro)
+        }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             let _ = escuro;
             Err("trocar o tema não existe neste sistema".into())
@@ -1258,6 +1793,8 @@ mod tests {
         /// A resposta do modelo ao desempate.
         desempate: Option<usize>,
         desempates: usize,
+        /// O campo em foco a cada olhada (a última se repete).
+        campos: Vec<Option<String>>,
         esperas: usize,
         /// A janela da frente a cada olhada.
         frentes: Vec<(isize, String)>,
@@ -1334,6 +1871,13 @@ mod tests {
         fn campo_de_senha(&mut self) -> bool {
             self.senha
         }
+        fn texto_em_foco(&mut self) -> Option<String> {
+            if self.campos.len() > 1 {
+                self.campos.remove(0)
+            } else {
+                self.campos.first().cloned().flatten()
+            }
+        }
         fn desempatar(&mut self, _alvo: &str, _nomes: &[String]) -> Option<usize> {
             self.desempates += 1;
             self.desempate
@@ -1374,6 +1918,193 @@ mod tests {
                 self.frentes.first().cloned()
             }
         }
+    }
+
+    fn digitar(texto: &str) -> Vec<Acao> {
+        vec![Acao::Digitar {
+            texto: texto.into(),
+        }]
+    }
+
+    fn campos(lista: &[Option<&str>]) -> Falso {
+        Falso {
+            campos: lista.iter().map(|c| c.map(str::to_string)).collect(),
+            ..Falso::default()
+        }
+    }
+
+    /// O caso do teste no Mac: o cursor estava na caixa do tamanho da letra.
+    #[test]
+    fn texto_que_nao_apareceu_vira_aviso() {
+        let mut pc = campos(&[Some("12")]);
+        let r = executar(&digitar("Oi, tudo bem?"), true, &mut pc);
+        assert_eq!(r.desfecho, Desfecho::Aviso);
+        assert_eq!(r.mensagem, aviso_nao_escreveu());
+        // Depois de outra ação, a frase diz o que foi feito.
+        let mut pc = campos(&[Some("12")]);
+        let mut acoes = vec![Acao::Volume {
+            comando: ComandoVolume::Mudo,
+        }];
+        acoes.extend(digitar("oi"));
+        let r = executar(&acoes, true, &mut pc);
+        assert!(r.mensagem.starts_with("Silenciando. "), "{}", r.mensagem);
+    }
+
+    #[test]
+    fn texto_que_apareceu_ou_nao_se_sabe_e_feito() {
+        for lista in [
+            // Apareceu na segunda olhada depois de colar.
+            &[Some("olá"), Some("olá"), Some("olá Oi, tudo bem?")][..],
+            // O programa não informa.
+            &[None],
+            // Diz que está vazio antes e depois (Google Docs).
+            &[Some("\u{200b}")],
+            // Mudou de outro jeito (correção automática).
+            &[Some("a"), Some("a Oi tudo bom")],
+            // Colou por cima do mesmo texto.
+            &[Some("oi, tudo bem?")],
+        ] {
+            let mut pc = campos(lista);
+            let r = executar(&digitar("Oi, tudo bem?"), true, &mut pc);
+            assert_eq!(r.desfecho, Desfecho::Feito, "{lista:?}: {}", r.mensagem);
+        }
+    }
+
+    fn criar(hora: &str, dias: &str, fazer: Vec<Acao>) -> Vec<Acao> {
+        let mut v = vec![Acao::CriarAutomacao {
+            nome: "minha".into(),
+            hora: hora.into(),
+            dias: dias.into(),
+        }];
+        v.extend(fazer);
+        v
+    }
+
+    #[test]
+    fn automacao_montada_pela_voz() {
+        let acoes = criar(
+            "18:00",
+            "uteis",
+            vec![
+                Acao::AbrirPrograma {
+                    nome: "spotify".into(),
+                },
+                Acao::Volume {
+                    comando: ComandoVolume::Mudo,
+                },
+                Acao::Energia {
+                    comando: ComandoEnergia::Desligar,
+                },
+            ],
+        );
+        let mut pc = Falso::default();
+        let p = crate::voz::automacao::montar(&acoes, &mut pc).unwrap();
+        // Só propõe: nada foi aberto nem desligado.
+        assert!(pc.feito.is_empty());
+        assert_eq!(
+            serde_json::to_value(&p).unwrap(),
+            serde_json::json!({
+                "name": "minha",
+                "steps": [
+                    {"kind": "launch", "id": "spotify.lnk", "wait_ms": 1500},
+                    {"kind": "media", "action": "mute"},
+                    {"kind": "power", "action": "shutdown"},
+                ],
+                "schedule_time": "18:00",
+                "schedule_days": [0, 1, 2, 3, 4],
+            })
+        );
+        assert_eq!(
+            p.mensagem,
+            "Criar a automação \"minha\" (de segunda a sexta, 18:00)? Ela vai fazer: \
+             Abrindo spotify, Silenciando, Desligando o computador."
+        );
+    }
+
+    #[test]
+    fn automacao_que_nao_da_para_montar() {
+        let mudo = || Acao::Volume {
+            comando: ComandoVolume::Mudo,
+        };
+        for (acoes, parte) in [
+            (criar("18:00", "todos", vec![]), "o que a automação deve"),
+            (criar("seis", "todos", vec![mudo()]), "horário"),
+            (criar("18:00", "dia 15", vec![mudo()]), "dias"),
+            (criar("", "segunda", vec![mudo()]), "a hora"),
+            (
+                criar(
+                    "",
+                    "",
+                    vec![Acao::AbrirPrograma {
+                        nome: "photoshop".into(),
+                    }],
+                ),
+                "Não achei o programa photoshop",
+            ),
+            (
+                criar(
+                    "",
+                    "",
+                    vec![Acao::Pesquisar {
+                        onde: Lugar::Google,
+                        termos: "x".into(),
+                    }],
+                ),
+                "ainda não consegue",
+            ),
+        ] {
+            let e = crate::voz::automacao::montar(&acoes, &mut Falso::default()).unwrap_err();
+            assert!(e.contains(parte), "{e}");
+        }
+    }
+
+    #[test]
+    fn fechar_tudo_e_fechar_um_na_automacao() {
+        let fechar = |nome: &str| {
+            let acoes = criar("", "", vec![Acao::FecharPrograma { nome: nome.into() }]);
+            let p = crate::voz::automacao::montar(&acoes, &mut Falso::default()).unwrap();
+            serde_json::to_value(&p.steps[0]).unwrap()
+        };
+        assert_eq!(
+            fechar("todos os programas"),
+            serde_json::json!({"kind": "close_all"})
+        );
+        assert_eq!(
+            fechar("chrome"),
+            serde_json::json!({"kind": "close", "name": "Google Chrome"})
+        );
+    }
+
+    #[test]
+    fn as_frases_saem_no_idioma_do_pedido() {
+        idioma::usar(Idioma::En);
+        let mut pc = Falso {
+            falhar: true,
+            ..Falso::default()
+        };
+        let r = executar(
+            &[Acao::AbrirPrograma {
+                nome: "spotify".into(),
+            }],
+            true,
+            &mut pc,
+        );
+        // O motivo do sistema é escrito em português: em inglês vai o geral.
+        assert_eq!(r.mensagem, "it didn't work: the computer couldn't do it");
+        let r = executar(
+            &[Acao::Recusar { motivo: "".into() }],
+            true,
+            &mut Falso::default(),
+        );
+        assert!(r.mensagem.contains("purchases"), "{}", r.mensagem);
+        idioma::usar(Idioma::Es);
+        assert_eq!(
+            descrever(&Acao::Pesquisar {
+                onde: Lugar::Youtube,
+                termos: "lofi".into()
+            }),
+            "Buscando \"lofi\" en YouTube"
+        );
     }
 
     #[test]
@@ -1694,7 +2425,7 @@ mod tests {
         let r = executar(std::slice::from_ref(&clicar), false, &mut pc);
         assert_eq!(
             (r.desfecho, r.mensagem.as_str()),
-            (Desfecho::Recusado, AVISO_FINANCEIRO)
+            (Desfecho::Recusado, aviso_financeiro())
         );
         assert!(pc.feito.is_empty());
 
@@ -1853,7 +2584,7 @@ mod tests {
             false,
             &mut pc,
         );
-        assert_eq!(r.mensagem, "Voltando para o começo da página");
+        assert_eq!(r.mensagem, "Indo para o começo da página");
         assert_eq!(
             pc.feito,
             vec![format!("teclas {:?}", Atalho::InicioDaPagina.teclas())]
@@ -2026,7 +2757,7 @@ mod tests {
         );
         assert_eq!(
             (r.desfecho, r.mensagem.as_str()),
-            (Desfecho::Recusado, AVISO_SENHA)
+            (Desfecho::Recusado, aviso_senha())
         );
         assert!(pc.feito.is_empty());
     }
@@ -2035,7 +2766,10 @@ mod tests {
     fn aviso_sozinho() {
         let mut pc = Falso::default();
         let r = executar(&[Acao::NaoConsigo { motivo: "x".into() }], false, &mut pc);
-        assert_eq!((r.desfecho, r.mensagem.as_str()), (Desfecho::Aviso, AVISO));
+        assert_eq!(
+            (r.desfecho, r.mensagem.as_str()),
+            (Desfecho::Aviso, aviso())
+        );
     }
 
     #[test]

@@ -410,15 +410,19 @@ class ResultadoDeVoz(BaseModel):
     `desfecho` diz ao app como mostrar (feito, confirmar, aviso, recusado,
     erro, nao_pronta); `mensagem` é o texto pronto, escrito no agente, que é
     quem sabe o que fez. Com `confirmar`, `confirmacao` é o código que o app
-    devolve para executar exatamente o plano mostrado.
+    devolve para executar exatamente o plano mostrado. Com `automacao`, vai a
+    automação montada, que o app salva se a pessoa quiser.
     """
 
     type: Literal["resultado_de_voz"] = "resultado_de_voz"
     request_id: str
-    desfecho: Literal["feito", "confirmar", "aviso", "recusado", "erro", "nao_pronta"]
+    desfecho: Literal[
+        "feito", "confirmar", "aviso", "recusado", "erro", "nao_pronta", "automacao"
+    ]
     mensagem: str = Field(max_length=1000)
     confirmacao: str | None = Field(default=None, max_length=64)
     voz: dict | None = None
+    automacao: dict | None = None
 
 
 class EstadoDaVoz(BaseModel):

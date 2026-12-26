@@ -174,6 +174,63 @@ pub fn executavel(comando: &[String]) -> Option<String> {
     (nome != "flatpak").then_some(nome)
 }
 
+/// O que faz o Chromium publicar a página para a acessibilidade.
+const LER_A_PAGINA: &str = "--force-renderer-accessibility";
+
+/// Se o comando é de um navegador feito do Chromium — inclusive pelo Flatpak
+/// (`flatpak run ... com.google.Chrome`) e pelo Snap (`/snap/bin/chromium`).
+fn do_chromium(comando: &[String]) -> bool {
+    const NOMES: &[&str] = &[
+        "google-chrome",
+        "com.google.chrome",
+        "chromium",
+        "org.chromium.chromium",
+        "brave",
+        "com.brave.browser",
+        "microsoft-edge",
+        "com.microsoft.edge",
+        "vivaldi",
+        "com.vivaldi.vivaldi",
+        "opera",
+        "com.opera.opera",
+    ];
+    comando.iter().any(|parte| {
+        let nome = nome_do_arquivo(parte).to_lowercase();
+        NOMES
+            .iter()
+            .any(|n| nome == *n || nome.starts_with(&format!("{n}-")))
+    })
+}
+
+/// O comando que abre uma tela de configurações, na área de trabalho em uso.
+fn painel_de_configuracao(painel: &str, area: &str) -> Vec<String> {
+    let partes: Vec<&str> = if area.contains("KDE") {
+        let modulo = match painel {
+            "wifi" => "kcm_networkmanagement",
+            "bluetooth" => "kcm_bluetooth",
+            "sound" => "kcm_pulseaudio",
+            "display" => "kcm_kscreen",
+            "power" => "kcm_powerdevilprofilesconfig",
+            "updates" => "kcm_updates",
+            "applications" => return vec!["plasma-discover".into()],
+            _ => "",
+        };
+        vec!["systemsettings", modulo]
+    } else {
+        let modulo = if painel == "updates" {
+            "system"
+        } else {
+            painel
+        };
+        vec!["gnome-control-center", modulo]
+    };
+    partes
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn nome_do_arquivo(caminho: &str) -> String {
     Path::new(caminho)
         .file_name()
@@ -435,6 +492,124 @@ mod sistema {
             .map_err(|e| format!("não consegui abrir {}: {e}", atalho.nome))
     }
 
+    /// Abre um programa a pedido da IA por voz: igual ao menu, menos nos
+    /// navegadores feitos do Chromium, que ganham a leitura da página.
+    pub fn abrir_para_a_voz(id: &str) -> Result<(), String> {
+        match achar(id).filter(|a| do_chromium(&a.comando)) {
+            Some(a) => soltar(&a.comando, &[LER_A_PAGINA]),
+            None => launch(id),
+        }
+    }
+
+    /// Abre o endereço no navegador padrão (ver [`abrir_para_a_voz`]).
+    pub fn abrir_url(url: &str) -> Result<(), String> {
+        let padrao = Command::new("xdg-settings")
+            .args(["get", "default-web-browser"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_string())
+            .and_then(|id| atalhos().into_iter().find(|a| a.id == id));
+        match padrao.filter(|a| do_chromium(&a.comando)) {
+            Some(a) => soltar(&a.comando, &[LER_A_PAGINA, url]),
+            None => soltar(&["xdg-open".to_string()], &[url]),
+        }
+    }
+
+    /// Roda um comando solto do agente, sem esperar por ele.
+    fn soltar(comando: &[String], mais: &[&str]) -> Result<(), String> {
+        use std::os::unix::process::CommandExt;
+        let (programa, argumentos) = comando.split_first().ok_or("atalho sem comando")?;
+        let mut filho = Command::new(programa)
+            .args(argumentos)
+            .args(mais)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map_err(|e| format!("não consegui abrir {programa}: {e}"))?;
+        // Alguém precisa recolher o processo quando ele fechar.
+        std::thread::spawn(move || filho.wait());
+        Ok(())
+    }
+
+    /// O primeiro destes programas que existir.
+    pub fn rodar_o_que_houver(comandos: &[&[&str]]) -> Result<(), String> {
+        comandos
+            .iter()
+            .find_map(|c| {
+                let c: Vec<String> = c.iter().map(|p| p.to_string()).collect();
+                soltar(&c, &[]).ok()
+            })
+            .ok_or_else(|| "nenhum programa deste Linux faz isso".to_string())
+    }
+
+    /// Uma pasta ou tela de configurações (os destinos de
+    /// `voz::acoes::Local::destino_no_linux`).
+    pub fn abrir_local(destino: &str) -> Result<(), String> {
+        if let Some(pasta) = destino.strip_prefix("xdg:") {
+            let saida = Command::new("xdg-user-dir")
+                .arg(pasta)
+                .output()
+                .map_err(|e| format!("não achei a pasta: {e}"))?;
+            let caminho = String::from_utf8_lossy(&saida.stdout).trim().to_string();
+            if !Path::new(&caminho).is_dir() {
+                return Err("não achei a pasta".into());
+            }
+            return soltar(&["xdg-open".to_string()], &[&caminho]);
+        }
+        if destino == "trash:///" {
+            return rodar_o_que_houver(&[&["gio", "open", destino], &["xdg-open", destino]]);
+        }
+        let Some(painel) = destino.strip_prefix("painel:") else {
+            return Err("lugar inválido".into());
+        };
+        let area = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let comando = painel_de_configuracao(painel, &area);
+        let comando: Vec<&str> = comando.iter().map(String::as_str).collect();
+        match painel {
+            // Cada distribuição atualiza por um programa.
+            "updates" => rodar_o_que_houver(&[
+                &["update-manager"],
+                &["gnome-software", "--mode=updates"],
+                &comando,
+            ]),
+            _ => rodar_o_que_houver(&[&comando]),
+        }
+    }
+
+    pub fn tema(escuro: bool) -> Result<(), String> {
+        let area = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let (programa, argumentos): (&str, Vec<&str>) = if area.contains("KDE") {
+            let tema = if escuro {
+                "org.kde.breezedark.desktop"
+            } else {
+                "org.kde.breeze.desktop"
+            };
+            ("plasma-apply-lookandfeel", vec!["--apply", tema])
+        } else {
+            let modo = if escuro { "prefer-dark" } else { "default" };
+            (
+                "gsettings",
+                vec!["set", "org.gnome.desktop.interface", "color-scheme", modo],
+            )
+        };
+        let deu = Command::new(programa)
+            .args(argumentos)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if deu {
+            Ok(())
+        } else {
+            Err("esta área de trabalho não deixou trocar o tema".into())
+        }
+    }
+
     /// Um programa rodando: o atalho e os processos de cada vez que ele foi
     /// aberto (o primeiro é o mais antigo).
     struct Aberto {
@@ -665,6 +840,29 @@ mod tests {
             &pt(),
             "ubuntu:GNOME",
         )
+    }
+
+    #[test]
+    fn navegadores_do_chromium() {
+        let c = |e: &str| do_chromium(&comando_do_exec(e));
+        assert!(c("/usr/bin/google-chrome-stable %U"));
+        assert!(c("/snap/bin/chromium %U"));
+        assert!(c(
+            "/usr/bin/flatpak run --branch=stable --command=/app/bin/chrome com.google.Chrome @@u %U @@"
+        ));
+        assert!(c("/usr/bin/microsoft-edge-stable %U"));
+        assert!(!c("firefox %u"));
+        assert!(!c("env X=1 /usr/bin/epiphany %U"));
+        assert!(LER_A_PAGINA.starts_with("--"));
+    }
+
+    #[test]
+    fn telas_de_configuracao() {
+        let p = |painel: &str, area: &str| painel_de_configuracao(painel, area).join(" ");
+        assert_eq!(p("wifi", "ubuntu:GNOME"), "gnome-control-center wifi");
+        assert_eq!(p("", "GNOME"), "gnome-control-center");
+        assert_eq!(p("sound", "KDE"), "systemsettings kcm_pulseaudio");
+        assert_eq!(p("applications", "KDE"), "plasma-discover");
     }
 
     #[test]

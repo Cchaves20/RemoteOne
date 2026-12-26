@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::idioma::t;
+
 /// Memória mínima. "8 GB" no anúncio do PC aparece como ~7,8 GiB no Windows
 /// (parte fica com o vídeo integrado), daí a folga.
 pub const MEMORIA_MINIMA: u64 = 7_500 * 1024 * 1024;
@@ -12,10 +14,12 @@ pub const ESPACO_MINIMO: u64 = 4 * 1024 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Motivo {
-    /// Só Windows (x64 ou ARM64) e Mac.
+    /// Só Windows, Mac e Linux (x64 ou ARM64).
     Sistema,
     /// Mac com macOS anterior ao que o llama-server exige.
     MacAntigo,
+    /// Linux com a biblioteca do sistema (glibc) mais antiga que a exigida.
+    LinuxAntigo,
     Memoria,
     Processador,
     Espaco,
@@ -25,21 +29,47 @@ impl Motivo {
     /// O texto do aviso, como o desenho define.
     pub fn aviso(self) -> &'static str {
         match self {
-            Motivo::Sistema => "A IA por voz ainda não está disponível neste sistema.",
-            Motivo::MacAntigo => {
+            Motivo::Sistema => t(
+                "A IA por voz ainda não está disponível neste sistema.",
+                "The voice AI is not available on this system yet.",
+                "La IA por voz aún no está disponible en este sistema.",
+            ),
+            Motivo::MacAntigo => t(
                 "A IA por voz precisa do macOS 13.3 ou mais novo. \
-                 Atualize o Mac e tente de novo."
-            }
-            Motivo::Memoria => {
+                 Atualize o Mac e tente de novo.",
+                "The voice AI needs macOS 13.3 or newer. \
+                 Update the Mac and try again.",
+                "La IA por voz necesita macOS 13.3 o posterior. \
+                 Actualiza el Mac e inténtalo de nuevo.",
+            ),
+            Motivo::LinuxAntigo => t(
+                "Esta versão do Linux é antiga demais para a IA por voz. \
+                 Ela funciona do Ubuntu 22.04 e do Debian 12 em diante.",
+                "This version of Linux is too old for the voice AI. \
+                 It works from Ubuntu 22.04 and Debian 12 on.",
+                "Esta versión de Linux es demasiado antigua para la IA por voz. \
+                 Funciona desde Ubuntu 22.04 y Debian 12.",
+            ),
+            Motivo::Memoria => t(
                 "Este computador não tem memória suficiente para a IA por voz. \
-                 Ela precisa de pelo menos 8 GB."
-            }
-            Motivo::Processador => {
-                "O processador deste computador não é compatível com a IA por voz."
-            }
-            Motivo::Espaco => {
-                "Falta espaço no computador para a IA por voz. Libere 4 GB e tente de novo."
-            }
+                 Ela precisa de pelo menos 8 GB.",
+                "This computer doesn't have enough memory for the voice AI. \
+                 It needs at least 8 GB.",
+                "Este equipo no tiene memoria suficiente para la IA por voz. \
+                 Necesita al menos 8 GB.",
+            ),
+            Motivo::Processador => t(
+                "O processador deste computador não é compatível com a IA por voz.",
+                "This computer's processor is not compatible with the voice AI.",
+                "El procesador de este equipo no es compatible con la IA por voz.",
+            ),
+            Motivo::Espaco => t(
+                "Falta espaço no computador para a IA por voz. Libere 4 GB e tente de novo.",
+                "There isn't enough space on the computer for the voice AI. \
+                 Free up 4 GB and try again.",
+                "Falta espacio en el equipo para la IA por voz. \
+                 Libera 4 GB e inténtalo de nuevo.",
+            ),
         }
     }
 
@@ -52,10 +82,12 @@ impl Motivo {
 /// O que foi medido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Medida {
-    /// Windows (x64 ou ARM64) ou Mac: os que têm llama-server fixado.
+    /// Windows, Mac ou Linux (x64 ou ARM64): os que têm llama-server fixado.
     pub sistema: bool,
     /// macOS 13.3 ou mais novo (fora do Mac, sempre sim).
     pub macos_novo: bool,
+    /// glibc 2.34 ou mais nova (fora do Linux, sempre sim).
+    pub linux_novo: bool,
     pub memoria: u64,
     /// As instruções de que o llama.cpp precisa para ser rápido: AVX2 no
     /// x64; no ARM64, o produto escalar (dotprod) dos Snapdragon e dos chips
@@ -82,6 +114,9 @@ pub fn avaliar(m: Medida) -> Option<Motivo> {
     if !m.macos_novo {
         return Some(Motivo::MacAntigo);
     }
+    if !m.linux_novo {
+        return Some(Motivo::LinuxAntigo);
+    }
     if !m.instalada && m.livre < ESPACO_MINIMO {
         return Some(Motivo::Espaco);
     }
@@ -105,11 +140,12 @@ pub fn medir(pasta: &std::path::Path, instalada: bool) -> Medida {
         .map_or(0, |d| d.available_space());
     Medida {
         sistema: cfg!(all(
-            any(windows, target_os = "macos"),
+            any(windows, target_os = "macos", target_os = "linux"),
             any(target_arch = "x86_64", target_arch = "aarch64")
         )),
         macos_novo: !cfg!(target_os = "macos")
             || System::os_version().is_ok_and(|v| macos_serve(&v)),
+        linux_novo: linux_serve(),
         memoria: sistema.as_ref().map_or(0, |s| s.total_memory()),
         instrucoes: tem_instrucoes(),
         livre,
@@ -125,6 +161,30 @@ fn macos_serve(versao: &str) -> bool {
     };
     let menor = partes.next().and_then(Result::ok).unwrap_or(0);
     (maior, menor) >= (13, 3)
+}
+
+/// A glibc mínima do llama-server fixado (os símbolos `GLIBC_2.34`).
+fn linux_serve() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" {
+            fn gnu_get_libc_version() -> *const std::ffi::c_char;
+        }
+        // SAFETY: devolve um texto fixo da própria biblioteca.
+        let versao = unsafe { std::ffi::CStr::from_ptr(gnu_get_libc_version()) };
+        glibc_serve(&versao.to_string_lossy())
+    }
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn glibc_serve(versao: &str) -> bool {
+    let mut partes = versao.split('.').map(|p| p.trim().parse::<u32>());
+    matches!(
+        (partes.next(), partes.next()),
+        (Some(Ok(maior)), Some(Ok(menor))) if (maior, menor) >= (2, 34)
+    )
 }
 
 fn tem_instrucoes() -> bool {
@@ -155,6 +215,7 @@ mod tests {
         Medida {
             sistema: true,
             macos_novo: true,
+            linux_novo: true,
             memoria: 16 * GB,
             instrucoes: true,
             livre: 100 * GB,
@@ -165,6 +226,19 @@ mod tests {
     #[test]
     fn pc_comum_passa() {
         assert_eq!(avaliar(boa()), None);
+    }
+
+    #[test]
+    fn linux_antigo() {
+        assert!(glibc_serve("2.35"));
+        assert!(glibc_serve("2.34"));
+        assert!(!glibc_serve("2.31"));
+        assert!(!glibc_serve("musl"));
+        let m = Medida {
+            linux_novo: false,
+            ..boa()
+        };
+        assert_eq!(avaliar(m), Some(Motivo::LinuxAntigo));
     }
 
     #[test]

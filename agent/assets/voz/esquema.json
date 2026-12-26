@@ -4,7 +4,7 @@
   "acoes": {
    "type": "array",
    "minItems": 1,
-   "maxItems": 4,
+   "maxItems": 6,
    "items": {
     "oneOf": [
      {
@@ -390,6 +390,34 @@
        "acao",
        "campo",
        "texto"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "object",
+      "properties": {
+       "acao": {
+        "const": "criar_automacao"
+       },
+       "nome": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 60
+       },
+       "hora": {
+        "type": "string",
+        "maxLength": 5
+       },
+       "dias": {
+        "type": "string",
+        "maxLength": 60
+       }
+      },
+      "required": [
+       "acao",
+       "nome",
+       "hora",
+       "dias"
       ],
       "additionalProperties": false
      },

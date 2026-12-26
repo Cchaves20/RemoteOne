@@ -15,6 +15,7 @@ fatia do computador:
 """
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -39,6 +40,10 @@ _ESTADO_SEGUNDOS = 10
 _PEDIDO_SEGUNDOS = 90
 
 
+#: Os idiomas que a IA entende (`agent/src/voz/idioma.rs`).
+IdiomaDaVoz = Literal["pt", "en", "es"]
+
+
 class PedidoDeVoz(BaseModel):
     #: O que a pessoa falou, já em texto (o reconhecimento é do celular).
     texto: str = Field(default="", max_length=500)
@@ -46,6 +51,11 @@ class PedidoDeVoz(BaseModel):
     confirmar: str | None = Field(default=None, max_length=64)
     #: Modo ditado do app: o texto é para escrever como está, sem a IA.
     ditado: bool = False
+    #: Em que idioma a pessoa falou (o do app). O agente antigo só sabe
+    #: português, e o app só mostra o microfone nos que ele diz saber.
+    idioma: IdiomaDaVoz = "pt"
+    #: O app sabe mostrar e salvar uma automação que a IA montou.
+    cria_automacao: bool = False
 
 
 class ResultadoDeVozOut(BaseModel):
@@ -53,6 +63,9 @@ class ResultadoDeVozOut(BaseModel):
     mensagem: str
     confirmacao: str | None = None
     voz: dict | None = None
+    #: Com `desfecho: automacao`: a automação montada, no formato de
+    #: `POST /automations`. Nada foi salvo: quem salva é a pessoa, no app.
+    automacao: dict | None = None
 
 
 class EstadoDaVozOut(BaseModel):
@@ -106,28 +119,33 @@ def _automacoes(db: Session, device_id: str, user: User) -> list[dict]:
 @router.get("/devices/{device_id}/voz", response_model=EstadoDaVozOut)
 async def estado_da_voz(
     device_id: str,
+    idioma: IdiomaDaVoz = "pt",
     _dono: int = Depends(dono_do_computador),
 ) -> EstadoDaVozOut:
     """Como está a IA por voz naquele computador."""
-    resposta = await _perguntar(device_id, {"type": "voz_info"}, _ESTADO_SEGUNDOS)
+    resposta = await _perguntar(device_id, {"type": "voz_info", "idioma": idioma}, _ESTADO_SEGUNDOS)
     return EstadoDaVozOut(**resposta)
 
 
 @router.post("/devices/{device_id}/voz/ativar", response_model=EstadoDaVozOut)
 async def ativar_voz(
     device_id: str,
+    idioma: IdiomaDaVoz = "pt",
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> EstadoDaVozOut:
     """Começa a baixar a IA no computador; responde o estado logo depois."""
     _exigir_voz(db, device_id, current_user)
-    resposta = await _perguntar(device_id, {"type": "ativar_voz"}, _ESTADO_SEGUNDOS)
+    resposta = await _perguntar(
+        device_id, {"type": "ativar_voz", "idioma": idioma}, _ESTADO_SEGUNDOS
+    )
     return EstadoDaVozOut(**resposta)
 
 
 @router.post("/devices/{device_id}/voz/preparar", status_code=status.HTTP_204_NO_CONTENT)
 async def preparar_voz(
     device_id: str,
+    idioma: IdiomaDaVoz = "pt",
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> None:
@@ -138,7 +156,7 @@ async def preparar_voz(
     depois que ela falou. Sem resposta do agente.
     """
     _exigir_voz(db, device_id, current_user)
-    if not await manager.send_to_agent(device_id, {"type": "preparar_voz"}):
+    if not await manager.send_to_agent(device_id, {"type": "preparar_voz", "idioma": idioma}):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agente offline"
         )
@@ -163,7 +181,13 @@ async def pedido_de_voz(
         )
     automacoes = [] if body.ditado else _automacoes(db, device_id, current_user)
     liberar(db)
-    mensagem: dict = {"type": "comando_de_voz", "texto": body.texto}
+    mensagem: dict = {
+        "type": "comando_de_voz",
+        "texto": body.texto,
+        "idioma": body.idioma,
+    }
+    if body.cria_automacao:
+        mensagem["cria_automacao"] = True
     if body.confirmar:
         mensagem["confirmar"] = body.confirmar
     if body.ditado:

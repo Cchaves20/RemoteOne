@@ -100,7 +100,7 @@ def montar(db: Session, user: User) -> WidgetOut:
         device_name=computador.name if computador else None,
         online=fatias.esta_online(computador.device_id) if computador else False,
         voz=computador is not None
-        and computador.os.lower() in ("windows", "macos")
+        and computador.os.lower() in ("windows", "macos", "linux")
         and plano.permite(cobranca.plano_de(user), plano.Recurso.VOZ),
         botoes=botoes,
         atalhos=atalhos,

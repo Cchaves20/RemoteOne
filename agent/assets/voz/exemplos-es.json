@@ -1,0 +1,305 @@
+[
+ {
+  "pedido": "busca un vídeo de guitarra para principiantes",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "youtube",
+    "termos": "guitarra para principiantes"
+   }
+  ]
+ },
+ {
+  "pedido": "quién fue frida kahlo",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "google",
+    "termos": "quién fue frida kahlo"
+   }
+  ]
+ },
+ {
+  "pedido": "mírame a qué hora juega el barcelona",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "google",
+    "termos": "a qué hora juega el barcelona"
+   }
+  ]
+ },
+ {
+  "pedido": "cómo llego a la estación de autobuses",
+  "acoes": [
+   {
+    "acao": "pesquisar",
+    "onde": "mapas",
+    "termos": "estación de autobuses"
+   }
+  ]
+ },
+ {
+  "pedido": "abre la página de el país",
+  "acoes": [
+   {
+    "acao": "abrir_site",
+    "site": "el país"
+   }
+  ]
+ },
+ {
+  "pedido": "abre outlook y baja el volumen",
+  "acoes": [
+   {
+    "acao": "abrir_programa",
+    "nome": "outlook"
+   },
+   {
+    "acao": "volume",
+    "comando": "diminuir"
+   }
+  ]
+ },
+ {
+  "pedido": "pasa esta canción",
+  "acoes": [
+   {
+    "acao": "midia",
+    "comando": "proxima"
+   }
+  ]
+ },
+ {
+  "pedido": "pon el portátil en modo de espera",
+  "acoes": [
+   {
+    "acao": "energia",
+    "comando": "suspender"
+   }
+  ]
+ },
+ {
+  "pedido": "deja el pc sin sonido",
+  "acoes": [
+   {
+    "acao": "volume",
+    "comando": "mudo"
+   }
+  ]
+ },
+ {
+  "pedido": "cierra la pestaña actual",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "fechar_aba"
+   }
+  ]
+ },
+ {
+  "pedido": "encuentra la palabra plazo en la página",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "buscar_na_pagina"
+   },
+   {
+    "acao": "digitar",
+    "texto": "plazo"
+   }
+  ]
+ },
+ {
+  "pedido": "abre el tercer enlace",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "tercer enlace"
+   }
+  ]
+ },
+ {
+  "pedido": "haz clic en suscribirse",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "suscribirse"
+   }
+  ]
+ },
+ {
+  "pedido": "abre la pestaña de comentarios",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "pestaña de comentarios"
+   }
+  ]
+ },
+ {
+  "pedido": "rechaza las cookies",
+  "acoes": [
+   {
+    "acao": "ler_e_clicar",
+    "alvo": "rechazar cookies"
+   }
+  ]
+ },
+ {
+  "pedido": "haz clic en el cuadrado verde",
+  "acoes": [
+   {
+    "acao": "nao_consigo",
+    "motivo": "depende de ver la pantalla"
+   }
+  ]
+ },
+ {
+  "pedido": "escribe hasta mañana y envíalo",
+  "acoes": [
+   {
+    "acao": "digitar",
+    "texto": "hasta mañana"
+   },
+   {
+    "acao": "nao_consigo",
+    "motivo": "no envío mensajes"
+   }
+  ]
+ },
+ {
+  "pedido": "compra la entrada del concierto",
+  "acoes": [
+   {
+    "acao": "recusar",
+    "motivo": "tiene que ver con dinero"
+   }
+  ]
+ },
+ {
+  "pedido": "haz clic en pagar con tarjeta",
+  "acoes": [
+   {
+    "acao": "recusar",
+    "motivo": "tiene que ver con dinero"
+   }
+  ]
+ },
+ {
+  "pedido": "baja la página",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "rolar_para_baixo"
+   }
+  ]
+ },
+ {
+  "pedido": "vuelve al principio de la página",
+  "acoes": [
+   {
+    "acao": "atalho",
+    "nome": "inicio_da_pagina"
+   }
+  ]
+ },
+ {
+  "pedido": "cuánta batería queda",
+  "acoes": [
+   {
+    "acao": "informar",
+    "o_que": "bateria"
+   }
+  ]
+ },
+ {
+  "pedido": "abre la carpeta de descargas",
+  "acoes": [
+   {
+    "acao": "abrir_local",
+    "lugar": "downloads"
+   }
+  ]
+ },
+ {
+  "pedido": "pon el tema claro",
+  "acoes": [
+   {
+    "acao": "tema",
+    "modo": "claro"
+   }
+  ]
+ },
+ {
+  "pedido": "abre la configuración de bluetooth",
+  "acoes": [
+   {
+    "acao": "abrir_local",
+    "lugar": "bluetooth"
+   }
+  ]
+ },
+ {
+  "pedido": "ejecuta la automatización modo reunión",
+  "acoes": [
+   {
+    "acao": "rodar_automacao",
+    "nome": "modo reunión"
+   }
+  ]
+ },
+ {
+  "pedido": "escribe en el asunto reunión mañana",
+  "acoes": [
+   {
+    "acao": "escrever_em",
+    "campo": "asunto",
+    "texto": "reunión mañana"
+   }
+  ]
+ },
+ {
+  "pedido": "todos los días a las once de la noche apaga el ordenador",
+  "acoes": [
+   {
+    "acao": "criar_automacao",
+    "nome": "apagar a las 23h",
+    "hora": "23:00",
+    "dias": "todos"
+   },
+   {
+    "acao": "energia",
+    "comando": "desligar"
+   }
+  ]
+ },
+ {
+  "pedido": "crea una automatización llamada modo lectura que abre word y quita el sonido",
+  "acoes": [
+   {
+    "acao": "criar_automacao",
+    "nome": "modo lectura",
+    "hora": "",
+    "dias": ""
+   },
+   {
+    "acao": "abrir_programa",
+    "nome": "word"
+   },
+   {
+    "acao": "volume",
+    "comando": "mudo"
+   }
+  ]
+ },
+ {
+  "pedido": "apaga el ordenador dentro de media hora",
+  "acoes": [
+   {
+    "acao": "nao_consigo",
+    "motivo": "no hago algo una vez más tarde"
+   }
+  ]
+ }
+]
