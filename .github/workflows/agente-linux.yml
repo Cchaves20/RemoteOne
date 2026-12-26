@@ -136,8 +136,14 @@ jobs:
           cd pacotes
           ls -la
           NOTAS=$(printf 'Agente do Deskside para Linux, do commit %s (ramo %s).\n\nTela, mouse e teclado (Wayland e X11), instalador, início no login, ícone e aviso de controle. Baixe o .tar.gz do seu processador (x86_64 para Intel e AMD, aarch64 para ARM), descompacte e rode ./deskside-agent install no terminal. Ver docs/agente-linux.md no repositório.' "$GITHUB_SHA" "$GITHUB_REF_NAME")
-          gh release delete agente-linux --yes --cleanup-tag 2>/dev/null || true
-          gh release create agente-linux Deskside-linux-*.tar.gz Deskside-linux-*.tar.gz.sha256 \
-            Deskside-linux-*-agente Deskside-linux-*-agente.sha256 \
-            --prerelease --target "$GITHUB_SHA" \
-            --title "Deskside para Linux (teste)" --notes "$NOTAS"
+          # Troca os arquivos no lugar, como no do Mac (ver `agente-mac.yml`).
+          ARQUIVOS=$(ls Deskside-linux-*.tar.gz Deskside-linux-*.tar.gz.sha256 \
+            Deskside-linux-*-agente Deskside-linux-*-agente.sha256)
+          if gh release view agente-linux >/dev/null 2>&1; then
+            gh release upload agente-linux $ARQUIVOS --clobber
+            gh release edit agente-linux --notes "$NOTAS"
+          else
+            gh release create agente-linux $ARQUIVOS \
+              --prerelease --target "$GITHUB_SHA" \
+              --title "Deskside para Linux (teste)" --notes "$NOTAS"
+          fi

@@ -109,12 +109,18 @@ jobs:
           set -eu
           cd agent/target/mac
           NOTAS=$(printf 'Agente do Deskside para Mac, do commit %s (ramo %s).\n\nPara testar: baixe o Deskside.dmg, abra e arraste o Deskside para Aplicativos. Ver docs/agente-mac.md no repositório.' "$GITHUB_SHA" "$GITHUB_REF_NAME")
-          # Sempre o mesmo pré-lançamento: o anterior sai, com a marca dele.
-          gh release delete agente-mac --yes --cleanup-tag 2>/dev/null || true
-          gh release create agente-mac \
-            Deskside.dmg Deskside-mac.zip Deskside-mac.zip.sha256 Deskside-mac-agente.sha256 \
-            --prerelease --target "$GITHUB_SHA" \
-            --title "Deskside para Mac (teste)" --notes "$NOTAS"
+          # Sempre o mesmo pré-lançamento: os arquivos são trocados dentro dele.
+          # Apagar e criar de novo deixava os downloads fora do ar quando a
+          # criação falhava — e o GitHub a recusa se um push novo mexeu nos
+          # workflows enquanto este montava.
+          if gh release view agente-mac >/dev/null 2>&1; then
+            gh release upload agente-mac Deskside.dmg Deskside-mac.zip Deskside-mac.zip.sha256 Deskside-mac-agente.sha256 --clobber
+            gh release edit agente-mac --notes "$NOTAS"
+          else
+            gh release create agente-mac Deskside.dmg Deskside-mac.zip Deskside-mac.zip.sha256 Deskside-mac-agente.sha256 \
+              --prerelease --target "$GITHUB_SHA" \
+              --title "Deskside para Mac (teste)" --notes "$NOTAS"
+          fi
 
       - name: Limpar o chaveiro e a chave da Apple
         if: always() && (env.TEM_CERTIFICADO == 'true' || env.TEM_CHAVE_DA_APPLE == 'true')
