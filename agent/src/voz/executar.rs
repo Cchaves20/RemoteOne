@@ -803,13 +803,17 @@ pub fn responder(
         }
         Informacao::Disco => {
             let nome = m.disk_name.trim_end_matches(['\\', '/']);
-            let dois_pontos = if nome.ends_with(':') { "" } else { ":" };
+            // No Mac e no Linux o disco é "/", que fica sem nome.
+            let nome = match nome.trim_end_matches(':') {
+                "" => String::new(),
+                n => format!(" {n}"),
+            };
             let livre = gb(m.disk_total.saturating_sub(m.disk_used));
             let total = gb(m.disk_total);
             frase!(
-                "Disco {nome}{dois_pontos} {livre} GB livres de {total} GB.",
-                "Disk {nome}{dois_pontos} {livre} GB free of {total} GB.",
-                "Disco {nome}{dois_pontos} {livre} GB libres de {total} GB."
+                "Disco{nome}: {livre} GB livres de {total} GB.",
+                "Disk{nome}: {livre} GB free of {total} GB.",
+                "Disco{nome}: {livre} GB libres de {total} GB."
             )
         }
         Informacao::ProgramasAbertos => {
@@ -2551,6 +2555,14 @@ mod tests {
         assert_eq!(
             responder(Informacao::Disco, &m, &[]),
             "Disco C: 176,0 GB livres de 476,0 GB."
+        );
+        let sem_nome = crate::system_info::SystemSnapshot {
+            disk_name: "/".into(),
+            ..m.clone()
+        };
+        assert_eq!(
+            responder(Informacao::Disco, &sem_nome, &[]),
+            "Disco: 176,0 GB livres de 476,0 GB."
         );
         let abertos = vec![app("1", "Chrome"), app("2", "chrome"), app("3", "Spotify")];
         assert_eq!(

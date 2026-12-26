@@ -132,6 +132,15 @@ fn pagina_no_navegador() {
     let dados = format!("--user-data-dir={perfil}");
     let argumentos = if navegador.contains("firefox") {
         std::fs::create_dir_all(&perfil).unwrap();
+        // Sem as telas de boas-vindas, que tomam o lugar da página.
+        std::fs::write(
+            format!("{perfil}/user.js"),
+            r#"user_pref("browser.aboutwelcome.enabled", false);
+            user_pref("browser.preonboarding.enabled", false);
+            user_pref("termsofuse.bypassNotification", true);
+            user_pref("datareporting.policy.dataSubmissionEnabled", false);"#,
+        )
+        .unwrap();
         vec!["--new-instance", "--profile", &perfil, &endereco]
     } else {
         vec![
@@ -150,7 +159,13 @@ fn pagina_no_navegador() {
     let l = loop {
         let antes = Instant::now();
         match acessibilidade::ler() {
-            Ok(j) if j.leitura.itens.iter().any(|i| i.nome == "Pudim") => {
+            // O Firefox publica o nome do link um pouco antes do endereço.
+            Ok(j)
+                if j.leitura
+                    .itens
+                    .iter()
+                    .any(|i| i.nome == "Pudim" && i.endereco.is_some()) =>
+            {
                 println!("lida em {:?}: {:#?}", antes.elapsed(), j.leitura);
                 break j.leitura;
             }

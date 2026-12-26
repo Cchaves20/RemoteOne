@@ -461,12 +461,11 @@ pub fn campo_de_senha() -> bool {
 pub fn texto_em_foco() -> Option<String> {
     let c = barramento().ok()?;
     let (e, _) = em_foco(&c)?;
-    chamar(
-        &c,
-        &e,
-        "org.a11y.atspi.Text",
-        "GetText",
-        &(0i32, super::MAXIMO_DE_TEXTO as i32 + 1),
-    )
-    .ok()
+    const TEXTO: &str = "org.a11y.atspi.Text";
+    let maximo = super::MAXIMO_DE_TEXTO as i32 + 1;
+    // O Firefox devolve vazio para um fim além do texto.
+    let fim = propriedade(&c, &e, TEXTO, "CharacterCount")
+        .and_then(|v| i32::try_from(v).ok())
+        .map_or(maximo, |n| n.min(maximo));
+    chamar(&c, &e, TEXTO, "GetText", &(0i32, fim)).ok()
 }

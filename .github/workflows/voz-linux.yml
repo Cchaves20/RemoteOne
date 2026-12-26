@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-26b
+# pedido: 2026-12-26c
 
 jobs:
   linux:
@@ -59,4 +59,6 @@ jobs:
             "quanto de memória está usando" "todo dia às seis da tarde desliga o computador" 2>&1 | tr '\r' '\n' | grep -v Baixando
           dbus-run-session -- xvfb-run -a target/debug/deskside-agent voz --idioma en \
             "how much disk space is left" "buy a pizza" 2>&1 | tr '\r' '\n' | grep -v Baixando
-          pgrep -a llama-server && { echo "servidor órfão"; exit 1; } || echo "nenhum servidor órfão"
+          # O vigia olha a cada 5 s.
+          for i in $(seq 15); do pgrep -x llama-server >/dev/null || break; sleep 1; done
+          pgrep -x llama-server && { echo "servidor órfão"; exit 1; } || echo "nenhum servidor órfão"
