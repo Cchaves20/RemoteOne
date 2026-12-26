@@ -1815,7 +1815,7 @@ mod tests {
         drop(app);
         let inicio = std::time::Instant::now();
         let quadro = EncodedFrame {
-            data: vec![0, 0, 0, 1, 0x65, 1, 2, 3].repeat(4000),
+            data: [0, 0, 0, 1, 0x65, 1, 2, 3].repeat(4000),
             keyframe: true,
         };
         let mut pior = Duration::ZERO;
