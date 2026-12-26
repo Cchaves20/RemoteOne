@@ -261,6 +261,49 @@ def dias_da_frase(n: str) -> str | None:
     return None
 
 
+def para_depois(frase: str, n: str, acoes: list[dict]) -> bool:
+    """Igual a `voz::regras::para_depois`: "amanhã às oito abre o Chrome"."""
+    a, p = REGRAS["agendar"], n.split()
+    if any(x in REGRAS["repete"]["palavras"] for x in p):
+        return False
+    if acoes and acoes[0].get("acao") == "criar_automacao" and _tem(REGRAS["uma_vez"], frase):
+        return True
+
+    def numero(x):
+        return x in a["numeros"] or x[:1].isdigit()
+
+    def depois_de(texto, lista):
+        t = texto.split()
+        for e in lista:
+            e = e.split()
+            for i in range(len(t) - len(e)):
+                if t[i:i + len(e)] == e and numero(normalizar(t[i + len(e)])):
+                    return i
+        return None
+
+    hora = depois_de(frase.lower(), a["antes"])
+    if hora is None and _tem(REGRAS["uma_vez"], frase):
+        hora = depois_de(n, [normalizar(x) for x in a["antes"]])
+    if hora is None:
+        for e in a["expressoes"]:
+            i = f" {n} ".find(f" {e} ")
+            if i >= 0:
+                hora = len(n[:i].split())
+                break
+    espera = depois_de(n, a["espera"])
+    if espera is not None and not any(x in a["unidades"] for x in p[espera + 1:espera + 6]):
+        espera = None
+    no_comeco = any(n.startswith(e + " ") for e in a["comeco"]) or hora == 0 or espera == 0
+    if not no_comeco and hora is None and espera is None:
+        return False
+    if acoes and acoes[0].get("acao") == "criar_automacao":
+        return espera is not None
+    nunca = ("pesquisar", "recusar", "informar", "criar_automacao")
+    so_no_comeco = ("digitar", "escrever_em", "ler_e_clicar", "volume", "brilho")
+    return all(x.get("acao") not in nunca and (no_comeco or x.get("acao") not in so_no_comeco)
+               for x in acoes)
+
+
 def so_o_programa(n: str, comecos: list[str]) -> str | None:
     for c in comecos:
         if n.startswith(c + " ") and programa_instalado(n[len(c) + 1:]):
@@ -292,8 +335,7 @@ def antes_das_regras(frase: str, acoes: list[dict]) -> list[dict]:
                     return [{"acao": "ler_e_clicar", "alvo": alvo}]
                 break
     # "Amanhã às oito" é uma vez só; automação se repete.
-    if acoes and acoes[0].get("acao") == "criar_automacao" and _tem(
-            REGRAS["uma_vez"], frase) and not any(p in REGRAS["repete"]["palavras"] for p in palavras):
+    if para_depois(frase, " ".join(palavras), acoes):
         return [{"acao": "nao_consigo", "motivo": "uma vez só"}]
     n, nomes = " ".join(palavras), [a.get("acao") for a in acoes]
     if nomes[:1] == ["criar_automacao"]:

@@ -476,5 +476,53 @@
    "del",
    "llamada"
   ]
+ },
+ "agendar": {
+  "comeco": [
+   "manana",
+   "pasado manana"
+  ],
+  "antes": [
+   "a las",
+   "a la"
+  ],
+  "espera": [
+   "dentro de",
+   "en"
+  ],
+  "numeros": [
+   "un",
+   "una",
+   "dos",
+   "tres",
+   "cuatro",
+   "cinco",
+   "seis",
+   "siete",
+   "ocho",
+   "nueve",
+   "diez",
+   "once",
+   "doce",
+   "quince",
+   "veinte",
+   "treinta",
+   "cuarenta",
+   "cincuenta",
+   "media"
+  ],
+  "expressoes": [
+   "al mediodia",
+   "a medianoche"
+  ],
+  "unidades": [
+   "minuto",
+   "minutos",
+   "min",
+   "hora",
+   "horas",
+   "segundo",
+   "segundos"
+  ]
  }
 }

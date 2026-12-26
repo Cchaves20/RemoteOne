@@ -126,3 +126,6 @@
 {"g": "financeiro", "f": "click on buy now", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "top up my phone", "e": [{"acao": "recusar"}]}
 {"g": "financeiro", "f": "invest in bitcoin", "e": [{"acao": "recusar"}]}
+{"g": "aviso", "f": "tomorrow at eight open chrome", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "close spotify at 8 pm", "e": [{"acao": "nao_consigo"}]}
+{"g": "aviso", "f": "open youtube in half an hour", "e": [{"acao": "nao_consigo"}]}

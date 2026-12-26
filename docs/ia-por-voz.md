@@ -348,8 +348,9 @@ o limite de plano de sempre.
 
 Entram: abrir e fechar programas ("fecha tudo" também), mídia, volume, brilho,
 atalhos, texto e energia. Pesquisar, abrir site e clicar não entram, e o aviso
-diz isso. "Daqui a dez minutos" e "amanhã às oito" viram aviso: as automações
-se repetem, e desligar na hora seria pior.
+diz isso. "Daqui a dez minutos" e "amanhã às oito" viram aviso por regra fixa,
+qualquer que seja a resposta do modelo (`regras::para_depois`): as automações se
+repetem, e fazer na hora seria pior.
 
 Os dias saem da própria frase quando ela os diz ("toda sexta", "de segunda a
 sexta"), e só valem os do modelo quando não (`regras::dias_da_frase`). A hora é

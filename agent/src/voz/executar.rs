@@ -61,6 +61,18 @@ pub fn aviso_senha() -> &'static str {
          Si quieres, haz este paso con el control remoto.",
     )
 }
+/// "Amanhã às oito" (ver [`super::regras::UMA_VEZ`]).
+fn aviso_uma_vez() -> &'static str {
+    t(
+        "A IA ainda não marca nada para uma vez só, mais tarde. \
+         Para repetir, diga, por exemplo: \"todo dia às oito, abre o Chrome\".",
+        "The AI can't schedule something for just one time yet. \
+         To repeat it, say, for example: \"every day at eight, open Chrome\".",
+        "La IA todavía no programa nada para una sola vez. \
+         Para repetirlo, di, por ejemplo: \"todos los días a las ocho, abre Chrome\".",
+    )
+}
+
 /// Colou, e o texto não apareceu no campo (ver [`conferir_o_texto`]).
 fn aviso_nao_escreveu() -> &'static str {
     t(
@@ -882,8 +894,8 @@ enum Passo {
     Aviso,
     /// A trava de segurança barrou (a frase vai ao app).
     Barrado(&'static str),
-    /// O texto foi colado e não apareceu no campo.
-    NaoEscreveu,
+    /// Não foi feito, com uma frase própria no lugar do aviso comum.
+    AvisoCom(&'static str),
 }
 
 /// Escreve o texto onde está o cursor e confere se ele apareceu. `false`: não
@@ -1041,7 +1053,7 @@ fn escrever_em(
             return Ok(Passo::Barrado(aviso_senha()));
         }
         if !escrever(texto, pc)? {
-            return Ok(Passo::NaoEscreveu);
+            return Ok(Passo::AvisoCom(aviso_nao_escreveu()));
         }
         return Ok(Passo::Resposta(escrevendo(
             texto,
@@ -1136,7 +1148,7 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
                 return Ok(Passo::Barrado(aviso_senha()));
             }
             if !escrever(texto, pc)? {
-                return Ok(Passo::NaoEscreveu);
+                return Ok(Passo::AvisoCom(aviso_nao_escreveu()));
             }
         }
         Acao::Atalho { nome } => pc.atalho(*nome).map_err(do_sistema)?,
@@ -1184,6 +1196,9 @@ fn uma(acao: &Acao, esperar_pagina: bool, pc: &mut dyn Computador) -> Result<Pas
                     "{feita} ({n} pasos fallaron)"
                 ),
             }));
+        }
+        Acao::NaoConsigo { motivo } if motivo == super::regras::UMA_VEZ => {
+            return Ok(Passo::AvisoCom(aviso_uma_vez()))
         }
         // Criar uma automação não é executar nada: `voz::atender` a desvia
         // antes. Fora do lugar (no meio do pedido), é um aviso.
@@ -1318,8 +1333,7 @@ pub fn executar(acoes: &[Acao], confirmado: bool, pc: &mut dyn Computador) -> Re
                     mensagem,
                 };
             }
-            Ok(Passo::NaoEscreveu) => {
-                let aviso = aviso_nao_escreveu();
+            Ok(Passo::AvisoCom(aviso)) => {
                 return Relato {
                     desfecho: Desfecho::Aviso,
                     mensagem: if feitas.is_empty() {

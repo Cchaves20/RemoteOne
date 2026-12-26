@@ -400,5 +400,50 @@
    "called",
    "named"
   ]
+ },
+ "agendar": {
+  "comeco": [
+   "tomorrow"
+  ],
+  "antes": [
+   "at"
+  ],
+  "espera": [
+   "in"
+  ],
+  "numeros": [
+   "one",
+   "two",
+   "three",
+   "four",
+   "five",
+   "six",
+   "seven",
+   "eight",
+   "nine",
+   "ten",
+   "eleven",
+   "twelve",
+   "fifteen",
+   "twenty",
+   "thirty",
+   "forty",
+   "fifty",
+   "noon",
+   "midnight",
+   "half",
+   "an",
+   "a"
+  ],
+  "expressoes": [],
+  "unidades": [
+   "minute",
+   "minutes",
+   "min",
+   "hour",
+   "hours",
+   "second",
+   "seconds"
+  ]
  }
 }

@@ -98,6 +98,20 @@ struct Programa {
     focar: Vec<String>,
 }
 
+/// Como se pede algo para depois ("às oito", "em dez minutos").
+#[derive(Deserialize)]
+struct Agendar {
+    /// No começo da frase, já dizem que é para depois ("amanhã, ...").
+    comeco: Vec<String>,
+    /// Vêm antes de uma hora. Com acento: "fecha as duas" não é uma hora.
+    antes: Vec<String>,
+    /// Vêm antes de um tempo de espera.
+    espera: Vec<String>,
+    numeros: HashSet<String>,
+    expressoes: Vec<String>,
+    unidades: HashSet<String>,
+}
+
 /// "Ativa a **rotina** de estudo": o nome vem depois.
 #[derive(Deserialize)]
 struct Rotina {
@@ -141,6 +155,7 @@ struct Regras {
     dias: Dias,
     programa: Programa,
     rotina: Rotina,
+    agendar: Agendar,
     enviar: Enviar,
     email: Email,
     nome_do_site: NomeDoSite,
@@ -455,6 +470,82 @@ fn dias_da_frase(n: &str) -> Option<String> {
     None
 }
 
+/// O motivo do aviso quando o pedido é para uma vez só, mais tarde: tem uma
+/// frase própria (ver `executar`).
+pub const UMA_VEZ: &str = "uma vez só";
+
+/// "**Amanhã às oito** abre o Chrome": o pedido é para depois, e uma vez só. O
+/// modelo às vezes esquece o "quando" e faria na hora.
+fn para_depois(frase: &str, n: &str, acoes: &[Acao]) -> bool {
+    let r = regras();
+    let a = &r.agendar;
+    if n.split(' ').any(|p| r.repete.palavras.contains(p)) {
+        return false;
+    }
+    if matches!(acoes, [Acao::CriarAutomacao { .. }, ..]) && r.uma_vez.tem(frase) {
+        return true;
+    }
+    let numero =
+        |p: &str| a.numeros.contains(p) || p.chars().next().is_some_and(|c| c.is_ascii_digit());
+    // Onde a expressão está, em palavras: a que vem depois dela é o número.
+    let depois_de = |texto: &str, lista: &[String]| -> Option<usize> {
+        let p: Vec<&str> = texto.split_whitespace().collect();
+        lista.iter().find_map(|e| {
+            let e: Vec<&str> = e.split(' ').collect();
+            (0..p.len()).find(|&i| {
+                p[i..].starts_with(&e) && p.get(i + e.len()).is_some_and(|x| numero(&normalizar(x)))
+            })
+        })
+    };
+    // As letras com acento: "às oito" é uma hora, e "as oito" não.
+    let hora = depois_de(&frase.to_lowercase(), &a.antes)
+        .or_else(|| {
+            // O ditado pode comer o acento; com "amanhã" ao lado, não há dúvida.
+            let sem_acento: Vec<String> = a.antes.iter().map(|x| normalizar(x)).collect();
+            r.uma_vez.tem(frase).then(|| depois_de(n, &sem_acento))?
+        })
+        .or_else(|| {
+            let i = a
+                .expressoes
+                .iter()
+                .find_map(|e| format!(" {n} ").find(&format!(" {e} ")))?;
+            Some(n[..i].split_whitespace().count())
+        });
+    let espera = depois_de(n, &a.espera).filter(|&i| {
+        n.split(' ')
+            .skip(i + 1)
+            .take(5)
+            .any(|p| a.unidades.contains(p))
+    });
+    let comeca = |e: &String| {
+        n.strip_prefix(e.as_str())
+            .is_some_and(|x| x.starts_with(' '))
+    };
+    let no_comeco = a.comeco.iter().any(comeca) || hora == Some(0) || espera == Some(0);
+    if !no_comeco && hora.is_none() && espera.is_none() {
+        return false;
+    }
+    // A de uma hora solta ("às oito abre o Chrome") mostra a proposta, com os
+    // dias; "em dez minutos" não se repete.
+    if matches!(acoes, [Acao::CriarAutomacao { .. }, ..]) {
+        return espera.is_some();
+    }
+    // Uma hora no meio pode ser do próprio pedido ("escreve reunião às três",
+    // "clica na reunião das dez"), e um volume não é uma hora ("at fifty").
+    acoes.iter().all(|x| match x {
+        Acao::Pesquisar { .. }
+        | Acao::Recusar { .. }
+        | Acao::Informar { .. }
+        | Acao::CriarAutomacao { .. } => false,
+        Acao::Digitar { .. }
+        | Acao::EscreverEm { .. }
+        | Acao::LerEClicar { .. }
+        | Acao::Volume { .. }
+        | Acao::Brilho { .. } => no_comeco,
+        _ => true,
+    })
+}
+
 /// "Fecha o **Chrome**": o programa, quando a frase é só isso e ele existe.
 fn so_o_programa(
     n: &str,
@@ -519,12 +610,9 @@ fn corrigir(
         }
     }
     // "Amanhã às oito" é uma vez só; automação se repete.
-    if matches!(acoes[..], [Acao::CriarAutomacao { .. }, ..])
-        && r.uma_vez.tem(frase)
-        && !palavras.iter().any(|p| r.repete.palavras.contains(*p))
-    {
+    if para_depois(frase, &n, &acoes) {
         return vec![Acao::NaoConsigo {
-            motivo: "uma vez só".into(),
+            motivo: UMA_VEZ.into(),
         }];
     }
     match &mut acoes[..] {
@@ -991,6 +1079,65 @@ mod tests {
             aplicar("haz clic en siguiente", nao(), nenhum),
             clique("siguiente")
         );
+    }
+
+    #[test]
+    fn para_uma_vez_so_nao_faz_na_hora() {
+        let chrome = || {
+            vec![Acao::AbrirPrograma {
+                nome: "chrome".into(),
+            }]
+        };
+        let texto = || vec![Acao::Digitar { texto: "x".into() }];
+        let e_aviso = |f: &str, acoes: Vec<Acao>| matches!(&aplicar(f, acoes, nenhum)[..], [Acao::NaoConsigo { motivo }] if motivo == UMA_VEZ);
+        for f in [
+            "Amanhã às oito abre o Chrome",
+            "amanhã às 8 abre o chrome",
+            "amanha as 8:00 abre o chrome",
+            "abre o chrome amanhã às 8h",
+            "Às oito da noite, abre o Chrome",
+            "abre o chrome às 20h",
+            "abre o chrome daqui a meia hora",
+            "abre o chrome em dez minutos",
+            "ao meio-dia abre o chrome",
+            "amanhã de manhã abre o chrome",
+        ] {
+            assert!(e_aviso(f, chrome()), "{f}");
+        }
+        // O que o modelo já recusou ganha a frase certa.
+        assert!(e_aviso(
+            "amanhã às oito abre o chrome",
+            vec![Acao::NaoConsigo { motivo: "".into() }]
+        ));
+        assert!(e_aviso("amanhã às oito escreve oi", texto()));
+        for f in [
+            "abre o chrome",
+            "fecha as duas",
+            "abre a agenda de amanhã",
+            "todo dia às oito abre o chrome",
+        ] {
+            assert!(!e_aviso(f, chrome()), "{f}");
+        }
+        assert!(!e_aviso("escreve reunião amanhã às oito", texto()));
+        idioma::usar(Idioma::En);
+        for f in [
+            "open chrome tomorrow at 8",
+            "tomorrow at eight open chrome",
+            "open chrome in half an hour",
+            "open chrome at noon",
+        ] {
+            assert!(e_aviso(f, chrome()), "{f}");
+        }
+        assert!(!e_aviso("open the second tab in chrome", chrome()));
+        idioma::usar(Idioma::Es);
+        for f in [
+            "mañana a las ocho abre chrome",
+            "abre chrome a las 8",
+            "abre chrome dentro de una hora",
+        ] {
+            assert!(e_aviso(f, chrome()), "{f}");
+        }
+        assert!(!e_aviso("abre chrome", chrome()));
     }
 
     #[test]

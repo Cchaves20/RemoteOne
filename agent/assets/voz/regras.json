@@ -488,5 +488,62 @@
    "da",
    "chamada"
   ]
+ },
+ "agendar": {
+  "_leia": "'Amanhã às oito abre o Chrome' não pode abrir na hora. 'antes' é escrito com acento: 'às duas' é hora, 'as duas' não.",
+  "comeco": [
+   "amanha",
+   "depois de amanha"
+  ],
+  "antes": [
+   "às"
+  ],
+  "espera": [
+   "daqui a",
+   "daqui ha",
+   "em"
+  ],
+  "numeros": [
+   "um",
+   "uma",
+   "duas",
+   "dois",
+   "tres",
+   "quatro",
+   "cinco",
+   "seis",
+   "sete",
+   "oito",
+   "nove",
+   "dez",
+   "onze",
+   "doze",
+   "treze",
+   "quatorze",
+   "catorze",
+   "quinze",
+   "dezesseis",
+   "dezessete",
+   "dezoito",
+   "dezenove",
+   "vinte",
+   "trinta",
+   "quarenta",
+   "cinquenta",
+   "meia"
+  ],
+  "expressoes": [
+   "ao meio dia",
+   "a meia noite"
+  ],
+  "unidades": [
+   "minuto",
+   "minutos",
+   "min",
+   "hora",
+   "horas",
+   "segundo",
+   "segundos"
+  ]
  }
 }
