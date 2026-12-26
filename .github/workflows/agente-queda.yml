@@ -17,7 +17,7 @@ on:
 permissions:
   contents: read
 
-# pedido: 2026-12-26a
+# pedido: 2026-12-26b
 
 jobs:
   queda:
@@ -49,8 +49,26 @@ jobs:
         timeout-minutes: 3
         working-directory: agent
         run: cargo test --lib leitura_de_conexao_tcp_derrubada -- --ignored --nocapture
+      - name: Caminho por TCP derrubado
+        if: always()
+        timeout-minutes: 3
+        working-directory: agent
+        run: cargo test --lib caminho_tcp_derrubado -- --ignored --nocapture
       - name: Celular que some
         if: always()
         timeout-minutes: 5
         working-directory: agent
         run: cargo test --lib celular_que_some -- --ignored --nocapture
+      # A prova de que o conserto é o que resolve: sem ele, a conexão derrubada
+      # volta a prender o agente (no Windows).
+      - name: Sem o conserto
+        if: always() && runner.os == 'Windows'
+        shell: bash
+        working-directory: agent
+        run: |
+          D=vendor/webrtc/src/peer_connection
+          sed -i 's/io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock/& | io::ErrorKind::ConnectionReset/' $D/transport/tcp_transport.rs
+          sed -i 's/if voltas % 64 == 0/if false/' $D/driver.rs
+          git diff --stat
+          cargo test --lib --no-run
+          timeout 60 cargo test --lib caminho_tcp_derrubado -- --ignored --nocapture && echo "PASSOU sem o conserto" || echo "FALHOU sem o conserto, como se espera"

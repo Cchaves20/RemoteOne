@@ -1833,6 +1833,78 @@ mod tests {
         })
     }
 
+    /// O caso do MateBook: o celular oferece um caminho por TCP, o agente se
+    /// conecta, e o celular derruba a conexão sem se despedir. O agente não
+    /// pode ficar lendo a conexão morta (um núcleo a 100%), nem parar.
+    ///
+    /// Sozinho (`--ignored`): mede o processador do processo inteiro, e os
+    /// outros testes entrariam na conta. Ver `agente-queda.yml`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore]
+    async fn caminho_tcp_derrubado_nao_prende_o_agente() {
+        fn processador() -> Duration {
+            use sysinfo::{Pid, ProcessesToUpdate, System};
+            let mut s = System::new().unwrap();
+            let eu = Pid::from_u32(std::process::id());
+            s.refresh_processes(ProcessesToUpdate::Some(&[eu]), true);
+            Duration::from_millis(s.process(eu).unwrap().accumulated_cpu_time())
+        }
+        let (mut agent, mut signals) = video();
+        let app = app_peer().await;
+        let offer = app.pc.create_offer(None).await.unwrap();
+        app.pc.set_local_description(offer.clone()).await.unwrap();
+        agent.offer("s1", &offer.sdp).await.unwrap();
+        while !matches!(signals.recv().await, Some(Signal::Answer { .. })) {}
+
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let porta = ouvinte.local_addr().unwrap().port();
+        let candidato =
+            format!("candidate:1 1 tcp 1518280447 127.0.0.1 {porta} typ host tcptype passive");
+        assert!(
+            agent
+                .candidate("s1", &candidato, Some("0".into()), Some(0))
+                .await
+        );
+        let (fluxo, _) = tokio::time::timeout(Duration::from_secs(10), ouvinte.accept())
+            .await
+            .expect("o agente não se conectou ao caminho por TCP")
+            .unwrap();
+        // Prazo zero: fechar manda um RST, e não um fim comum.
+        #[allow(deprecated)]
+        fluxo.set_linger(Some(Duration::ZERO)).unwrap();
+        drop(fluxo);
+
+        // Medido de fora do runtime: se ele parar, os prazos dele param junto.
+        let (pronto_tx, pronto) = std::sync::mpsc::channel();
+        let medida = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            let antes = processador();
+            std::thread::sleep(Duration::from_secs(3));
+            let usou = processador() - antes;
+            println!("processador em 3 s: {usou:?}");
+            let vivo = pronto.recv_timeout(Duration::from_secs(5)).is_ok();
+            println!("runtime vivo: {vivo}");
+            if !vivo {
+                eprintln!("o runtime parou");
+                std::process::exit(101);
+            }
+            usou
+        });
+        for _ in 0..80 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = pronto_tx.send(());
+        let usou = tokio::task::spawn_blocking(move || medida.join().unwrap())
+            .await
+            .unwrap();
+        agent.close_all().await;
+        app.pc.close().await.unwrap();
+        assert!(
+            usou < Duration::from_millis(1500),
+            "girando em falso: {usou:?}"
+        );
+    }
+
     /// O que cada sistema devolve ao ler, várias vezes, uma conexão TCP que o
     /// outro lado derrubou. No Windows, o mesmo erro sempre: por isso ele não
     /// pode ser tratado como passageiro (ver `tcp_transport.rs`, na cópia da
