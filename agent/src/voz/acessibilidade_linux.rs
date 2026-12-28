@@ -24,6 +24,8 @@ use crate::voz::idioma::t;
 
 /// Quanto esperar cada resposta de um programa.
 const RESPOSTA: Duration = Duration::from_millis(1500);
+/// Quanto esperar a janela de um programa que acabou de abrir.
+const ESPERA_DA_JANELA: Duration = Duration::from_secs(5);
 /// Quanto a leitura de uma janela leva, no máximo.
 const LEITURA: Duration = Duration::from_secs(4);
 /// Itens visitados, no máximo (os lidos têm o próprio limite).
@@ -190,8 +192,8 @@ fn tem(estados: &[u32], bit: u32) -> bool {
 ///
 /// Quase todo programa marca a sua como ativa. Os de GTK 4 (o editor de texto
 /// e os Arquivos do GNOME novo) não marcavam até há pouco: neles, a janela da
-/// frente é a que tem o cursor em algum item. Sem nenhum dos dois sinais, a
-/// única janela que aparece.
+/// frente é a que tem o cursor em algum item. Sem nenhum dos dois sinais, a do
+/// programa aberto por último.
 fn ativa(c: &Connection) -> Option<Elemento> {
     let mut outras = Vec::new();
     for app in filhos(c, &raiz()).ok()? {
@@ -227,16 +229,19 @@ fn ativa(c: &Connection) -> Option<Elemento> {
     });
     match com_cursor {
         Some(i) => Some(outras.swap_remove(i)),
-        None if outras.len() == 1 => outras.pop(),
-        None => None,
+        // Sem sinal nenhum, a do programa que abriu por último.
+        None => outras.pop(),
     }
 }
 
 fn sem_janela() -> String {
     t(
-        "não achei a janela da frente",
-        "I couldn't find the front window",
-        "no encontré la ventana de delante",
+        "não consegui ler a janela da frente. Se for o navegador, feche-o e peça para eu \
+         abri-lo de novo",
+        "I couldn't read the front window. If it's the browser, close it and ask me to open it \
+         again",
+        "no pude leer la ventana de delante. Si es el navegador, ciérralo y pídeme que lo abra \
+         de nuevo",
     )
     .into()
 }
@@ -307,7 +312,24 @@ fn endereco_da_pagina(c: &Connection, e: &Elemento) -> Option<String> {
 
 pub fn ler() -> Result<Janela, String> {
     let c = barramento()?;
-    let janela = ativa(&c).ok_or_else(sem_janela)?;
+    // Um programa que acabou de abrir leva alguns segundos para se mostrar (o
+    // Firefox empacotado do Ubuntu, numa máquina virtual, mais de cinco).
+    let inicio = Instant::now();
+    let janela = loop {
+        match ativa(&c) {
+            Some(j) => break j,
+            None if inicio.elapsed() < ESPERA_DA_JANELA => {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            None => {
+                let vistos = filhos(&c, &raiz()).map_or(0, |f| f.len());
+                crate::diario(&format!(
+                    "IA por voz: nenhuma janela legível ({vistos} programas na acessibilidade)"
+                ));
+                return Err(sem_janela());
+            }
+        }
+    };
     let mut leitura = Leitura {
         titulo: nome(&c, &janela),
         ..Leitura::default()

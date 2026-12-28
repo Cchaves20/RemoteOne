@@ -123,6 +123,9 @@ const ENTRE_LETRAS: std::time::Duration = std::time::Duration::from_millis(8);
 /// Depois do Ctrl+V, antes de devolver à área de transferência o que estava
 /// lá (ver `Real::teclas`).
 const ANTES_DE_DEVOLVER: std::time::Duration = std::time::Duration::from_millis(400);
+/// No Wayland, até quando esperar o programa pedir o texto colado.
+#[cfg(target_os = "linux")]
+const PRAZO_PARA_COLAR: std::time::Duration = std::time::Duration::from_secs(3);
 /// Mesmo sem abrir site nenhum, quanto ler de novo antes do aviso: o Chrome
 /// só monta a lista da página quando percebe que alguém a lê, e a primeira
 /// leitura pode trazer só a barra e as abas (28 itens contra 193, no Gmail
@@ -1607,6 +1610,20 @@ impl Computador for Real {
         // caminho (o método de entrada, as sugestões do teclado de tablet)
         // mexe nessas teclas. Colar não depende de teclado nem de idioma.
         if let InputAction::KeyText { text } = acao {
+            // No Wayland, digitar é o caminho mais curto: as teclas são as do
+            // próprio layout, e colar passa por três programas (o portal, o
+            // GNOME e quem recebe). Colar fica para o que o teclado não faz.
+            #[cfg(target_os = "linux")]
+            if crate::wayland::ativo() && crate::teclado_linux::atual().faz(text) {
+                self.injetor.apply(acao)?;
+                crate::diario(&format!(
+                    "IA por voz: texto digitado ({} letras)",
+                    text.chars().count()
+                ));
+                return Ok(());
+            }
+            #[cfg(target_os = "linux")]
+            let entregas = crate::wayland::entregas();
             let mut area = crate::clipboard::Clipboard::new();
             let antes = area.read();
             if area.write(text).is_ok() {
@@ -1622,6 +1639,15 @@ impl Computador for Real {
                 ));
                 // O programa lê a área de transferência quando recebe o
                 // Ctrl+V; trocar antes disso colaria o texto antigo.
+                #[cfg(target_os = "linux")]
+                if crate::wayland::ativo() {
+                    let inicio = std::time::Instant::now();
+                    while crate::wayland::entregas() == entregas
+                        && inicio.elapsed() < PRAZO_PARA_COLAR
+                    {
+                        std::thread::sleep(ENTRE_LETRAS);
+                    }
+                }
                 std::thread::sleep(ANTES_DE_DEVOLVER);
                 if let Some(t) = antes {
                     let _ = area.write(&t);

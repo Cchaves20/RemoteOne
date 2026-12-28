@@ -87,6 +87,13 @@ impl Teclado {
     ///
     /// O ASCII imprimível vai direto, sem consulta: está em todo layout
     /// latino, e é o que já funcionava antes desta conferência existir.
+    /// Dá para digitar este texto inteiro com as teclas deste layout, numa
+    /// linha só?
+    pub fn faz(&self, texto: &str) -> bool {
+        !texto.contains(['\n', '\r', '\t'])
+            && texto.chars().all(|c| self.plano(c) != Plano::Impossivel)
+    }
+
     pub fn plano(&self, c: char) -> Plano {
         if c.is_ascii() {
             return Plano::Direto(simbolo_do_caractere(c));

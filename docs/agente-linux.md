@@ -32,6 +32,9 @@ agente regrava a nova em `~/.config/deskside/wayland-ficha` (só o dono lê).
 
 - **Na primeira vez**, o agente pede a permissão logo ao iniciar, enquanto há
   alguém diante do computador (quem acabou de abri-lo).
+- **"Permitir interação remota" vem desligada** na janela do GNOME. Sem ela, só
+  a imagem passa. O agente não guarda uma ficha assim (o sistema nunca mais
+  perguntaria): avisa o celular e pede de novo na próxima vez que a tela abrir.
 - **A sessão só existe enquanto alguém vê a tela.** Com ela aberta, o GNOME
   acende um ícone de "tela compartilhada" no alto.
 - **Ficha recusada:** o sistema volta a mostrar a janela. O agente espera 3 s,

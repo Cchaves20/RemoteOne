@@ -591,6 +591,10 @@ mod wayland {
         /// onde mandar, e isso se diz uma vez só no diário.
         fn sessao(&mut self) -> Result<Arc<Sessao>, String> {
             match crate::wayland::atual() {
+                // O portal descartaria cada comando em silêncio.
+                Some(s) if !s.controla => {
+                    Err("o computador não liberou o mouse e o teclado para o Deskside".to_string())
+                }
                 Some(s) => {
                     self.avisou = false;
                     Ok(s)

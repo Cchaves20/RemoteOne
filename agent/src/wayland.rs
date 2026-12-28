@@ -41,7 +41,7 @@
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -69,8 +69,16 @@ const AVISAR_DEPOIS: Duration = Duration::from_secs(3);
 const DESISTIR_DEPOIS: Duration = Duration::from_secs(120);
 
 /// O texto que vai ao celular quando o sistema está pedindo permissão.
-pub const PEDINDO_PERMISSAO: &str = "O computador está pedindo permissão para compartilhar a \
-     tela. Alguém precisa aprovar na tela dele (uma vez só: depois ele lembra).";
+pub const PEDINDO_PERMISSAO: &str = "O computador está pedindo permissão. Na tela dele, ligue \
+     \"Permitir interação remota\" e \"Lembrar desta seleção\" e clique em Compartilhar (uma \
+     vez só).";
+
+/// Aprovaram a tela sem ligar a chave do mouse e do teclado, que fica logo
+/// abaixo e vem desligada.
+pub const SO_A_TELA: &str =
+    "O computador liberou só a imagem, sem mouse nem teclado. Feche a tela \
+     aqui e abra de novo: na janela que aparecer no computador, ligue \"Permitir interação \
+     remota\" antes de compartilhar.";
 
 /// Esta sessão gráfica é Wayland?
 pub fn ativo() -> bool {
@@ -88,6 +96,15 @@ fn ler_ficha() -> Option<String> {
     let texto = std::fs::read_to_string(caminho_da_ficha()).ok()?;
     let texto = texto.trim();
     (!texto.is_empty()).then(|| texto.to_string())
+}
+
+fn esquecer_ficha() {
+    let _ = std::fs::remove_file(caminho_da_ficha());
+}
+
+/// Mouse **e** teclado, na resposta do portal.
+fn liberou_o_controle(dispositivos: Option<u32>) -> bool {
+    dispositivos.unwrap_or(0) & (TECLADO | PONTEIRO) == TECLADO | PONTEIRO
 }
 
 fn gravar_ficha(ficha: &str) {
@@ -217,6 +234,8 @@ pub struct Sessao {
     /// Tamanho lógico da tela: é nesta régua que vão as posições do mouse.
     pub largura: u32,
     pub altura: u32,
+    /// O sistema liberou mouse e teclado, e não só a imagem.
+    pub controla: bool,
 }
 
 /// Quem pode cancelar uma abertura em andamento — a captura que desistiu
@@ -284,7 +303,7 @@ impl Sessao {
             s.take();
         }
         match resultado {
-            Ok((no, largura, altura, fd, area_liberada)) => {
+            Ok((no, largura, altura, fd, area_liberada, controla)) => {
                 let area = if area_liberada {
                     escutar_area(&conn, &caminho)
                 } else {
@@ -299,6 +318,7 @@ impl Sessao {
                         no,
                         largura,
                         altura,
+                        controla,
                     },
                     fd,
                 ))
@@ -316,7 +336,7 @@ impl Sessao {
         tela: &Proxy<'static>,
         caminho: &OwnedObjectPath,
         cancelamento: &Cancelamento,
-    ) -> Result<(u32, u32, u32, OwnedFd, bool), String> {
+    ) -> Result<(u32, u32, u32, OwnedFd, bool, bool), String> {
         // 2. Mouse e teclado, pedindo para lembrar — e apresentando a ficha.
         let token = novo_token();
         let pedido = Pedido::<RespostaVazia>::preparar(conn, &token)?;
@@ -385,15 +405,22 @@ impl Sessao {
             }
         };
 
-        // A ficha nova substitui a velha, que deixou de valer.
-        match &resposta.restore_token {
-            Some(ficha) if !ficha.is_empty() => gravar_ficha(ficha),
-            _ => crate::diario(
-                "Wayland: o sistema não devolveu ficha; vai pedir permissão de novo na próxima vez",
-            ),
-        }
-        if resposta.devices.unwrap_or(0) & PONTEIRO == 0 {
-            crate::diario("Wayland: o mouse não foi liberado; só a tela vai funcionar");
+        let controla = liberou_o_controle(resposta.devices);
+        if controla {
+            // A ficha nova substitui a velha, que deixou de valer.
+            match &resposta.restore_token {
+                Some(ficha) if !ficha.is_empty() => gravar_ficha(ficha),
+                _ => crate::diario(
+                    "Wayland: o sistema não devolveu ficha; vai pedir permissão de novo na \
+                     próxima vez",
+                ),
+            }
+        } else {
+            // Guardar esta ficha deixaria o computador sem mouse e teclado para
+            // sempre: o sistema nunca mais perguntaria. Visto numa VM com
+            // Ubuntu em 28/12, depois de reinstalar.
+            esquecer_ficha();
+            crate::aviso::avisar(SO_A_TELA);
         }
         let (no, propriedades) = resposta
             .streams
@@ -417,6 +444,7 @@ impl Sessao {
             altura.max(1) as u32,
             fd.into(),
             area_liberada,
+            controla,
         ))
     }
 
@@ -781,6 +809,18 @@ fn colaram(area: &Proxy<'_>, sessao: &OwnedObjectPath, tipo: &str, serie: u32) {
             .is_ok(),
     };
     let _ = area.call_method("SelectionWriteDone", &(sessao, serie, entregue));
+    if entregue {
+        ENTREGAS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+static ENTREGAS: AtomicU64 = AtomicU64::new(0);
+
+/// Quantas vezes algum programa já recebeu o que o agente pôs na área de
+/// transferência. Quem cola e depois devolve o que estava lá espera este número
+/// mudar: num computador lento, o programa pede o texto bem depois do Ctrl+V.
+pub fn entregas() -> u64 {
+    ENTREGAS.load(Ordering::Relaxed)
 }
 
 /// Por que a área de transferência não está disponível agora, ou `None` se
@@ -1250,11 +1290,19 @@ pub fn preparar() {
         .name("deskside-permissao".into())
         .spawn(|| {
             println!(
-                "Este computador usa Wayland. Aprove o acesso na janela que vai aparecer \
-                 (uma vez só: depois o sistema lembra)."
+                "Este computador usa Wayland. Na janela que vai aparecer, escolha a tela, \
+                 ligue \"Permitir interação remota\" e \"Lembrar desta seleção\" e clique em \
+                 Compartilhar (uma vez só: depois o sistema lembra)."
             );
             match Sessao::abrir(&Cancelamento::default()) {
-                Ok(_) => println!("Acesso aprovado. A tela já pode ser vista pelo celular."),
+                Ok((s, _)) if s.controla => {
+                    println!("Acesso aprovado. O celular já pode ver e controlar a tela.")
+                }
+                Ok(_) => println!(
+                    "Aprovado só para ver: \"Permitir interação remota\" ficou desligado, e o \
+                     mouse e o teclado não vão funcionar. A janela volta quando o celular \
+                     abrir a tela."
+                ),
                 Err(e) => println!(
                     "O acesso não foi aprovado ({e}). Ele será pedido de novo quando o \
                      celular abrir a tela."
@@ -1277,6 +1325,17 @@ mod tests {
         let p = Conteudo::Png(vec![1, 2]);
         assert_eq!(p.tipos(), vec!["image/png"]);
         assert_eq!(p.dados("text/plain"), None);
+    }
+
+    #[test]
+    fn so_a_tela_nao_conta_como_controle() {
+        // "Permitir interação remota" desligada: o portal devolve zero.
+        assert!(!liberou_o_controle(Some(0)));
+        assert!(!liberou_o_controle(None));
+        assert!(!liberou_o_controle(Some(PONTEIRO)));
+        assert!(liberou_o_controle(Some(TECLADO | PONTEIRO)));
+        // Com toque junto (4), também.
+        assert!(liberou_o_controle(Some(7)));
     }
 
     #[test]

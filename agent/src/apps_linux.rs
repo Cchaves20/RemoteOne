@@ -524,6 +524,9 @@ mod sistema {
         let mut filho = Command::new(programa)
             .args(argumentos)
             .args(mais)
+            // Faz o Firefox publicar a página para a IA ler, mesmo quando ele
+            // não percebe que a acessibilidade está ligada.
+            .env("GNOME_ACCESSIBILITY", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
