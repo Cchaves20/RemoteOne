@@ -701,7 +701,7 @@ mod sistema {
     }
     const SIGTERM: i32 = 15;
 
-    fn encerrar(pid: u32) -> bool {
+    pub fn encerrar(pid: u32) -> bool {
         unsafe { kill(pid as i32, SIGTERM) == 0 }
     }
 

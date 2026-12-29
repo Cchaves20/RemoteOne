@@ -126,6 +126,9 @@ const ANTES_DE_DEVOLVER: std::time::Duration = std::time::Duration::from_millis(
 /// No Wayland, até quando esperar o programa pedir o texto colado.
 #[cfg(target_os = "linux")]
 const PRAZO_PARA_COLAR: std::time::Duration = std::time::Duration::from_secs(3);
+/// No Wayland, até quando esperar as teclas de um texto chegarem ao programa.
+#[cfg(target_os = "linux")]
+const PRAZO_PARA_DIGITAR: std::time::Duration = std::time::Duration::from_secs(20);
 /// Mesmo sem abrir site nenhum, quanto ler de novo antes do aviso: o Chrome
 /// só monta a lista da página quando percebe que alguém a lê, e a primeira
 /// leitura pode trazer só a barra e as abas (28 itens contra 193, no Gmail
@@ -1616,6 +1619,7 @@ impl Computador for Real {
             #[cfg(target_os = "linux")]
             if crate::wayland::ativo() && crate::teclado_linux::atual().faz(text) {
                 self.injetor.apply(acao)?;
+                crate::wayland::esperar_a_fila(PRAZO_PARA_DIGITAR);
                 crate::diario(&format!(
                     "IA por voz: texto digitado ({} letras)",
                     text.chars().count()
@@ -1667,7 +1671,10 @@ impl Computador for Real {
             }
             return Ok(());
         }
-        self.injetor.apply(acao)
+        self.injetor.apply(acao)?;
+        #[cfg(target_os = "linux")]
+        crate::wayland::esperar_a_fila(PRAZO_PARA_DIGITAR);
+        Ok(())
     }
     fn midia(&mut self, acao: crate::input::MediaAction) -> Result<(), String> {
         self.injetor.media(acao)

@@ -622,39 +622,20 @@ mod wayland {
         /// O que o layout não alcança fica de fora — o compositor descartaria
         /// de qualquer jeito —, e o celular é avisado uma vez por conexão,
         /// dizendo o que fazer.
-        ///
-        /// ## A última tecla presa
-        ///
-        /// Um texto inteiro de uma vez (a caixa de ditado do app) deixava a
-        /// **última letra repetindo sem parar**, até chegar outra tecla: a
-        /// soltura dela se perdia entre o agente, o portal e o GNOME, e no
-        /// Wayland quem repete tecla segurada é o próprio sistema. Duas
-        /// proteções:
-        ///
-        /// - **Um respiro de 1 ms por caractere** em texto com mais de um: a
-        ///   rajada de centenas de eventos de uma vez é o que o caminho não
-        ///   aguentava. 200 caracteres custam 0,2 s.
-        /// - **A última tecla é solta de novo no fim.** Soltar o que já está
-        ///   solto não faz nada (o GNOME só registra e ignora); soltar o que
-        ///   ficou preso para a repetição.
         fn digitar(&mut self, s: &Sessao, texto: &str) {
             use crate::teclado_linux::Plano;
             let teclado = crate::teclado_linux::atual();
-            let respiro = texto.chars().nth(1).is_some();
-            let mut ultima: Option<i32> = None;
             for c in texto.chars() {
                 match teclado.plano(c) {
                     Plano::Direto(simbolo) => {
                         s.tecla(simbolo as i32, true);
                         s.tecla(simbolo as i32, false);
-                        ultima = Some(simbolo as i32);
                     }
                     Plano::Morto { acento, base } => {
                         s.tecla(acento as i32, true);
                         s.tecla(acento as i32, false);
                         s.tecla(base as i32, true);
                         s.tecla(base as i32, false);
-                        ultima = Some(base as i32);
                     }
                     Plano::Impossivel => {
                         if !self.avisou_teclado {
@@ -667,12 +648,6 @@ mod wayland {
                         }
                     }
                 }
-                if respiro {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-            }
-            if let Some(tecla) = ultima {
-                s.tecla(tecla, false);
             }
         }
     }

@@ -48,6 +48,21 @@ agente regrava a nova em `~/.config/deskside/wayland-ficha` (só o dono lê).
   um aviso com o que mudar no computador. (Digitar pelo código Unicode, com
   Ctrl+Shift+U, foi tentado e descartado: onde o atalho não é tratado, os
   programas recebem Ctrl e Shift como atalhos e o mouse sai clicando.)
+- **Uma abertura de cada vez.** O portal apaga a ficha ao recebê-la e só a
+  regrava quando a sessão começa. Uma abertura cancelada nesse intervalo
+  perdia a ficha, e a janela voltava "toda vez" (numa VM lenta, o intervalo é
+  de segundos). As aberturas fazem fila, e a que o celular larga no meio
+  espera 30 s por quem a queira.
+- **O agente se apresenta como `deskside`** (`host.portal.Registry`, do portal
+  1.20 em diante). A ficha vale para um programa, e sem isso ligar pelo
+  terminal ou pelo login contava como programas diferentes.
+- **Mouse e teclado em fila, um comando por vez.** O portal atende cada
+  chamada numa thread, e sem esperar a resposta as teclas trocavam de ordem
+  ("oi tudo bem" saía " tudo bem"). Entre as teclas há uma pausa de 10 a 60 ms,
+  maior antes de um acento, porque o IBus também se embaralha.
+- **Portal incompleto:** num login lento, ou quando o pedaço do GNOME cai, o
+  portal guarda "não sei fazer nada" até ser reiniciado ("Unavailable cursor
+  mode 2", "Invalid state"). O agente percebe e o reinicia.
 - **Uma tela só**, a escolhida na janela de permissão.
 
 ## Instalação e interface (`setup.rs`, `interface_linux.rs`)
@@ -209,12 +224,9 @@ ficam no diário.
   alcançável depois de ligar, ele precisa de login automático.
 - **Tela bloqueada**: ainda não testado se o GNOME manda imagem com a tela
   travada.
-- **Sessão de tela pendurada**: um agente que morre com a tela aberta deixa
-  a sessão presa dentro do GNOME, e o portal recusa as próximas
-  ("Unavailable cursor mode 2", ou a resposta sem a sessão) até a pessoa
-  sair da conta ou reiniciar. Por isso o agente fecha a sessão antes de
-  sair — pelo menu, para se atualizar, e no `SIGTERM`/`SIGINT`/`SIGHUP`.
-  Um `kill -9` continua deixando-a presa.
+- **Encerramento à força** (`kill -9`) com a tela aberta pode derrubar o pedaço
+  do GNOME do portal. O agente fecha a sessão antes de sair e, na próxima
+  abertura, reinicia o portal que tiver ficado incompleto.
 - Testado só no Ubuntu com GNOME. KDE e Fedora: a confirmar.
 
 ## Testar
@@ -241,6 +253,11 @@ Para compilar à mão (Debian 12, Ubuntu 22.04 ou mais novos):
       libwayland-dev libgbm-dev libegl-dev libxcb1-dev libxcb-randr0-dev \
       libxcb-shm0-dev libxcb-xfixes0-dev libssl-dev libxkbcommon-dev xkb-data
     cd agent && cargo build --release
+
+Contra um GNOME de verdade (sessão Wayland), há um roteiro que abre a tela,
+digita e larga aberturas no meio: `roteiro_no_gnome`, em `wayland.rs`. Em 29/12
+ele rodou no GNOME 50 do Ubuntu 26.04, sem monitor: 28 frases com acentos, 28
+certas, 21 delas com o processador ocupado.
 
 ## Próximas fases
 

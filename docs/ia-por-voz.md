@@ -297,7 +297,8 @@ O mesmo modelo e as mesmas travas. O que muda:
 | Não ficar órfão | o mesmo vigia (`sh`) do Mac |
 | Ler e clicar | AT-SPI, a via do leitor de tela Orca, por D-Bus (`acessibilidade_linux.rs`). Funciona no Wayland e no X11 porque aciona o item pela própria acessibilidade, sem o mouse |
 | Chrome, Edge, Brave | só publicam a página quando abertos com `--force-renderer-accessibility`. A IA os abre assim; um que já estava aberto precisa ser reaberto, e o aviso diz isso |
-| Firefox | aberto com `GNOME_ACCESSIBILITY=1`, que o faz publicar a página mesmo quando não percebe a acessibilidade ligada |
+| Firefox | aberto com `GNOME_ACCESSIBILITY=1`, que o faz publicar a página mesmo quando não percebe a acessibilidade ligada. A primeira leitura vem incompleta (ele só prepara os nomes quando alguém pergunta), e a IA relê |
+| Páginas como o YouTube | um bloco "fora da tela" pode ter os filhos à vista; dentro da página a leitura desce nele mesmo assim |
 | Escrever no Wayland | digitado com as teclas do layout do computador; colado só o que o teclado não faz |
 | Programas do GNOME novo (GTK 4) | não marcam a janela da frente: ela é a que tem o cursor |
 | Trazer um programa para a frente | abre de novo pelo atalho, que é o que o Wayland permite |

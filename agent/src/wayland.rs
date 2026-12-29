@@ -30,6 +30,23 @@
 //! acesso na tela do computador") e desiste em dois minutos, em vez de ficar
 //! preso.
 //!
+//! ## Uma abertura de cada vez, e nenhuma pela metade
+//!
+//! O portal **apaga a ficha assim que ela é apresentada** e só a grava de novo
+//! quando a sessão começa. Uma abertura cancelada nesse meio-tempo, ou duas ao
+//! mesmo tempo, perdem a ficha, e a janela de permissão volta. Num computador
+//! rápido esse intervalo é de 0,04 s; numa máquina virtual, de segundos, e o
+//! celular que reconecta cai dentro dele. Por isso as aberturas fazem fila
+//! ([`ABERTURA`]), e a que o celular largou no meio espera o próximo que quiser
+//! a tela em vez de ser cancelada ([`Orfa`]).
+//!
+//! ## Um comando de cada vez
+//!
+//! O portal atende cada chamada numa thread própria: mandadas sem esperar a
+//! resposta, a soltura de uma tecla passava à frente do aperto. "oi tudo bem"
+//! saía " tudo bem", com teclas presas (visto no GNOME 50 em 29/12). Mouse e
+//! teclado vão por uma fila que espera cada resposta ([`mandar`]).
+//!
 //! ## A área de transferência vai junto
 //!
 //! No Wayland só a janela em foco lê e escreve a área de transferência, e o
@@ -60,6 +77,8 @@ const PONTEIRO: u32 = 2;
 const MONITOR: u32 = 1;
 const LEMBRAR_ATE_REVOGAR: u32 = 2;
 const CURSOR_NA_IMAGEM: u32 = 2;
+/// O símbolo do Shift esquerdo.
+const SHIFT: i32 = 0xFFE1;
 
 /// Depois de quanto tempo esperando a resposta do sistema o celular é avisado.
 /// Com a ficha valendo, a resposta vem em 0,1 s; mais que isto é a janela de
@@ -79,6 +98,14 @@ pub const SO_A_TELA: &str =
     "O computador liberou só a imagem, sem mouse nem teclado. Feche a tela \
      aqui e abra de novo: na janela que aparecer no computador, ligue \"Permitir interação \
      remota\" antes de compartilhar.";
+
+/// Quanto uma abertura largada no meio espera alguém voltar a querer a tela.
+const ESPERAR_A_VOLTA: Duration = Duration::from_secs(30);
+/// Quanto esperar a resposta de cada chamada ao portal.
+const RESPOSTA_DO_PORTAL: Duration = Duration::from_secs(10);
+
+/// Quem está abrindo uma sessão agora (ver o alto do arquivo).
+static ABERTURA: Mutex<()> = Mutex::new(());
 
 /// Esta sessão gráfica é Wayland?
 pub fn ativo() -> bool {
@@ -211,6 +238,122 @@ where
     }
 }
 
+/// Uma conexão nova, já apresentada ao portal como o Deskside.
+///
+/// A permissão lembrada vale para **um programa**, e o portal adivinha qual é
+/// pela forma como ele foi aberto: ligado no login era "deskside", ligado por
+/// um terminal era ninguém, e a troca fazia a janela voltar. Dizendo quem é,
+/// vale a mesma sempre. Os portais anteriores ao 1.20 não têm isto, e um
+/// agente que não foi instalado (sem o `deskside.desktop`) é recusado: os dois
+/// seguem como antes.
+fn conectar() -> zbus::Result<Connection> {
+    let conn = zbus::blocking::connection::Builder::session()?
+        .method_timeout(RESPOSTA_DO_PORTAL)
+        .build()?;
+    let _ = conn.call_method(
+        Some(PORTAL),
+        CAMINHO,
+        Some("org.freedesktop.host.portal.Registry"),
+        "Register",
+        &("deskside", HashMap::<&str, Value>::new()),
+    );
+    Ok(conn)
+}
+
+/// Espera a abertura anterior terminar (ver o alto do arquivo).
+fn esperar_a_vez(
+    cancelamento: &Cancelamento,
+) -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    let inicio = std::time::Instant::now();
+    let mut avisado = false;
+    loop {
+        if cancelamento.cancelado() {
+            return Err("ninguém mais quer a tela".to_string());
+        }
+        match ABERTURA.try_lock() {
+            Ok(vez) => return Ok(vez),
+            Err(std::sync::TryLockError::Poisoned(e)) => return Ok(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {}
+        }
+        // A outra está com a janela na tela do computador, e pode ter avisado
+        // antes de este celular chegar.
+        if !avisado && inicio.elapsed() >= AVISAR_DEPOIS {
+            avisado = true;
+            crate::aviso::avisar(PEDINDO_PERMISSAO);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// O que o portal diz oferecer. `None` se ele nem tem esse pedaço.
+fn oferece(conn: &Connection, onde: &str, propriedade: &str) -> Option<u32> {
+    let resposta = conn
+        .call_method(
+            Some(PORTAL),
+            CAMINHO,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(onde, propriedade),
+        )
+        .ok()?;
+    let valor: zbus::zvariant::OwnedValue = resposta.body().deserialize().ok()?;
+    u32::try_from(valor).ok()
+}
+
+/// Reinicia o portal quando ele ficou vazio por dentro.
+///
+/// O portal são dois programas: o que atende os pedidos e o do GNOME, que os
+/// cumpre. O primeiro pergunta uma vez só o que o segundo sabe fazer, e se
+/// pergunta cedo demais (login lento, ou o segundo caiu e voltou) guarda
+/// "nada" até ser reiniciado: "Unavailable cursor mode 2" na tela, "Invalid
+/// state" na área de transferência. Ele volta sozinho no próximo pedido.
+///
+/// Reiniciá-lo encerra o compartilhamento de tela que outro programa tenha
+/// aberto. Por isso, com a tela funcionando e só o controle vazio, espera-se o
+/// começo do agente (`no_comeco`).
+fn consertar_portal(conn: &Connection, no_comeco: bool) {
+    let vazio = || {
+        oferece(conn, TELA, "AvailableCursorModes") == Some(0)
+            || no_comeco && oferece(conn, REMOTO, "AvailableDeviceTypes") == Some(0)
+    };
+    if !vazio() {
+        return;
+    }
+    // Pode estar só terminando de subir.
+    std::thread::sleep(Duration::from_secs(1));
+    if !vazio() {
+        return;
+    }
+    let pid = conn
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "GetConnectionUnixProcessID",
+            &(PORTAL,),
+        )
+        .ok()
+        .and_then(|r| r.body().deserialize::<u32>().ok());
+    let Some(pid) = pid.filter(|pid| {
+        // O nome do processo é cortado em 15 letras.
+        std::fs::read_to_string(format!("/proc/{pid}/comm"))
+            .is_ok_and(|n| n.trim() == "xdg-desktop-por")
+    }) else {
+        return;
+    };
+    crate::diario("Wayland: o portal subiu incompleto; reiniciando");
+    crate::apps_linux::encerrar(pid);
+    std::thread::sleep(Duration::from_secs(1));
+    // O registro valia para o processo que saiu.
+    let _ = conn.call_method(
+        Some(PORTAL),
+        CAMINHO,
+        Some("org.freedesktop.host.portal.Registry"),
+        "Register",
+        &("deskside", HashMap::<&str, Value>::new()),
+    );
+}
+
 fn opcoes(token: &str) -> HashMap<&'static str, Value<'static>> {
     let mut o = HashMap::new();
     o.insert("handle_token", Value::from(token.to_string()));
@@ -221,11 +364,119 @@ fn novo_token() -> String {
     format!("deskside{}", rand::random::<u32>())
 }
 
+/// Um comando de mouse ou teclado a caminho do portal.
+#[derive(Debug, Clone, PartialEq)]
+enum Comando {
+    /// Posição na tela, em pixels lógicos.
+    Mover(f64, f64),
+    Deslocar(f64, f64),
+    Botao(i32, bool),
+    Rolar(i32),
+    Tecla(i32, bool),
+}
+
+enum NaFila {
+    Comando(Comando),
+    /// Tudo o que veio antes já foi: avisa quem espera.
+    Marca(std::sync::mpsc::Sender<()>),
+}
+
+/// Dois movimentos seguidos viram um: se o portal está lento, o cursor vai
+/// direto para onde o dedo está, em vez de repassar o caminho atrasado.
+fn juntar(a: &Comando, b: &Comando) -> Option<Comando> {
+    use Comando::*;
+    match (a, b) {
+        (Mover(..), Mover(x, y)) => Some(Mover(*x, *y)),
+        (Deslocar(x, y), Deslocar(dx, dy)) => Some(Deslocar(x + dx, y + dy)),
+        (Rolar(n), Rolar(m)) => Some(Rolar(n + m)),
+        _ => None,
+    }
+}
+
+/// Quanto esperar entre uma tecla e a seguinte.
+///
+/// O GNOME passa cada tecla pelo método de entrada (o IBus) e volta: rápido
+/// demais, uma letra acentuada ultrapassa as anteriores (", não" saía ",ã no").
+/// Por isso a pausa antes de um acento é maior. Num computador ocupado a volta
+/// demora mais, e a resposta do portal também; daí as duas crescerem com ela.
+fn pausa_da_tecla(resposta: Duration, antes_de_acento: bool) -> Duration {
+    let vezes = if antes_de_acento { 5 } else { 1 };
+    (resposta * 4).clamp(Duration::from_millis(10), Duration::from_millis(60)) * vezes
+}
+
+/// Os símbolos das teclas mortas (´, ~, ^...).
+fn acento(simbolo: i32) -> bool {
+    (0xFE50..=0xFE6F).contains(&simbolo)
+}
+
+/// Entrega os comandos ao portal na ordem, um de cada vez (ver o alto do
+/// arquivo). Termina quando a sessão é solta.
+fn mandar(remoto: Proxy<'static>, sessao: OwnedObjectPath, no: u32, fila: Receiver<NaFila>) {
+    let nada = HashMap::<&str, Value>::new;
+    let mut reclamou = false;
+    let mut resposta = Duration::ZERO;
+    let mut guardado = None;
+    while let Some(item) = guardado.take().or_else(|| fila.recv().ok()) {
+        let mut comando = match item {
+            NaFila::Comando(c) => c,
+            NaFila::Marca(quem) => {
+                let _ = quem.send(());
+                continue;
+            }
+        };
+        while let Ok(proximo) = fila.try_recv() {
+            if let NaFila::Comando(p) = &proximo {
+                if let Some(junto) = juntar(&comando, p) {
+                    comando = junto;
+                    continue;
+                }
+            }
+            guardado = Some(proximo);
+            break;
+        }
+        if matches!(comando, Comando::Tecla(t, true) if acento(t)) {
+            std::thread::sleep(pausa_da_tecla(resposta, true));
+        }
+        let inicio = std::time::Instant::now();
+        let feito = match comando {
+            Comando::Mover(x, y) => {
+                remoto.call_method("NotifyPointerMotionAbsolute", &(&sessao, nada(), no, x, y))
+            }
+            Comando::Deslocar(dx, dy) => {
+                remoto.call_method("NotifyPointerMotion", &(&sessao, nada(), dx, dy))
+            }
+            Comando::Botao(codigo, apertado) => remoto.call_method(
+                "NotifyPointerButton",
+                &(&sessao, nada(), codigo, apertado as u32),
+            ),
+            Comando::Rolar(passos) => remoto.call_method(
+                "NotifyPointerAxisDiscrete",
+                &(&sessao, nada(), 0u32, passos),
+            ),
+            Comando::Tecla(simbolo, apertada) => remoto.call_method(
+                "NotifyKeyboardKeysym",
+                &(&sessao, nada(), simbolo, apertada as u32),
+            ),
+        };
+        if let Err(e) = feito {
+            // Uma vez por sessão: o defeito se repetiria a cada movimento.
+            if !reclamou {
+                reclamou = true;
+                crate::diario(&format!("Wayland: o portal recusou um comando: {e}"));
+            }
+        }
+        resposta = inicio.elapsed();
+        if let Comando::Tecla(_, false) = comando {
+            std::thread::sleep(pausa_da_tecla(resposta, false));
+        }
+    }
+}
+
 /// Uma sessão de controle aberta: a tela que o PipeWire entrega e o canal por
 /// onde vão mouse e teclado.
 pub struct Sessao {
     conn: Connection,
-    remoto: Proxy<'static>,
+    fila: std::sync::mpsc::Sender<NaFila>,
     caminho: OwnedObjectPath,
     /// A área de transferência, quando o sistema a liberou nesta sessão.
     area: Option<Proxy<'static>>,
@@ -278,7 +529,9 @@ impl Sessao {
     /// Bloqueia até o sistema responder — na primeira vez, até alguém aprovar
     /// a janela. Por isso roda numa thread própria, nunca no laço de rede.
     pub fn abrir(cancelamento: &Cancelamento) -> Result<(Sessao, OwnedFd), String> {
-        let conn = Connection::session().map_err(texto_do_erro)?;
+        let _vez = esperar_a_vez(cancelamento)?;
+        let conn = conectar().map_err(texto_do_erro)?;
+        consertar_portal(&conn, false);
         let remoto = Proxy::new(&conn, PORTAL, CAMINHO, REMOTO).map_err(texto_do_erro)?;
         let tela = Proxy::new(&conn, PORTAL, CAMINHO, TELA).map_err(texto_do_erro)?;
 
@@ -309,10 +562,23 @@ impl Sessao {
                 } else {
                     None
                 };
+                let (fila, comandos) = std::sync::mpsc::channel();
+                let sessao = caminho.clone();
+                std::thread::Builder::new()
+                    .name("deskside-comandos".into())
+                    .spawn(move || mandar(remoto, sessao, no, comandos))
+                    .map_err(|e| e.to_string())?;
+                if controla {
+                    // O GNOME só cria o teclado desta sessão na primeira tecla,
+                    // e a perde. Que seja um Shift, e não a primeira letra.
+                    for apertada in [true, false] {
+                        let _ = fila.send(NaFila::Comando(Comando::Tecla(SHIFT, apertada)));
+                    }
+                }
                 Ok((
                     Sessao {
                         conn,
-                        remoto,
+                        fila,
                         caminho,
                         area,
                         no,
@@ -448,59 +714,33 @@ impl Sessao {
         ))
     }
 
-    fn notificar<B>(&self, metodo: &str, corpo: &B)
-    where
-        B: serde::Serialize + Type,
-    {
-        // Sem esperar resposta: são dezenas por segundo, e a ordem já é
-        // garantida pela conexão.
-        if let Err(e) = self.remoto.call_noreply(metodo, corpo) {
-            crate::diario(&format!("Wayland: {metodo} falhou: {e}"));
-        }
-    }
-
-    fn vazio() -> HashMap<&'static str, Value<'static>> {
-        HashMap::new()
+    fn enfileirar(&self, comando: Comando) {
+        let _ = self.fila.send(NaFila::Comando(comando));
     }
 
     /// Leva o cursor a uma posição da tela, em pixels lógicos.
     pub fn mover_para(&self, x: f64, y: f64) {
-        self.notificar(
-            "NotifyPointerMotionAbsolute",
-            &(&self.caminho, Self::vazio(), self.no, x, y),
-        );
+        self.enfileirar(Comando::Mover(x, y));
     }
 
     pub fn mover(&self, dx: f64, dy: f64) {
-        self.notificar(
-            "NotifyPointerMotion",
-            &(&self.caminho, Self::vazio(), dx, dy),
-        );
+        self.enfileirar(Comando::Deslocar(dx, dy));
     }
 
     /// `codigo` é o do evdev (`BTN_LEFT` = 0x110).
     pub fn botao(&self, codigo: i32, apertado: bool) {
-        self.notificar(
-            "NotifyPointerButton",
-            &(&self.caminho, Self::vazio(), codigo, apertado as u32),
-        );
+        self.enfileirar(Comando::Botao(codigo, apertado));
     }
 
     /// Passos de rolagem vertical; positivo desce.
     pub fn rolar(&self, passos: i32) {
-        self.notificar(
-            "NotifyPointerAxisDiscrete",
-            &(&self.caminho, Self::vazio(), 0u32, passos),
-        );
+        self.enfileirar(Comando::Rolar(passos));
     }
 
     /// Uma tecla pelo símbolo (keysym do X), e não pela posição: assim um "ç"
     /// sai "ç" seja qual for o layout do teclado do computador.
     pub fn tecla(&self, simbolo: i32, apertada: bool) {
-        self.notificar(
-            "NotifyKeyboardKeysym",
-            &(&self.caminho, Self::vazio(), simbolo, apertada as u32),
-        );
+        self.enfileirar(Comando::Tecla(simbolo, apertada));
     }
 }
 
@@ -528,6 +768,16 @@ static ATUAL: Mutex<Option<Arc<Sessao>>> = Mutex::new(None);
 /// A sessão em uso, se houver.
 pub fn atual() -> Option<Arc<Sessao>> {
     ATUAL.lock().ok()?.clone()
+}
+
+/// Espera o que já foi mandado (mouse e teclado) chegar ao computador, até
+/// `prazo`.
+pub fn esperar_a_fila(prazo: Duration) {
+    if let Some(s) = atual() {
+        let (quem, chegou) = std::sync::mpsc::channel();
+        let _ = s.fila.send(NaFila::Marca(quem));
+        let _ = chegou.recv_timeout(prazo);
+    }
 }
 
 /// Fecha a sessão em uso. Chamado antes de o agente sair (ver `crate::sair`).
@@ -1180,6 +1430,7 @@ enum Estado {
     Abrindo(Receiver<Result<(Sessao, OwnedFd), String>>),
     Aberta {
         _quadros: Quadros,
+        sessao: std::sync::Weak<Sessao>,
     },
     /// Não deu; esta captura não tenta de novo. A próxima (quando alguém abrir
     /// a tela de novo) tenta.
@@ -1195,11 +1446,66 @@ pub struct Captura {
     envio: std::sync::mpsc::SyncSender<Quadro>,
 }
 
+/// Uma abertura que o celular largou no meio (a conexão caiu, ou trocou de
+/// caminho). Fica aqui até o próximo que quiser a tela: cancelá-la perderia a
+/// ficha, e fecharia a janela de permissão na mão de quem está lendo.
+struct Orfa {
+    resposta: Receiver<Result<(Sessao, OwnedFd), String>>,
+    cancelamento: Arc<Cancelamento>,
+}
+
+static ORFA: Mutex<Option<Orfa>> = Mutex::new(None);
+
+/// Deixa a abertura à espera de quem a queira; sem ninguém, termina-a.
+fn largar(orfa: Orfa) {
+    let qual = Arc::clone(&orfa.cancelamento);
+    let anterior = ORFA.lock().ok().and_then(|mut o| o.replace(orfa));
+    if let Some(a) = anterior {
+        a.cancelamento.cancelar();
+    }
+    let _ = std::thread::Builder::new()
+        .name("deskside-orfa".into())
+        .spawn(move || {
+            let inicio = std::time::Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_millis(200));
+                let Ok(mut lugar) = ORFA.lock() else { return };
+                match lugar.as_ref() {
+                    Some(o) if Arc::ptr_eq(&o.cancelamento, &qual) => {
+                        // Abriu (e a ficha está guardada) sem ninguém para
+                        // ver: soltar o resultado fecha a sessão.
+                        let terminou = !matches!(
+                            o.resposta.try_recv(),
+                            Err(std::sync::mpsc::TryRecvError::Empty)
+                        );
+                        if terminou || inicio.elapsed() >= ESPERAR_A_VOLTA {
+                            lugar.take();
+                            drop(lugar);
+                            qual.cancelar();
+                            return;
+                        }
+                    }
+                    // Alguém a levou.
+                    _ => return,
+                }
+            }
+        });
+}
+
 impl Captura {
     /// Começa a abrir. **Não bloqueia**: na primeira vez a abertura espera
     /// alguém aprovar a janela, e quem chama é o laço que mantém o computador
     /// conectado.
     pub fn iniciar() -> Self {
+        let (envio, quadros) = std::sync::mpsc::sync_channel(2);
+        if let Some(orfa) = ORFA.lock().ok().and_then(|mut o| o.take()) {
+            return Self {
+                estado: Estado::Abrindo(orfa.resposta),
+                cancelamento: orfa.cancelamento,
+                quadros,
+                envio,
+            };
+        }
         let cancelamento = Arc::new(Cancelamento::default());
         let (tx, rx) = std::sync::mpsc::channel();
         let quem = Arc::clone(&cancelamento);
@@ -1208,7 +1514,6 @@ impl Captura {
             .spawn(move || {
                 let _ = tx.send(Sessao::abrir(&quem));
             });
-        let (envio, quadros) = std::sync::mpsc::sync_channel(2);
         Self {
             estado: Estado::Abrindo(rx),
             cancelamento,
@@ -1240,10 +1545,14 @@ impl Captura {
                         *t = Some((sessao.largura, sessao.altura));
                     }
                     let quadros = Quadros::iniciar(fd, sessao.no, self.envio.clone());
+                    let sessao = Arc::new(sessao);
+                    self.estado = Estado::Aberta {
+                        _quadros: quadros,
+                        sessao: Arc::downgrade(&sessao),
+                    };
                     if let Ok(mut a) = ATUAL.lock() {
-                        *a = Some(Arc::new(sessao));
+                        *a = Some(sessao);
                     }
-                    self.estado = Estado::Aberta { _quadros: quadros };
                 }
             }
         }
@@ -1264,16 +1573,26 @@ impl Captura {
 
 impl Drop for Captura {
     fn drop(&mut self) {
-        // A abertura pode estar esperando a janela de permissão: fechar a
-        // sessão é o que a faz desistir.
-        self.cancelamento.cancelar();
-        if matches!(self.estado, Estado::Aberta { .. }) {
+        match std::mem::replace(&mut self.estado, Estado::Desistiu) {
+            Estado::Abrindo(resposta) => largar(Orfa {
+                resposta,
+                cancelamento: Arc::clone(&self.cancelamento),
+            }),
             // Fecha a sessão (e apaga o ícone de compartilhamento) soltando a
             // última referência. O injetor que ainda tiver uma a solta no
             // próximo comando, ao ver que não há mais sessão em uso.
-            if let Ok(mut a) = ATUAL.lock() {
-                a.take();
+            Estado::Aberta { sessao, .. } => {
+                if let Ok(mut a) = ATUAL.lock() {
+                    // Só a desta captura: o celular que reconecta abre a nova
+                    // antes de a velha ser solta.
+                    if a.as_ref()
+                        .is_some_and(|s| std::ptr::eq(Arc::as_ptr(s), sessao.as_ptr()))
+                    {
+                        a.take();
+                    }
+                }
             }
+            Estado::Desistiu => {}
         }
     }
 }
@@ -1283,12 +1602,18 @@ impl Drop for Captura {
 /// apareceria na primeira vez que o celular abrisse a tela, possivelmente sem
 /// ninguém para aprovar.
 pub fn preparar() {
-    if !ativo() || ler_ficha().is_some() {
+    if !ativo() {
         return;
     }
     let _ = std::thread::Builder::new()
         .name("deskside-permissao".into())
         .spawn(|| {
+            if let (Ok(_vez), Ok(conn)) = (ABERTURA.lock(), conectar()) {
+                consertar_portal(&conn, true);
+            }
+            if ler_ficha().is_some() {
+                return;
+            }
             println!(
                 "Este computador usa Wayland. Na janela que vai aparecer, escolha a tela, \
                  ligue \"Permitir interação remota\" e \"Lembrar desta seleção\" e clique em \
@@ -1372,6 +1697,21 @@ mod tests {
     }
 
     #[test]
+    fn movimentos_seguidos_se_juntam_e_o_resto_nao() {
+        use Comando::*;
+        assert_eq!(juntar(&Mover(1., 1.), &Mover(5., 6.)), Some(Mover(5., 6.)));
+        assert_eq!(
+            juntar(&Deslocar(1., 2.), &Deslocar(3., -1.)),
+            Some(Deslocar(4., 1.))
+        );
+        assert_eq!(juntar(&Rolar(1), &Rolar(-3)), Some(Rolar(-2)));
+        // Um clique no meio do caminho separa os movimentos.
+        assert_eq!(juntar(&Mover(1., 1.), &Botao(0x110, true)), None);
+        assert_eq!(juntar(&Tecla(0x61, true), &Tecla(0x61, false)), None);
+        assert_eq!(juntar(&Tecla(0x61, true), &Tecla(0x61, true)), None);
+    }
+
+    #[test]
     fn converte_bgrx_respeitando_o_stride() {
         // 2x2, BGRx, com 4 bytes de sobra no fim de cada linha.
         let dados = [
@@ -1392,6 +1732,57 @@ mod tests {
             para_rgba(&dados, Formato::Rgb, 2, 1, 0).unwrap(),
             [1, 2, 3, 255, 4, 5, 6, 255]
         );
+    }
+
+    /// Um roteiro contra um GNOME de verdade: precisa de sessão Wayland, e na
+    /// primeira vez de alguém que aprove a janela.
+    ///
+    ///     DESKSIDE_ROTEIRO="abrir;digitar oi tudo bem;fechar;meia 5;abrir" \
+    ///       cargo test --lib roteiro_no_gnome -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn roteiro_no_gnome() {
+        let inicio = std::time::Instant::now();
+        let mut captura: Option<Captura> = None;
+        let mut injetor = crate::injector::controller();
+        for passo in std::env::var("DESKSIDE_ROTEIRO").unwrap().split(';') {
+            let (verbo, resto) = passo.split_once(' ').unwrap_or((passo, ""));
+            let comeco = std::time::Instant::now();
+            let mut feito = String::new();
+            match verbo {
+                "abrir" => {
+                    let mut c = Captura::iniciar();
+                    while matches!(c.estado, Estado::Abrindo(_)) && comeco.elapsed().as_secs() < 40
+                    {
+                        let _ = c.proximo(Duration::from_millis(20));
+                    }
+                    feito = format!(
+                        "aberta={} controla={:?} area={:?}",
+                        matches!(c.estado, Estado::Aberta { .. }),
+                        atual().map(|s| s.controla),
+                        area_indisponivel()
+                    );
+                    captura = Some(c);
+                }
+                "meia" => {
+                    let c = Captura::iniciar();
+                    std::thread::sleep(Duration::from_millis(resto.parse().unwrap()));
+                    drop(c);
+                }
+                "fechar" => drop(captura.take()),
+                "esperar" => std::thread::sleep(Duration::from_millis(resto.parse().unwrap())),
+                "digitar" => injetor
+                    .apply(&crate::input::InputAction::KeyText { text: resto.into() })
+                    .unwrap(),
+                outro => panic!("passo desconhecido: {outro}"),
+            }
+            println!(
+                "PASSO [{:6.2}s] {passo:?} levou {:.2}s {feito}",
+                inicio.elapsed().as_secs_f32(),
+                comeco.elapsed().as_secs_f32()
+            );
+        }
+        drop(captura);
     }
 
     #[test]

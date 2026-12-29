@@ -26,6 +26,8 @@ use crate::voz::idioma::t;
 const RESPOSTA: Duration = Duration::from_millis(1500);
 /// Quanto esperar a janela de um programa que acabou de abrir.
 const ESPERA_DA_JANELA: Duration = Duration::from_secs(5);
+/// Entre a primeira leitura de um navegador e as seguintes.
+const ENTRE_LEITURAS: Duration = Duration::from_millis(400);
 /// Quanto a leitura de uma janela leva, no máximo.
 const LEITURA: Duration = Duration::from_secs(4);
 /// Itens visitados, no máximo (os lidos têm o próprio limite).
@@ -262,6 +264,47 @@ fn tipo(papel: u32) -> Option<Tipo> {
     })
 }
 
+/// Quantos itens perguntar de uma vez. Um por um, uma página de vídeos numa
+/// máquina virtual passava do prazo antes de chegar ao primeiro.
+const DE_UMA_VEZ: usize = 24;
+
+struct Visto {
+    estados: Vec<u32>,
+    papel: u32,
+    filhos: Vec<Elemento>,
+}
+
+/// Pergunta estado, papel e filhos de vários itens ao mesmo tempo.
+fn olhar(c: &Connection, itens: &[Elemento]) -> Vec<Visto> {
+    use futures_util::future::{join3, join_all};
+    async fn um<R: serde::de::DeserializeOwned + Type>(
+        c: &zbus::Connection,
+        e: &Elemento,
+        metodo: &str,
+    ) -> Option<R> {
+        c.call_method(Some(e.0.as_str()), &e.1, Some(ACESSIVEL), metodo, &())
+            .await
+            .ok()?
+            .body()
+            .deserialize()
+            .ok()
+    }
+    let c = c.inner();
+    zbus::block_on(join_all(itens.iter().map(|e| async move {
+        let (estados, papel, filhos) = join3(
+            um(c, e, "GetState"),
+            um(c, e, "GetRole"),
+            um(c, e, "GetChildren"),
+        )
+        .await;
+        Visto {
+            estados: estados.unwrap_or_default(),
+            papel: papel.unwrap_or(0),
+            filhos: filhos.unwrap_or_default(),
+        }
+    })))
+}
+
 /// Visita a árvore do que aparece na tela, na ordem da página. `ver` devolve
 /// `false` para parar.
 fn percorrer(
@@ -271,8 +314,31 @@ fn percorrer(
 ) {
     let inicio = Instant::now();
     let mut visitados = 0;
-    let mut pilha = vec![janela.clone()];
-    while let Some(e) = pilha.pop() {
+    // Cada item, se está dentro da página, e o que já se perguntou dele.
+    let mut pilha: Vec<(Elemento, bool, Option<Visto>)> = vec![(janela.clone(), false, None)];
+    while let Some((e, na_pagina, visto)) = pilha.pop() {
+        let visto = match visto {
+            Some(v) => v,
+            None => {
+                // Este e os próximos da fila, que serão visitados logo depois.
+                let quais: Vec<usize> = (0..pilha.len())
+                    .rev()
+                    .filter(|&i| pilha[i].2.is_none())
+                    .take(DE_UMA_VEZ - 1)
+                    .collect();
+                let itens: Vec<Elemento> = std::iter::once(e.clone())
+                    .chain(quais.iter().map(|&i| pilha[i].0.clone()))
+                    .collect();
+                let mut vistos = olhar(c, &itens).into_iter();
+                let Some(primeiro) = vistos.next() else {
+                    return;
+                };
+                for (i, v) in quais.into_iter().zip(vistos) {
+                    pilha[i].2 = Some(v);
+                }
+                primeiro
+            }
+        };
         visitados += 1;
         if visitados > VISITAS || inicio.elapsed() > LEITURA {
             crate::diario(&format!(
@@ -280,18 +346,28 @@ fn percorrer(
             ));
             return;
         }
-        let estados = estados(c, &e);
         // A própria janela nem sempre se diz "mostrando".
-        if &e != janela && !tem(&estados, MOSTRANDO) {
+        let mostrando = &e == janela || tem(&visto.estados, MOSTRANDO);
+        // Fora da página, o que não aparece é menu fechado ou outra aba, com
+        // tudo dentro. **Na página não**: um bloco de altura zero, com o
+        // conteúdo transbordando dele, conta como fora da tela com os filhos à
+        // vista. Pulando-o, de uma página de vídeos só se liam os botões do
+        // navegador (visto numa VM com Ubuntu em 29/12).
+        if !mostrando && !na_pagina {
             continue;
         }
-        if !ver(&e, qual_papel(c, &e), &estados) {
+        if mostrando && !ver(&e, visto.papel, &visto.estados) {
             return;
         }
-        if let Ok(mut f) = filhos(c, &e) {
-            f.reverse();
-            pilha.extend(f.into_iter().filter(|f| !f.0.is_empty()));
-        }
+        let na_pagina = na_pagina || visto.papel == papel::PAGINA;
+        pilha.extend(
+            visto
+                .filhos
+                .into_iter()
+                .rev()
+                .filter(|f| !f.0.is_empty())
+                .map(|f| (f, na_pagina, None)),
+        );
     }
 }
 
@@ -308,6 +384,72 @@ fn endereco_da_pagina(c: &Connection, e: &Elemento) -> Option<String> {
         .ok()
         .filter(|u| !u.is_empty())
     })
+}
+
+/// Lê os itens da janela, e de novo enquanto a página não vier inteira.
+///
+/// O Firefox só prepara os nomes e os endereços da página quando alguém os
+/// pergunta: a primeira leitura de todas vem com buracos (visto no Firefox
+/// 162: de dois links, faltava um), e a seguinte vem certa. Depois disso ele
+/// os mantém prontos, então basta uma vez por programa.
+fn ler_ate_completar(c: &Connection, janela: &Elemento) -> (Leitura, Vec<Elemento>) {
+    static JA_LIDOS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut lida = ler_itens(c, janela);
+    if lida.0.endereco.is_none() {
+        return lida;
+    }
+    let mut ja_lidos = JA_LIDOS.lock().unwrap_or_else(|e| e.into_inner());
+    if ja_lidos.contains(&janela.0) {
+        return lida;
+    }
+    ja_lidos.push(janela.0.clone());
+    let quantos = |l: &(Leitura, Vec<Elemento>)| {
+        let com_endereco = l.0.itens.iter().filter(|i| i.endereco.is_some()).count();
+        (l.0.itens.len(), com_endereco)
+    };
+    for _ in 0..4 {
+        std::thread::sleep(ENTRE_LEITURAS);
+        let nova = ler_itens(c, janela);
+        let igual = quantos(&nova) == quantos(&lida);
+        lida = nova;
+        if igual {
+            break;
+        }
+    }
+    lida
+}
+
+fn ler_itens(c: &Connection, janela: &Elemento) -> (Leitura, Vec<Elemento>) {
+    let mut leitura = Leitura {
+        titulo: nome(c, janela),
+        ..Leitura::default()
+    };
+    let mut elementos = Vec::new();
+    percorrer(c, janela, |e, papel, _| {
+        if papel == papel::PAGINA && leitura.endereco.is_none() {
+            leitura.endereco = endereco_da_pagina(c, e);
+        }
+        if let Some(tipo) = tipo(papel) {
+            let nome = nome(c, e);
+            if !nome.is_empty() {
+                let endereco = (tipo == Tipo::Link)
+                    .then(|| {
+                        chamar::<_, String>(c, e, "org.a11y.atspi.Hyperlink", "GetURI", &(0i32,))
+                            .ok()
+                    })
+                    .flatten()
+                    .filter(|u| !u.is_empty());
+                leitura.itens.push(Item {
+                    nome,
+                    tipo,
+                    endereco,
+                });
+                elementos.push(e.clone());
+            }
+        }
+        elementos.len() < MAXIMO_DE_ITENS as usize
+    });
+    (leitura, elementos)
 }
 
 pub fn ler() -> Result<Janela, String> {
@@ -330,35 +472,7 @@ pub fn ler() -> Result<Janela, String> {
             }
         }
     };
-    let mut leitura = Leitura {
-        titulo: nome(&c, &janela),
-        ..Leitura::default()
-    };
-    let mut elementos = Vec::new();
-    percorrer(&c, &janela, |e, papel, _| {
-        if papel == papel::PAGINA && leitura.endereco.is_none() {
-            leitura.endereco = endereco_da_pagina(&c, e);
-        }
-        if let Some(tipo) = tipo(papel) {
-            let nome = nome(&c, e);
-            if !nome.is_empty() {
-                let endereco = (tipo == Tipo::Link)
-                    .then(|| {
-                        chamar::<_, String>(&c, e, "org.a11y.atspi.Hyperlink", "GetURI", &(0i32,))
-                            .ok()
-                    })
-                    .flatten()
-                    .filter(|u| !u.is_empty());
-                leitura.itens.push(Item {
-                    nome,
-                    tipo,
-                    endereco,
-                });
-                elementos.push(e.clone());
-            }
-        }
-        elementos.len() < MAXIMO_DE_ITENS as usize
-    });
+    let (leitura, elementos) = ler_ate_completar(&c, &janela);
     // O Chrome aberto sem a leitura ligada mostra a janela e um filho que não
     // existe.
     if elementos.is_empty()
