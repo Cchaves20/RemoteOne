@@ -91,7 +91,7 @@ audiopus = "0.2"
 enigo = "0.6"
 # 0.9.x traz o backend WGC (Windows.Graphics.Capture), acelerado por hardware,
 # no lugar do BitBlt do GDI. A feature não é padrão e precisa ser pedida.
-xcap = { version = "0.9", features = ["wgc"] }
+xcap = { version = "0.10", features = ["wgc"] }
 # Área de transferência. Leve e sem C: o que interessa aqui é o `seq_num`, o
 # contador que o Windows muda a cada cópia - é ele que permite perceber uma
 # cópia nova sem ficar lendo o conteúdo o segundo inteiro.
@@ -116,11 +116,11 @@ mslnk = "0.1"
 # `egui-wgpu` pede o adaptador com `force_fallback_adapter: false` cravado no
 # codigo, e o renderizador por software do Windows nunca e considerado.
 eframe = { version = "0.36", default-features = false, features = ["wgpu", "default_fonts"] }
-tray-icon = "0.27"
+tray-icon = "0.29"
 # O codificador H.264 da placa de vídeo, pelo Media Foundation (ver
 # `h264_placa.rs`), e a digitação de emoji (ver `injector.rs`). A mesma versão
 # que o `wgpu` e o `xcap` já trazem.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Media_MediaFoundation",
     "Win32_Security",
@@ -154,7 +154,7 @@ xcap = "0.9"
 # A mesma janela e o mesmo ícone do Windows (ver `gui.rs`). No Mac o `wgpu`
 # desenha pelo Metal, que todo Mac tem.
 eframe = { version = "0.36", default-features = false, features = ["wgpu", "default_fonts"] }
-tray-icon = "0.27"
+tray-icon = "0.29"
 # Trazer a janela para a frente a partir de outra thread: a AppKit só aceita
 # ser chamada na principal, e é pela fila dela que o pedido chega lá.
 dispatch2 = "0.3"
