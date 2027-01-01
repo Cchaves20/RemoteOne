@@ -29,7 +29,7 @@ jobs:
         parte: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: ~/voz
           key: voz-qwen3-4b-2507-b13418-arm64
